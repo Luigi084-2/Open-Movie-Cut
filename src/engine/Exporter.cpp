@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "Exporter.h"
+#include "media/Mesh.h"
+#include <QDir>
 #include "Queue.h"
 #include "media/AudioMixer.h"
 #include "render/FrameRenderer.h"
@@ -197,7 +199,14 @@ bool Exporter::run(const Project &project, ExportSettings s, QString *error)
     if (total <= 0) return fail(tr("The timeline is empty."));
     s.width = std::max(16, s.width & ~1); s.height = std::max(16, s.height & ~1);
     for (auto &m : p.media) // never overwrite a source file
-        if (QFileInfo(m.path) == QFileInfo(s.path)) return fail(tr("This file is used in the project; choose another name."));
+        if (QFileInfo::exists(m.path) && QFileInfo::exists(s.path) && QFileInfo(m.path) == QFileInfo(s.path)) return fail(tr("This file is used in the project; choose another name."));
+    for (auto &t : p.tracks) // rather than a film with holes in it
+        for (auto &c : t.clips)
+            if (const auto *m = !t.muted ? p.findMedia(c.mediaId) : nullptr) {
+                if (!QFileInfo::exists(m->path)) return fail(tr("File not found: %1").arg(QDir::toNativeSeparators(m->path)));
+                QString e;
+                if (m->kind == MediaKind::Model && !loadMesh(m->path, &e)) return fail(m->name() + ": " + e);
+            }
 
     if (!sound || !sound->fits(fi_suffix(s.path))) return fail(tr("This sound format does not fit in a .%1 file.").arg(fi_suffix(s.path)));
     // Written under a temporary name: a failed export never destroys an older file.

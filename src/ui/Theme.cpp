@@ -99,6 +99,11 @@ QIcon icon(const char *name)
         {"eyeoff", "<path d='M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12zM4 20L20 4'/>"},
         {"sound", "<path d='M4 9v6h4l5 4V5L8 9zM16 9a4 4 0 0 1 0 6'/>"},
         {"mute", "<path d='M4 9v6h4l5 4V5L8 9zM16 9l5 6M21 9l-5 6'/>"},
+        {"key", "<path d='M12 4l7 8-7 8-7-8z'/>"},
+        {"move3d", "<path d='M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3'/>"},
+        {"rotate3d", "<path d='M20 12a8 8 0 1 1-3-6.2M17 2v4h-4'/><ellipse cx='12' cy='12' rx='3.5' ry='8'/>"},
+        {"path3d", "<path d='M5 18c6 0 1-9 7-9s3 5 7-4'/><circle cx='5' cy='18' r='2'/><circle cx='19' cy='5' r='2'/>"},
+        {"paint3d", "<path d='M4 5h13v5H4zM17 7h3v6h-8v3M10.5 16h3v5h-3z'/>"},
         {"lock", "<path d='M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3'/>"},
         {"unlock", "<path d='M6 11h12v9H6zM8 11V8a4 4 0 0 1 7.5-2'/>"},
     };

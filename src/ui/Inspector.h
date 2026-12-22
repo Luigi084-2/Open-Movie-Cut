@@ -15,17 +15,19 @@ class QVBoxLayout;
 
 namespace omc {
 class ColourWheel;
+class ObjectPanel;
 class Scopes;
 class ValueSlider;
 
 class Inspector : public QTabWidget {
     Q_OBJECT
 public:
-    enum Page { Picture, Colour, SoundPage, Tracking };
+    enum Page { Picture, Colour, SoundPage, Tracking, Object };
     explicit Inspector(Document *, QWidget *parent = nullptr);
     void setSelection(const QStringList &ids);
     void focusText();
     void setPicture(const QImage &);     // feeds the scopes
+    ObjectPanel *objectPanel() { return m_object; }
     QString videoClip() const { return m_video; }
 signals:
     void autoColourRequested(const QString &clip);
@@ -51,6 +53,8 @@ private:
     QString m_video, m_audio;            // first clip of each kind, the one displayed
     bool m_loading = false;
     QLabel *m_name, *m_empty;
+    ObjectPanel *m_object;
+    QFormLayout *m_pictureForm;
     QWidget *m_titleGroup, *m_pictureGroup, *m_fadeGroup, *m_transitionGroup, *m_followGroup;
     QWidget *m_colourContent, *m_soundContent, *m_trackContent, *m_trackerGroup;
     QPlainTextEdit *m_text;

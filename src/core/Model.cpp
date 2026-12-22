@@ -10,7 +10,7 @@
 
 namespace omc {
 
-static constexpr int kFormatVersion = 2;
+static constexpr int kFormatVersion = 3;
 
 QString newId() { return QUuid::createUuid().toString(QUuid::Id128); }
 
@@ -83,7 +83,7 @@ int64_t Project::toFrames(double s) const { return int64_t(std::floor(s * fps.nu
 int64_t Project::sourceLength(const Clip &c) const
 {
     const MediaItem *m = c.kind == ClipKind::Media ? findMedia(c.mediaId) : nullptr;
-    if (!m || m->kind == MediaKind::Image) return INT64_MAX / 4;
+    if (!m || m->kind == MediaKind::Image || m->kind == MediaKind::Model) return INT64_MAX / 4;
     return std::max<int64_t>(1, toFrames(m->duration));
 }
 
@@ -100,6 +100,7 @@ static QJsonObject clipToJson(const Clip &c)
     if (!c.trackers.empty()) { QJsonArray a; for (auto &t : c.trackers) a.append(toJson(t)); o["trackers"] = a; }
     if (!c.followId.isEmpty()) { o["follow"] = c.followId; o["followScale"] = c.followScale; o["followRotation"] = c.followRotation; }
     if (!c.lockId.isEmpty()) o["lock"] = c.lockId;
+    if (c.object) o["object"] = toJson(*c.object);
     if (c.kind == ClipKind::Title) {
         o["type"] = "title"; o["text"] = c.text; o["font"] = c.font; o["textSize"] = c.textSize;
         o["color"] = c.color.name(QColor::HexArgb); o["bold"] = c.bold; o["shadow"] = c.shadow;
@@ -131,18 +132,20 @@ static Clip clipFromJson(const QJsonObject &o)
     for (auto t : o["trackers"].toArray()) c.trackers.push_back(trackerFromJson(t.toObject()));
     c.followId = o["follow"].toString(); c.followScale = o["followScale"].toBool(true); c.followRotation = o["followRotation"].toBool();
     c.lockId = o["lock"].toString();
+    if (o.contains("object")) c.object.set(objectFromJson(o["object"].toObject()));
     c.bold = o["bold"].toBool(true); c.shadow = o["shadow"].toBool(true);
     return c;
 }
 
 QJsonObject Project::toJson(const QString &dir) const
 {
-    static const char *kinds[] = {"video", "audio", "image"};
+    static const char *kinds[] = {"video", "audio", "image", "model"};
     QJsonArray ms, ts;
     for (auto &m : media) {
         QJsonObject o{{"id", m.id}, {"path", m.path}, {"kind", kinds[int(m.kind)]}, {"width", m.width}, {"height", m.height},
                       {"fpsNum", m.fps.num}, {"fpsDen", m.fps.den}, {"duration", m.duration}, {"hasAudio", m.hasAudio},
                       {"sampleRate", m.sampleRate}, {"bits", m.bits}, {"codec", m.codec}};
+        if (m.kind == MediaKind::Model) o["unitHeight"] = m.unitHeight;
         if (!dir.isEmpty()) o["relative"] = QDir(dir).relativeFilePath(m.path);
         ms.append(o);
     }
@@ -181,7 +184,8 @@ bool Project::fromJson(const QJsonObject &o, Project &out, QString *error, const
             if (QFileInfo::exists(alt)) m.path = alt;
         }
         const auto k = j["kind"].toString();
-        m.kind = k == "audio" ? MediaKind::Audio : k == "image" ? MediaKind::Image : MediaKind::Video;
+        m.kind = k == "audio" ? MediaKind::Audio : k == "image" ? MediaKind::Image : k == "model" ? MediaKind::Model : MediaKind::Video;
+        m.unitHeight = std::clamp(j["unitHeight"].toDouble(0.5), 0.0, 0.5);
         m.width = j["width"].toInt(); m.height = j["height"].toInt(); m.fps = fpsOf(j);
         m.duration = j["duration"].toDouble(); m.hasAudio = j["hasAudio"].toBool();
         m.sampleRate = j["sampleRate"].toInt(); m.bits = j["bits"].toInt(); m.codec = j["codec"].toString();

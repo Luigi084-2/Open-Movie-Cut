@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "Edit.h"
+#include <QFileInfo>
 #include <QHash>
 #include <QSet>
 #include <algorithm>
@@ -135,8 +136,21 @@ QStringList addMedia(Project &p, const QString &mediaId, int64_t at, int nth)
     Clip c;
     c.mediaId = mediaId;
     c.start = std::max<int64_t>(0, at);
-    c.length = m.kind == MediaKind::Image ? std::max<int64_t>(1, p.toFrames(5)) : std::max<int64_t>(1, p.toFrames(m.duration));
+    const bool model = m.kind == MediaKind::Model;
+    c.length = m.kind == MediaKind::Image || model ? std::max<int64_t>(1, p.toFrames(5)) : std::max<int64_t>(1, p.toFrames(m.duration));
     if (m.kind == MediaKind::Video && m.hasAudio) c.linkId = newId();
+    if (model) {
+        Object3D o;
+        o.zUp = QFileInfo(m.path).suffix().toLower() != "obj";
+        o.pose.ry = -30;
+        o.ground = -m.unitHeight * o.pose.scale; // standing on the floor
+        c.object.set(o);
+        // On top of the video, never in its place.
+        for (;; ++nth) {
+            const auto &t = p.tracks[size_t(freeTrack(p, true, nth))];
+            if (std::none_of(t.clips.begin(), t.clips.end(), [&](auto &k) { return k.start < c.end() && k.end() > c.start; })) break;
+        }
+    }
     QStringList ids;
     if (m.kind != MediaKind::Audio) {
         c.id = newId(); ids << c.id;
@@ -220,6 +234,7 @@ void trim(Project &p, const QString &id, Edge edge, int64_t frame)
         if (t.locked) continue;
         for (auto &c : t.clips) {
             if (!ids.contains(c.id)) continue;
+            if (edge == Edge::Left && c.object && c.in + delta < 0) c.object.edit([&](Object3D &o) { o.shiftTime(-(c.in + delta)); }); // the animation stays in place
             if (edge == Edge::Left) { c.start += delta; c.length -= delta; c.in = std::max<int64_t>(0, c.in + delta); }
             else c.length += delta;
             fitFades(c);
@@ -345,6 +360,7 @@ void setFormat(Project &p, int w, int h, Rational fps)
             const int64_t s = std::max(last, conv(c.start)), e = std::max(s + 1, conv(c.end()));
             c.start = s; c.length = last = e; c.length = e - s;
             c.in = conv(c.in); c.fadeIn = conv(c.fadeIn); c.fadeOut = conv(c.fadeOut);
+            if (c.object) c.object.edit([&](Object3D &o) { o.stretchTime(k); });
             const int64_t src = p.sourceLength(c);
             c.in_.length = conv(c.in_.length); c.out_.length = conv(c.out_.length);
             c.in = std::min(c.in, src - 1);

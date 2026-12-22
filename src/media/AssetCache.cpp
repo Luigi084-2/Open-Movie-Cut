@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "AssetCache.h"
 #include "Media.h"
+#include "render/Renderer3D.h"
 #include "Proxies.h"
 #include <cmath>
 #include <thread>
@@ -18,16 +19,17 @@ AssetCache::~AssetCache() { m_quit = true; m_pool.clear(); m_pool.waitForDone();
 
 QImage AssetCache::thumbnail(const MediaItem &m, double t)
 {
-    const int sec = m.kind == MediaKind::Image ? 0 : std::max(0, int(t));
+    const int sec = m.kind == MediaKind::Image || m.kind == MediaKind::Model ? 0 : std::max(0, int(t));
     const QString key = m.path + '|' + QString::number(sec);
     if (auto *i = m_thumbs.object(key)) return *i;
     if (!m_pending.contains(key)) {
         m_pending.insert(key);
         // Latest request first: what is on screen now comes before old zoom levels.
-        m_pool.start([this, key, path = m.path, still = m.kind == MediaKind::Image, big = m.width * m.height > 9000000, sec] {
+        m_pool.start([this, key, path = m.path, still = m.kind == MediaKind::Image, model = m.kind == MediaKind::Model, big = m.width * m.height > 9000000, sec] {
             if (m_quit) return;
             QImage im;
-            if (still) im = loadStill(path, kHeight * 2);
+            if (model) im = modelPicture(path, {kHeight * 32 / 9, kHeight * 2});
+            else if (still) im = loadStill(path, kHeight * 2);
             else {
                 const QString proxy = Proxies::find(path);
                 // An 8K decoder can take 1 GB: only a couple of them at once.

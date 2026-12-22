@@ -6,12 +6,14 @@
 #include "ui/Inspector.h"
 #include "ui/MainWindow.h"
 #include "ui/MediaBin.h"
+#include "ui/ObjectPanel.h"
 #include "ui/PreviewPanel.h"
 #include "ui/Theme.h"
 #include <QComboBox>
 #include <QDir>
 #include <QDockWidget>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QMimeData>
 #include <QMouseEvent>
 #include <QProcess>
@@ -21,6 +23,7 @@
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QWindow>
+#include <QToolButton>
 #include <QTranslator>
 #include <QtTest>
 
@@ -325,6 +328,122 @@ private slots:
         QVERIFY(QFileInfo(m_dir.filePath("film.mp4")).size() > 10000);
         d.close();
         if (const auto s = qEnvironmentVariable("OMC_SHOTS"); !s.isEmpty()) { QFile::remove(s + "/film.mp4"); QFile::copy(m_dir.filePath("film.mp4"), s + "/film.mp4"); }
+    }
+
+    // A 3D file: dropped, placed with the mouse, painted, animated, sent along a path.
+    void object3D()
+    {
+        w->activateWindow(); // the export window had the keyboard
+        QVERIFY(QTest::qWaitForWindowActive(w.get()));
+        auto *bin = w->findChild<MediaBin *>();
+        auto *canvas = w->findChild<PreviewCanvas *>();
+        auto *panel = w->findChild<ObjectPanel *>();
+        auto *mime = new QMimeData;
+        const QString model = QStringLiteral(OMC_TEST_DATA "/speaker.step");
+        mime->setUrls({QUrl::fromLocalFile(model)});
+        tl->select({});
+        QTest::keyClick(w.get(), Qt::Key_Home);
+        const int had = int(doc->project().media.size());
+        drop(bin, mime, {20, 20});
+        QTRY_COMPARE_WITH_TIMEOUT(int(doc->project().media.size()), had + 1, 60000);
+        const QString media = doc->project().media.back().id;
+        QCOMPARE(doc->project().media.back().kind, MediaKind::Model);
+        emit bin->addRequested(media);
+        QString id;
+        for (auto &t : doc->project().tracks) for (auto &c : t.clips) if (c.mediaId == media) id = c.id;
+        QVERIFY(!id.isEmpty());
+        tl->select({id});
+        QTest::keyClick(w.get(), Qt::Key_Right);
+        auto obj = [&]() -> const Object3D & { return *doc->project().findClip(id)->object; };
+        QTRY_VERIFY(panel->isVisible());
+        auto mouse = [&](QPointF a, QPointF b, Qt::KeyboardModifiers m = {}) {
+            QTest::mousePress(canvas, Qt::LeftButton, m, a.toPoint());
+            for (int i = 1; i <= 5; ++i) { const QPointF p = a + (b - a) * i / 5; QMouseEvent e(QEvent::MouseMove, p, canvas->mapToGlobal(p), Qt::NoButton, Qt::LeftButton, m); QApplication::sendEvent(canvas, &e); }
+            QTest::mouseRelease(canvas, Qt::LeftButton, m, b.toPoint());
+        };
+        auto at = [&](QVector3D v) { // world to widget
+            const Clip &c = *doc->project().findClip(id);
+            const QSize s(doc->project().width, doc->project().height);
+            const QSizeF f = QSizeF(s).scaled(QSizeF(canvas->size()) - QSizeF(16, 16), Qt::KeepAspectRatio);
+            const QPointF q = *View3D::make(doc->project(), c, s, double(tl->playhead())).project(v);
+            return QPointF((canvas->width() - f.width()) / 2 + q.x() * f.width() / s.width(), (canvas->height() - f.height()) / 2 + q.y() * f.height() / s.height());
+        };
+        // The red arrow moves along X only.
+        QVERIFY(tl->playhead() < doc->project().findClip(id)->end()); // still in view
+        const Pose p0 = obj().pose;
+        QPointF tip = at({0.2f, 0, 0});
+        mouse(tip, tip + (at({0.3f, 0, 0}) - at({0, 0, 0})));
+        QVERIFY2(std::abs(obj().pose.x - p0.x - 0.3) < 0.03, qPrintable(QString::number(obj().pose.x)));
+        QCOMPARE(obj().pose.y, p0.y); QCOMPARE(obj().pose.z, p0.z);
+        // The object follows the mouse, at the same place under it.
+        const QPointF mid = at({float(obj().pose.x), 0, 0});
+        mouse(mid, at({0, 0, 0}));
+        QVERIFY(std::hypot(at({float(obj().pose.x), float(obj().pose.y), float(obj().pose.z)}).x() - at({0, 0, 0}).x(), 0) < 3);
+        // Turning: the green ring, seen almost from the side, turns around Y only.
+        canvas->setTool(Tool3D::Rotate);
+        const Pose p1 = obj().pose;
+        const QPointF front = at({float(p1.x), float(p1.y), float(p1.z) + 0.27f});
+        mouse(front, front + QPointF(60, 0));
+        QVERIFY2(obj().pose.ry > p1.ry + 5, qPrintable(QString("%1 %2").arg(p1.ry).arg(obj().pose.ry))); QCOMPARE(obj().pose.rx, p1.rx); QCOMPARE(obj().pose.rz, p1.rz);
+        doc->undoStack()->undo();
+        QCOMPARE(obj().pose.ry, p1.ry);
+        if (qEnvironmentVariableIsSet("OMC_SHOTS")) QTest::qWait(12000);
+        shot("3d-rotate");
+        // Painting: the cabinet in varnished walnut, the rest keeps the colours of the file.
+        canvas->setTool(Tool3D::Paint);
+        QComboBox *scope = nullptr;
+        for (auto *c : panel->findChildren<QComboBox *>()) if (c->count() == 3) scope = c;
+        QVERIFY(scope);
+        scope->setCurrentIndex(1); emit scope->activated(1);
+        auto *materials = panel->findChild<QListWidget *>();
+        for (int i = 0; i < int(materialPresets().size()); ++i) if (QString(materialPresets()[size_t(i)].id) == "walnut") { materials->setCurrentRow(i); emit materials->itemClicked(materials->item(i)); }
+        QVERIFY(obj().paints.empty());
+        const auto mesh = loadMesh(model);
+        QPointF cabinet; // a point of the picture where the cabinet is seen
+        for (float y = -0.25f; y < 0.25f && cabinet.isNull(); y += 0.02f)
+            for (float x = -0.2f; x < 0.2f; x += 0.02f) {
+                const QPointF q = at({x, y, 0});
+                const QSize s(doc->project().width, doc->project().height);
+                const auto v = View3D::make(doc->project(), *doc->project().findClip(id), s, double(tl->playhead()));
+                if (const auto t = touch(v, *mesh, *v.project({x, y, 0})); t && t.part == 0) { cabinet = q; break; }
+            }
+        QVERIFY(!cabinet.isNull());
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, cabinet.toPoint());
+        QCOMPARE(int(obj().paints.size()), 1); QCOMPARE(obj().paints[0].scope, Scope::Part); QCOMPARE(obj().paints[0].target, 0); QCOMPARE(obj().paints[0].material.pattern, 3);
+        QTest::qWait(qEnvironmentVariableIsSet("OMC_SHOTS") ? 30000 : 300);
+        shot("3d-paint");
+        // A path, drawn by clicking on the floor.
+        canvas->setTool(Tool3D::Path);
+        for (QVector3D v : {QVector3D(0.45f, 0, 0.3f), QVector3D(0.75f, 0, -0.6f), QVector3D(-0.6f, 0, -1.2f)}) QTest::mouseClick(canvas, Qt::LeftButton, {}, at(v + QVector3D(float(p1.x), float(p1.y), float(p1.z))).toPoint());
+        QCOMPARE(int(obj().path.points.size()), 4);
+        QVERIFY2((obj().path.points[2] - QVector3D(0.75f, 0, -0.6f)).length() < 0.08f, qPrintable(QString("%1 %2").arg(obj().path.points[2].x()).arg(obj().path.points[2].z())));
+        QCOMPARE(obj().path.to - obj().path.from, doc->project().findClip(id)->length - 1);
+        const float high = obj().path.points[2].y();
+        const QPointF third = at(obj().path.points[2] + QVector3D(float(p1.x), float(p1.y), float(p1.z)));
+        mouse(third, third - QPointF(0, 30), Qt::ShiftModifier); // Shift: height
+        QVERIFY(obj().path.points[2].y() > high + 0.05f);
+        for (int i = 0; i < 20; ++i) QTest::keyClick(w.get(), Qt::Key_Right);
+        QTest::qWait(qEnvironmentVariableIsSet("OMC_SHOTS") ? 20000 : 300);
+        shot("3d-path");
+        QTest::mouseClick(canvas, Qt::RightButton, {}, at(obj().path.points[3] + QVector3D(float(p1.x), float(p1.y), float(p1.z))).toPoint());
+        QCOMPARE(int(obj().path.points.size()), 3);
+        // Keys: start, go further, move. The object is then between the two.
+        canvas->setTool(Tool3D::Move);
+        doc->apply("clean", [&](Project &p) { p.findClip(id)->object.edit([](Object3D &o) { o.path = {}; }); });
+        while (tl->playhead() > doc->project().findClip(id)->start) QTest::keyClick(w.get(), Qt::Key_Left);
+        QToolButton *key = nullptr;
+        for (auto *b : panel->findChildren<QToolButton *>()) if (!b->text().isEmpty()) key = b;
+        QVERIFY(key); key->click();
+        QCOMPARE(int(obj().keys.size()), 1);
+        for (int i = 0; i < 20; ++i) QTest::keyClick(w.get(), Qt::Key_Right);
+        const QPointF body = at(QVector3D(float(p1.x), float(p1.y), float(p1.z)));
+        mouse(body, body + QPointF(80, 0));
+        QCOMPARE(int(obj().keys.size()), 2);
+        QCOMPARE(obj().keys[0].pose.x, p1.x); QVERIFY(obj().keys[1].pose.x > p1.x + 0.1);
+        const double mean = obj().poseAt(double(obj().keys[0].frame + obj().keys[1].frame) / 2).x;
+        QVERIFY(mean > p1.x + 0.04 && mean < obj().keys[1].pose.x - 0.04);
+        QTest::keyClick(w.get(), Qt::Key_Delete);
+        QVERIFY(!doc->project().findClip(id));
     }
 
     void cleanupTestCase() { doc->undoStack()->setClean(); w.reset(); }

@@ -6,7 +6,7 @@
 namespace omc::fx {
 struct vec2 { float x = 0, y = 0; vec2() = default; vec2(float a, float b) : x(a), y(b) {} };
 struct vec3 { float x = 0, y = 0, z = 0; vec3() = default; vec3(float a, float b, float c) : x(a), y(b), z(c) {} };
-struct vec4 { float x = 0, y = 0, z = 0, w = 0; vec4() = default; vec4(float a, float b, float c, float d) : x(a), y(b), z(c), w(d) {} };
+struct vec4 { float x = 0, y = 0, z = 0, w = 0; vec4() = default; vec4(vec3 a, float b) : x(a.x), y(a.y), z(a.z), w(b) {} vec4(float a, float b, float c, float d) : x(a), y(b), z(c), w(d) {} };
 #define OMC_OP(o) \
     inline vec2 operator o(vec2 a, vec2 b) { return {a.x o b.x, a.y o b.y}; } inline vec2 operator o(vec2 a, float b) { return a o vec2(b, b); } inline vec2 operator o(float a, vec2 b) { return vec2(a, a) o b; } \
     inline vec3 operator o(vec3 a, vec3 b) { return {a.x o b.x, a.y o b.y, a.z o b.z}; } inline vec3 operator o(vec3 a, float b) { return a o vec3(b, b, b); } inline vec3 operator o(float a, vec3 b) { return vec3(a, a, a) o b; } \
@@ -40,4 +40,12 @@ inline vec4 mix(vec4 a, vec4 b, float t) { return a * (1.f - t) + b * t; }
 inline float dot(vec2 a, vec2 b) { return a.x * b.x + a.y * b.y; }
 inline float length(vec2 a) { return std::sqrt(dot(a, a)); }
 inline vec2 normalize(vec2 a) { return a / length(a); }
+inline vec3 fract(vec3 a) { return {fract(a.x), fract(a.y), fract(a.z)}; }
+inline vec3 abs(vec3 a) { return {abs(a.x), abs(a.y), abs(a.z)}; }
+inline vec3 max(vec3 a, vec3 b) { return {max(a.x, b.x), max(a.y, b.y), max(a.z, b.z)}; }
+inline float dot(vec3 a, vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+inline float length(vec3 a) { return std::sqrt(dot(a, a)); }
+inline vec3 normalize(vec3 a) { return a / length(a); }
+inline vec3 cross(vec3 a, vec3 b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
+inline vec3 reflect(vec3 d, vec3 n) { return d - n * (2.f * dot(n, d)); }
 } // namespace omc::fx

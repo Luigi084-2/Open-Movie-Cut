@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "Media.h"
+#include "Mesh.h"
 #include <QCoreApplication>
 #include <QFileInfo>
 #include <QImageReader>
@@ -67,7 +68,7 @@ bool looksLikeMedia(const QString &path)
 {
     const QFileInfo fi(path);
     const auto e = fi.suffix().toLower();
-    return fi.isFile() && (kAv.contains(e) || imageExt().contains(e));
+    return fi.isFile() && (kAv.contains(e) || imageExt().contains(e) || isModelFile(path));
 }
 
 QString mediaFileFilter()
@@ -75,6 +76,7 @@ QString mediaFileFilter()
     QStringList l;
     for (auto &e : kAv) l << "*." + e;
     for (auto &e : imageExt()) l << "*." + e;
+    for (auto &e : modelExtensions()) l << "*." + e;
     l.sort();
     return QCoreApplication::translate("Media", "Media files (%1);;All files (*)").arg(l.join(' '));
 }
@@ -101,6 +103,15 @@ bool probeMedia(const QString &path, MediaItem &m, QString *error)
         if (r.transformation() & QImageIOHandler::TransformationRotate90) s.transpose();
         if (s.isEmpty()) { if (error) *error = r.errorString(); return false; }
         m.kind = MediaKind::Image; m.width = s.width(); m.height = s.height();
+        return true;
+    }
+    if (isModelFile(path)) {
+        const auto mesh = loadMesh(m.path, error);
+        if (!mesh) return false;
+        m.kind = MediaKind::Model;
+        m.unitHeight = double(mesh->zUp ? mesh->half.z() : mesh->half.y());
+        const auto &s = mesh->size;
+        m.codec = QCoreApplication::translate("Media", "%1 × %2 × %3 mm · %4 triangles · %5 part(s)").arg(s.x(), 0, 'g', 4).arg(s.y(), 0, 'g', 4).arg(s.z(), 0, 'g', 4).arg(mesh->triangles).arg(mesh->parts);
         return true;
     }
     auto f = ff::open(path, error);

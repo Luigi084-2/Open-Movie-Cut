@@ -1,0 +1,21 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+// SPDX-License-Identifier: GPL-3.0-or-later
+// 3D objects: a few rows of the picture at a time, so the desktop stays fluid.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(std430, binding = 0) readonly buffer Geometry { uint geo[]; };
+layout(std430, binding = 1) writeonly buffer Dst { uint dst[]; };
+layout(std430, binding = 2) readonly buffer Params { float params[]; };
+layout(push_constant) uniform Pc { ivec2 size; int row, rows; } pc;
+#define INOUT(T) inout T
+float G(int i) { return uintBitsToFloat(geo[i]); }
+int GI(int i) { return int(geo[i]); }
+float P(int i) { return params[i]; }
+#include "trace.glsl"
+
+void main() {
+    ivec2 o = ivec2(gl_GlobalInvocationID.xy);
+    if (o.x >= pc.size.x || o.y >= pc.rows || o.y + pc.row >= pc.size.y) return;
+    o.y += pc.row;
+    dst[o.y * pc.size.x + o.x] = packUnorm4x8(pixel(vec2(o)));
+}

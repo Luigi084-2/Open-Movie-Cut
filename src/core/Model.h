@@ -3,6 +3,7 @@
 // every worker thread can work on its own immutable snapshot without locks.
 #pragma once
 #include "Effects.h"
+#include "Object3D.h"
 #include <QColor>
 #include <QJsonObject>
 #include <QSize>
@@ -23,7 +24,7 @@ struct Rational {
     bool operator==(const Rational &) const = default;
 };
 
-enum class MediaKind { Video, Audio, Image };
+enum class MediaKind { Video, Audio, Image, Model };
 
 struct MediaItem {
     QString id, path;
@@ -33,7 +34,8 @@ struct MediaItem {
     double duration = 0;         // seconds, 0 for images
     bool hasAudio = false;
     int sampleRate = 0, bits = 0; // of the sound; bits = 0 for lossy codecs
-    QString codec;               // sound codec, for display
+    QString codec;               // sound codec, for display; description of a 3D object
+    double unitHeight = 0.5;     // 3D: half height of the object when its largest side is 1
     QString soundInfo() const;   // "FLAC · 32 bit / 384 kHz"
     QString name() const;
     bool operator==(const MediaItem &) const = default;
@@ -63,6 +65,7 @@ struct Clip {
     QString followId;            // tracker this clip is attached to
     bool followScale = true, followRotation = false;
     QString lockId;              // tracker kept still in the picture
+    ObjectRef object;            // set for 3D objects only
     int64_t end() const { return start + length; }
     double fadeGain(double frame) const; // 0..1
     bool operator==(const Clip &) const = default;

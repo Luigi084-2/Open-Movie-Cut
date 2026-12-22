@@ -3,6 +3,7 @@
 #include "EffectsPanel.h"
 #include "ExportDialog.h"
 #include "Inspector.h"
+#include "ObjectPanel.h"
 #include "MediaBin.h"
 #include "PreviewPanel.h"
 #include "ProjectDialog.h"
@@ -119,13 +120,19 @@ MainWindow::MainWindow() : m_play([this] { return m_doc.snapshot(); })
         const int64_t at = m_timeline->playhead();
         m_doc.apply(tr("Add to timeline"), [&](Project &p) { ids = edit::addMedia(p, id, at); });
         m_timeline->select(ids);
-        if (!ids.isEmpty()) m_play.seek(m_doc.project().findClip(ids.first())->end());
+        if (const Clip *c = m_doc.project().findClip(ids.value(0)); c && !c->object) m_play.seek(c->end()); // an object stays in view, ready to be placed
     });
     connect(m_bin, &MediaBin::removeRequested, this, &MainWindow::removeMedia);
     connect(m_preview, &PreviewPanel::stepRequested, this, [this](int n) { m_play.pause(); m_play.seek(m_play.position() + n); });
     connect(m_effects, &EffectsPanel::applyRequested, this, [this](const QString &e) { applyEffect(e); });
     connect(m_timeline, &TimelineWidget::effectDropped, this, &MainWindow::applyEffect);
     connect(&m_play, &Playback::frameReady, this, [this](const QImage &i, qint64) { m_inspector->setPicture(i); if (!m_play.playing()) m_effects->setPicture(i); });
+    auto *object = m_inspector->objectPanel();
+    connect(&m_play, &Playback::positionChanged, object, &ObjectPanel::setFrame);
+    connect(object, &ObjectPanel::seekRequested, this, [this](qint64 f) { m_play.pause(); m_play.seek(f); });
+    connect(object, &ObjectPanel::toolRequested, m_preview->canvas(), &PreviewCanvas::setTool);
+    connect(m_preview->canvas(), &PreviewCanvas::toolChanged, object, &ObjectPanel::setTool);
+    connect(m_preview->canvas(), &PreviewCanvas::surfaceClicked, object, &ObjectPanel::surfaceClicked);
     connect(m_inspector, &Inspector::autoColourRequested, this, &MainWindow::autoColour);
     connect(m_inspector, &Inspector::loudnessRequested, this, &MainWindow::matchLoudness);
     connect(m_inspector, &Inspector::trackRequested, this, [this](const QString &id) {
@@ -473,7 +480,10 @@ void MainWindow::importFiles(const QStringList &in, std::optional<Placement> at)
                 }
             }
         });
-        if (!placed.isEmpty()) { m_timeline->select(placed); if (end * m_timeline->zoom() > m_timeline->width()) m_timeline->zoomToFit(); }
+        if (!placed.isEmpty()) {
+            m_timeline->select(placed); if (end * m_timeline->zoom() > m_timeline->width()) m_timeline->zoomToFit();
+            for (auto &id : placed) if (const Clip *c = m_doc.project().findClip(id); c && c->object) { if (m_play.position() < c->start || m_play.position() >= c->end()) m_play.seek(c->start); break; }
+        }
         if (!bad.isEmpty()) QMessageBox::warning(this, tr("Import"), tr("Some files could not be imported:\n%1").arg(bad.join('\n')));
     };
     for (int i = 0; i < files.size(); ++i)

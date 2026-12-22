@@ -3,7 +3,10 @@
 #include "Layout.h"
 #include "core/Edit.h"
 #include "media/Proxies.h"
+#include <QCryptographicHash>
+#include <QElapsedTimer>
 #include <QFontDatabase>
+#include <QJsonDocument>
 #include <QPainter>
 #include <QPainterPath>
 #include <algorithm>
@@ -78,9 +81,43 @@ FrameRenderer::Dec *FrameRenderer::acquire(const QString &path, double t)
     return best;
 }
 
+QImage FrameRenderer::object(const Project &p, const Clip &c, const std::shared_ptr<const Mesh> &mesh, int64_t frame, QSize out)
+{
+    if (!c.object) return {};
+    // Everything the picture depends on.
+    const Object3D &o = *c.object;
+    const View3D v = View3D::make(p, c, out, double(frame));
+    Object3D fixed = o; // materials, light, camera
+    fixed.keys.clear(); fixed.path = {}; fixed.pose = {};
+    QByteArray b = QJsonDocument(toJson(fixed)).toJson(QJsonDocument::Compact);
+    auto add = [&](const void *d, size_t n) { b.append(static_cast<const char *>(d), qsizetype(n)); };
+    const double t = double(c.in + frame - c.start);
+    if (o.animated()) for (double s : {-0.25, 0.25}) add(o.matrixAt(t + s).constData(), 64);
+    else add(v.object.constData(), 64);
+    const double m[8] = {v.toFrame.m11(), v.toFrame.m12(), v.toFrame.m21(), v.toFrame.m22(), v.toFrame.dx(), v.toFrame.dy(), double(out.width()), double(out.height())};
+    add(m, sizeof m);
+    const void *id = mesh.get();
+    add(&id, sizeof id);
+    const QString key = QString::fromLatin1(QCryptographicHash::hash(b, QCryptographicHash::Sha1).toHex());
+    Quality q = m_quality;
+    if (q == Quality::Draft && m_draftMs < 6) q = Quality::Preview; // a fast card: fine right away
+    for (auto &s : m_shots) if (s.key == key && s.quality >= q) return s.image;
+    if (!m_3d) m_3d = std::make_unique<Renderer3D>(m_comp->name().startsWith("Vulkan"));
+    QElapsedTimer clock;
+    clock.start();
+    const QImage im = m_3d->render(p, c, mesh, frame, out, q, m_cancel);
+    if (im.isNull()) return im;
+    const double ms = double(clock.nsecsElapsed()) / 1e6;
+    m_draftMs = q == Quality::Draft ? m_draftMs * 0.6 + ms * 0.4 : q == Quality::Preview && ms > 30 ? 1000 : m_draftMs;
+    std::erase_if(m_shots, [&](const Shot &s) { return s.key == key; });
+    if (m_shots.size() >= 4) m_shots.erase(m_shots.begin());
+    m_shots.push_back({key, q, im});
+    return im;
+}
+
 std::vector<Item> FrameRenderer::gather(const Project &p, int64_t frame, QSize out)
 {
-    struct Job { const Clip *clip; const MediaItem *media; Layer *target; Dec *dec = nullptr; double t = 0; QString key; QImage image; };
+    struct Job { const Clip *clip; const MediaItem *media; Layer *target; Dec *dec = nullptr; double t = 0; QString key; QImage image; std::shared_ptr<const Mesh> mesh = {}; };
     std::vector<Item> items;
     std::vector<Job> jobs;
     items.reserve(p.tracks.size());
@@ -109,8 +146,14 @@ std::vector<Item> FrameRenderer::gather(const Project &p, int64_t frame, QSize o
         }
         for (auto &c : t->clips) if (frame >= c.start && frame < c.end()) { add(&c, items.emplace_back().a); break; }
     }
+    m_sawObjects = false;
     for (auto &j : jobs) {
         const Clip &c = *j.clip;
+        if (j.media && j.media->kind == MediaKind::Model) {
+            m_sawObjects = true;
+            m_pool.start([&j] { j.mesh = loadMesh(j.media->path); });
+            continue;
+        }
         // Zoomed-in clips are decoded larger to stay sharp.
         const QSize want = (QSizeF(out) * std::clamp(c.scale, 0.05, 4.0)).toSize().expandedTo({16, 16});
         if (!j.media) {
@@ -138,13 +181,15 @@ std::vector<Item> FrameRenderer::gather(const Project &p, int64_t frame, QSize o
     m_pool.waitForDone();
     if (m_stills.size() > 48) m_stills.clear();
     for (auto &j : jobs) {
+        if (j.mesh) j.image = object(p, *j.clip, j.mesh, frame, out);
         if (j.dec) j.dec->busy = false;
+        else if (j.media && j.media->kind == MediaKind::Model) { if (j.mesh) m_meshes[j.media->path] = j.mesh; }
         else if (!j.image.isNull()) m_stills.insert(j.key, j.image);
         if (j.image.isNull()) continue;
         const Clip &c = *j.clip;
         Layer &l = *j.target;
         l.image = std::move(j.image);
-        l.toOutput = placement(p, c, l.image.size(), out, frame);
+        if (!c.object) l.toOutput = placement(p, c, l.image.size(), out, frame);
         l.lut = loadLut(c.grade.lut);
         l.params = effectParams(c, l.image.size(), sourceSeconds(p, c, frame), frame, lutSize(l.lut.get()));
     }

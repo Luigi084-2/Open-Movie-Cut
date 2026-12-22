@@ -4,6 +4,8 @@
 #include "engine/Exporter.h"
 #include "engine/Playback.h"
 #include "media/AudioMixer.h"
+#include "media/Media.h"
+#include "media/Mesh.h"
 #include "media/Proxies.h"
 #include "media/SoundFx.h"
 #include "render/FrameRenderer.h"
@@ -667,6 +669,165 @@ private slots:
         QVERIFY(!Updater::parseManifest(json, Updater::Package::Windows, m));
         json.replace("a.deb", "../a.deb");
         QVERIFY(!Updater::parseManifest(json, Updater::Package::Deb, m));
+    }
+
+    // ---- 3D objects
+
+    static QByteArray cubeStl(bool ascii) // 20 x 10 x 30
+    {
+        const QVector3D c[8] = {{0, 0, 0}, {20, 0, 0}, {20, 10, 0}, {0, 10, 0}, {0, 0, 30}, {20, 0, 30}, {20, 10, 30}, {0, 10, 30}};
+        const int t[12][3] = {{0, 2, 1}, {0, 3, 2}, {4, 5, 6}, {4, 6, 7}, {0, 1, 5}, {0, 5, 4}, {2, 3, 7}, {2, 7, 6}, {1, 2, 6}, {1, 6, 5}, {3, 0, 4}, {3, 4, 7}};
+        QByteArray b;
+        if (ascii) {
+            b = "solid cube\n";
+            for (auto &f : t) { b += "facet normal 0 0 0\n outer loop\n"; for (int i : f) b += QString("  vertex %1 %2 %3\n").arg(double(c[i].x()), 0, 'e').arg(double(c[i].y())).arg(double(c[i].z())).toLatin1(); b += " endloop\nendfacet\n"; }
+            return b + "endsolid\n";
+        }
+        b = QByteArray("solid but binary").leftJustified(80, ' ');
+        const uint32_t n = 12; b.append(reinterpret_cast<const char *>(&n), 4);
+        for (auto &f : t) { b.append(QByteArray(12, 0)); for (int i : f) { const float v[3] = {c[i].x(), c[i].y(), c[i].z()}; b.append(reinterpret_cast<const char *>(v), 12); } b.append(QByteArray(2, 0)); }
+        return b;
+    }
+    QString put(const char *name, const QByteArray &d) { QFile f(file(name)); if (!f.open(QIODevice::WriteOnly)) qFatal("write"); f.write(d); return f.fileName(); }
+    static Project withModel(const QString &path, QString *clip)
+    {
+        Project p = Project::createDefault();
+        p.width = 320; p.height = 180;
+        MediaItem m;
+        if (!probeMedia(path, m, nullptr)) qFatal("probe");
+        p.media.push_back(m);
+        *clip = edit::addMedia(p, m.id, 0).value(0);
+        return p;
+    }
+
+    void modelFiles()
+    {
+        for (bool ascii : {true, false}) {
+            const auto m = loadMesh(put(ascii ? "a.stl" : "b.stl", cubeStl(ascii)));
+            QVERIFY(m);
+            QCOMPARE(m->triangles, 12); QCOMPARE(m->parts, 1); QCOMPARE(int(m->surfaces.size()), 6); // one per side
+            QCOMPARE(m->size, QVector3D(20, 10, 30)); QVERIFY(qAbs(m->half.z() - 0.5f) < 1e-5f);
+        }
+        put("box.mtl", "newmtl red\nKd 1 0 0\nnewmtl blue\nKd 0 0 1\n");
+        const auto o = loadMesh(put("box.obj", "mtllib box.mtl\nv 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nv 0 0 1\no one\nusemtl red\nf 1/1/1 2/2/1 3//1 4\no two\nusemtl blue\nf -1 -5 -4\n"));
+        QVERIFY(o);
+        QCOMPARE(o->triangles, 3); QCOMPARE(o->parts, 2); QCOMPARE(o->surfaces[0].colour, QColor(255, 0, 0)); QCOMPARE(o->surfaces[1].colour, QColor(0, 0, 255));
+        const auto y = loadMesh(put("t.ply", "ply\nformat ascii 1.0\nelement vertex 4\nproperty float x\nproperty float y\nproperty float z\nelement face 1\nproperty list uchar int vertex_indices\nend_header\n0 0 0\n2 0 0\n2 1 0\n0 1 0\n4 0 1 2 3\n"));
+        QVERIFY(y);
+        QCOMPARE(y->triangles, 2);
+        // Damaged files are refused, never a crash.
+        QString e;
+        QVERIFY(!loadMesh(put("bad.stl", "hello"), &e)); QVERIFY(!e.isEmpty());
+        QVERIFY(!loadMesh(put("bad.obj", "v 0 0 0\nf 1 2 3\n"), &e));
+        QVERIFY(!loadMesh(put("cut.stl", cubeStl(false).left(200)), &e));
+        QVERIFY(!loadMesh(file("missing.stl"), &e));
+#ifdef OMC_STEP
+        const auto s = loadMesh(QStringLiteral(OMC_TEST_DATA "/speaker.step"), &e);
+        QVERIFY2(s, qPrintable(e));
+        QCOMPARE(s->parts, 9);
+        QVERIFY(s->triangles > 5000);
+        QVERIFY(qAbs(s->size.z() - 362) < 1.5f);
+        QSet<QRgb> colours; for (auto &x : s->surfaces) { QVERIFY(x.colour.isValid()); colours << x.colour.rgb(); }
+        QVERIFY(colours.size() >= 6);
+        QVERIFY(!loadMesh(put("bad.step", "not a step file"), &e));
+#endif
+    }
+
+    void objectAnimation()
+    {
+        Object3D o;
+        o.pose.x = 0;
+        o.keys = {{0, {}, Ease::Linear}, {100, {}, Ease::Smooth}};
+        o.keys[1].pose.x = 1; o.keys[1].pose.ry = 720;
+        QCOMPARE(o.poseAt(25).x, 0.25); QCOMPARE(o.poseAt(50).ry, 360.0); QCOMPARE(o.poseAt(-5).x, 0.0); QCOMPARE(o.poseAt(500).x, 1.0);
+        Pose q = o.poseAt(50); q.y = 3; o.setPose(50, q); // moving between two keys makes one
+        QCOMPARE(int(o.keys.size()), 3); QCOMPARE(o.keys[1].pose.y, 3.0); QCOMPARE(o.poseAt(100).y, 0.0);
+        // Path: goes through its points, at constant speed.
+        o = {}; o.path.points = {{0, 0, 0}, {1, 0, 0}, {1, 0, -3}}; o.path.from = 10; o.path.to = 110; o.path.ease = Ease::Linear;
+        QVERIFY((o.path.at(0) - QVector3D(0, 0, 0)).length() < 1e-3f); QVERIFY((o.path.at(1) - QVector3D(1, 0, -3)).length() < 1e-3f);
+        double lo = 1e9, hi = 0;
+        for (int i = 0; i < 100; ++i) { const double d = double((o.path.at((i + 1) / 100.0) - o.path.at(i / 100.0)).length()); lo = std::min(lo, d); hi = std::max(hi, d); }
+        QVERIFY2(hi / lo < 1.05, qPrintable(QString("%1 %2").arg(lo).arg(hi)));
+        QCOMPARE(o.pathProgress(0), 0.0); QCOMPARE(o.pathProgress(60), 0.5); QCOMPARE(o.pathProgress(200), 1.0);
+        for (auto &a : animationPresets()) { Object3D x; applyAnimation(x, a.id, 0, 124, 25); QVERIFY2(x.keys.size() >= 2, a.id); for (size_t i = 1; i < x.keys.size(); ++i) QVERIFY(x.keys[i].frame > x.keys[i - 1].frame); }
+        // Saved and read back.
+        o.paint(Scope::Object, 0, materialPresets()[0].material); o.paint(Scope::Part, 2, materialPresets()[5].material); o.keys = {{3, {}, Ease::Bounce}};
+        QCOMPARE(int(o.paints.size()), 2);
+        QCOMPARE(objectFromJson(QJsonDocument::fromJson(QJsonDocument(toJson(o)).toJson()).object()) == o, true);
+    }
+
+    void objectInProject()
+    {
+        QString id;
+        Project p = withModel(put("c.stl", cubeStl(false)), &id);
+        QVERIFY(p.findClip(id)->object);
+        QCOMPARE(p.findClip(id)->length, 125);
+        p.findClip(id)->object.edit([](Object3D &o) { applyAnimation(o, "turn", 0, 124, 25); });
+        const auto before = p.findClip(id)->object->poseAt(80);
+        Project q = p;
+        edit::split(q, {id}, 50); // the second half goes on where the first stops
+        const auto &t = track(q, "V1");
+        QCOMPARE(int(t.clips.size()), 2);
+        QCOMPARE(t.clips[1].object->poseAt(double(t.clips[1].in + 80 - 50)) == before, true);
+        q = p; edit::setFormat(q, 320, 180, {50, 1});
+        QVERIFY(qAbs(q.findClip(id)->object->poseAt(160).ry - before.ry) < 3);
+        Project r; QString e;
+        QVERIFY(Project::fromJson(p.toJson(), r, &e)); QVERIFY(r == p);
+        // Above a video, never in its place.
+        Project v = withMedia(); v.media.push_back(p.media[0]);
+        edit::addMedia(v, "m", 0); const auto ids = edit::addMedia(v, p.media[0].id, 10);
+        QCOMPARE(int(track(v, "V1").clips.size()), 1); QCOMPARE(int(track(v, "V2").clips.size()), 1); QCOMPARE(ids.size(), 1);
+    }
+
+    void objectPicture()
+    {
+        QString id;
+        Project p = withModel(put("d.stl", cubeStl(false)), &id);
+        const auto mesh = loadMesh(p.media[0].path);
+        Material red; red.colour = QColor(220, 20, 20);
+        p.findClip(id)->object.edit([&](Object3D &o) { o.paint(Scope::Object, 0, red); });
+        const QSize s(320, 180);
+        FrameRenderer cpu(Compositor::createCpu());
+        const QImage a = cpu.render(p, 0, s);
+        const QColor mid = a.pixelColor(160, 90);
+        QVERIFY2(mid.red() > 110 && mid.red() > mid.green() * 2, qPrintable(mid.name()));
+        QCOMPARE(a.pixelColor(3, 3), QColor(Qt::black));
+        // The mouse finds the same object as the picture.
+        const auto v = View3D::make(p, *p.findClip(id), s, 0);
+        QVERIFY(touch(v, *mesh, {160, 90})); QVERIFY(!touch(v, *mesh, {3, 3}));
+        const auto back = v.project(touch(v, *mesh, {170, 80}).point);
+        QVERIFY(back && std::hypot(back->x() - 170, back->y() - 80) < 0.05);
+        // Painting one surface changes that one only.
+        const int side = touch(v, *mesh, {160, 90}).surface;
+        Material green; green.colour = QColor(20, 200, 20);
+        Project q = p;
+        q.findClip(id)->object.edit([&](Object3D &o) { o.paint(Scope::Surface, side, green); });
+        const QImage b = cpu.render(q, 0, s);
+        QVERIFY(b.pixelColor(160, 90).green() > b.pixelColor(160, 90).red() * 2);
+        int stillRed = 0;
+        for (int y = 0; y < 180; ++y) for (int x = 0; x < 320; ++x) stillRed += b.pixelColor(x, y).red() > 60 && b.pixelColor(x, y).red() > b.pixelColor(x, y).green() * 2;
+        QVERIFY(stillRed > 200);
+        // Moved to the right, it is on the right.
+        q = p; q.findClip(id)->object.edit([](Object3D &o) { o.pose.x = 0.5; });
+        const QImage c = cpu.render(q, 0, s);
+        QVERIFY(c.pixelColor(250, 90).red() > 60); QVERIFY(c.pixelColor(100, 60).red() < 40);
+        // The shadow darkens what is below, the rest stays untouched.
+        Layer white; white.image = QImage(s, QImage::Format_RGBA8888_Premultiplied); white.image.fill(Qt::white);
+        auto items = cpu.gather(p, 0, s);
+        items.insert(items.begin(), Item{white, {}});
+        const QImage d = cpu.compose(s, items);
+        QCOMPARE(d.pixelColor(3, 3), QColor(Qt::white));
+        int dark = 0;
+        for (int y = 100; y < 180; ++y) for (int x = 0; x < 320; ++x) { const QColor k = d.pixelColor(x, y); dark += k.red() < 225 && qAbs(k.red() - k.green()) < 6 && qAbs(k.green() - k.blue()) < 6; }
+        QVERIFY2(dark > 150, qPrintable(QString::number(dark)));
+        // Same picture on the graphics card.
+        Renderer3D gpu;
+        if (!gpu.onGpu()) return;
+        const auto item = p.findClip(id);
+        const QImage g = gpu.render(p, *item, mesh, 0, s, Quality::Final), h = Renderer3D(false).render(p, *item, mesh, 0, s, Quality::Final);
+        double sum = 0;
+        for (int y = 0; y < 180; ++y) for (int x = 0; x < 320 * 4; ++x) sum += qAbs(int(g.constScanLine(y)[x]) - int(h.constScanLine(y)[x]));
+        QVERIFY2(sum / (320 * 180 * 4) < 1.0, qPrintable(QString::number(sum / (320 * 180 * 4))));
     }
 };
 

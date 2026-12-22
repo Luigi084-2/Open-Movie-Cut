@@ -2,6 +2,7 @@
 #include "PreviewPanel.h"
 #include "Theme.h"
 #include "render/Layout.h"
+#include "media/Mesh.h"
 #include <QComboBox>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -19,6 +20,54 @@ PreviewCanvas::PreviewCanvas(Document *d, QWidget *parent) : QWidget(parent), m_
     setMinimumSize(240, 135);
     setFocusPolicy(Qt::ClickFocus);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    setMouseTracking(true);
+    // Tools of the 3D objects, over the picture.
+    m_tools = new QWidget(this);
+    m_tools->setObjectName("tools3d");
+    m_tools->setAttribute(Qt::WA_StyledBackground);
+    m_tools->setStyleSheet(QString("#tools3d{background:%1;border:1px solid %2;border-radius:8px;}").arg(theme::panel.name(), theme::line.name()));
+    auto *h = new QHBoxLayout(m_tools);
+    h->setContentsMargins(4, 4, 4, 4); h->setSpacing(2);
+    const struct { const char *icon; QString tip; } t[] = {
+        {"move3d", tr("Move the object: pull an arrow, or the object itself. Wheel: size")},
+        {"rotate3d", tr("Turn the object: pull a ring, or anywhere to turn freely")},
+        {"path3d", tr("Path: click to add points, pull them (Shift: height), right-click to remove one")},
+        {"paint3d", tr("Paint: click a part of the object")}};
+    for (int i = 0; i < 4; ++i) {
+        auto *b = m_toolButtons[i] = new QToolButton;
+        b->setIcon(theme::icon(t[i].icon)); b->setIconSize({20, 20}); b->setToolTip(t[i].tip); b->setCheckable(true); b->setAutoExclusive(true); b->setFocusPolicy(Qt::NoFocus);
+        h->addWidget(b);
+        connect(b, &QToolButton::clicked, this, [this, i] { setTool(Tool3D(i)); });
+    }
+    m_toolButtons[0]->setChecked(true);
+    m_tools->hide();
+    connect(d, &Document::changed, this, [this] { placeTools(); update(); });
+}
+
+void PreviewCanvas::placeTools()
+{
+    m_tools->setVisible(object() && !m_asking);
+    m_tools->adjustSize();
+    const QPointF p = target().topLeft();
+    m_tools->move(int(p.x()) + 10, int(p.y()) + 10);
+}
+
+void PreviewCanvas::setTool(Tool3D t)
+{
+    m_toolButtons[int(t)]->setChecked(true);
+    if (m_handles.tool == t) return;
+    m_handles.tool = t;
+    emit toolChanged(t);
+    update();
+}
+
+HandleContext PreviewCanvas::context(const Clip &c) const
+{
+    const auto &p = m_doc->project();
+    const QSize s(p.width, p.height);
+    HandleContext x{View3D::make(p, c, s, double(m_frame)), target(), double(c.in + m_frame - c.start), c.in, c.in + c.length - 1};
+    x.view.toFrame = x.view.toFrame * QTransform::fromScale(x.target.width() / s.width(), x.target.height() / s.height()) * QTransform::fromTranslate(x.target.left(), x.target.top());
+    return x;
 }
 
 QRectF PreviewCanvas::target() const
@@ -60,6 +109,7 @@ void PreviewCanvas::paintEvent(QPaintEvent *)
             p.drawPolygon(poly);
             p.drawText(poly.boundingRect().topLeft() + QPointF(2, -4), t.name);
         }
+    if (const Clip *c = object(); c && !m_asking && !m_playing) { p.save(); p.setClipRect(r); m_handles.draw(p, *c->object, context(*c)); p.restore(); }
     if (m_asking) {
         p.setPen(Qt::NoPen); p.setBrush(QColor(0, 0, 0, 110));
         QPainterPath veil; veil.addRect(r); QPainterPath hole; hole.addRect(m_region); p.drawPath(veil.subtracted(hole));
@@ -67,20 +117,36 @@ void PreviewCanvas::paintEvent(QPaintEvent *)
         p.setPen(Qt::white); QFont f = font(); f.setBold(true); p.setFont(f);
         if (m_region.isEmpty()) p.drawText(r, Qt::AlignCenter, tr("Draw a frame around the object to follow\n(Esc to cancel)"));
     }
-    if (const Clip *c = active(); c && m_dragging) { // centre guides while dragging
+    if (const Clip *c = active(); c && m_dragging && !c->object) { // centre guides while dragging
         p.setPen(QPen(theme::cyan, 1, Qt::DashLine));
         if (std::abs(c->x) < 1e-6) p.drawLine(QPointF(r.center().x(), r.top()), QPointF(r.center().x(), r.bottom()));
         if (std::abs(c->y) < 1e-6) p.drawLine(QPointF(r.left(), r.center().y()), QPointF(r.right(), r.center().y()));
     }
 }
 
-void PreviewCanvas::askRegion(bool on) { m_asking = on; m_region = {}; setCursor(on ? Qt::CrossCursor : Qt::ArrowCursor); if (on) setFocus(); update(); }
+void PreviewCanvas::askRegion(bool on) { m_asking = on; placeTools(); m_region = {}; setCursor(on ? Qt::CrossCursor : Qt::ArrowCursor); if (on) setFocus(); update(); }
 
 void PreviewCanvas::keyPressEvent(QKeyEvent *e) { if (m_asking && e->key() == Qt::Key_Escape) askRegion(false); else e->ignore(); }
 
 void PreviewCanvas::mousePressEvent(QMouseEvent *e)
 {
     if (m_asking) { m_press = e->position(); m_region = {}; return; }
+    if (const Clip *c = object()) {
+        m_base = m_doc->project();
+        const auto x = context(*c);
+        if (m_handles.tool == Tool3D::Paint) {
+            const auto *m = m_base.findMedia(c->mediaId);
+            const auto mesh = m ? loadMesh(m->path) : nullptr; // already in memory: it is on screen
+            if (const Touch t = mesh ? touch(x.view, *mesh, e->position()) : Touch(); t && e->button() == Qt::LeftButton) emit surfaceClicked(t.surface, t.part);
+            return;
+        }
+        Object3D o = *c->object;
+        const bool changed = m_handles.press(o, x, e->position(), e->button(), e->modifiers());
+        if (changed) { Project p = m_base; p.findClip(m_clip)->object.set(o); m_doc->commit(tr("Path of the object"), p); m_base = m_doc->project(); }
+        m_dragging = e->button() == Qt::LeftButton;
+        update();
+        return;
+    }
     if (e->button() != Qt::LeftButton || !active()) return;
     m_base = m_doc->project();
     m_press = e->position();
@@ -91,6 +157,18 @@ void PreviewCanvas::mousePressEvent(QMouseEvent *e)
 void PreviewCanvas::mouseMoveEvent(QMouseEvent *e)
 {
     if (m_asking) { if (e->buttons() & Qt::LeftButton) { m_region = QRectF(m_press, e->position()).normalized().intersected(target()); update(); } return; }
+    if (const Clip *c = object()) {
+        const auto x = context(*c);
+        if (!m_dragging) { if (m_handles.hover(*c->object, x, e->position())) update(); setCursor(m_handles.cursor()); return; }
+        const Clip *b = m_base.findClip(m_clip);
+        if (!b || !b->object) return;
+        Object3D o = *b->object;
+        m_handles.drag(o, x, e->position(), e->modifiers());
+        Project p = m_base;
+        p.findClip(m_clip)->object.set(std::move(o));
+        m_doc->preview(std::move(p));
+        return;
+    }
     if (!m_dragging) { setCursor(active() ? Qt::OpenHandCursor : Qt::ArrowCursor); return; }
     const QRectF r = target();
     Project p = m_base;
@@ -115,7 +193,9 @@ void PreviewCanvas::mouseReleaseEvent(QMouseEvent *)
     if (!m_dragging) return;
     m_dragging = false;
     unsetCursor();
-    m_doc->commit(tr("Move picture"), m_doc->project());
+    const bool model = object();
+    m_handles.release();
+    m_doc->commit(model ? tr("Move the object") : tr("Move picture"), m_doc->project());
     update();
 }
 
@@ -123,6 +203,11 @@ void PreviewCanvas::wheelEvent(QWheelEvent *e)
 {
     if (!active() || m_dragging) return e->ignore();
     const double k = std::pow(1.0008, e->angleDelta().y());
+    if (const Clip *o = object()) {
+        const double t = double(o->in + m_frame - o->start);
+        m_doc->apply(tr("Size of the object"), [&](Project &p) { p.findClip(m_clip)->object.edit([&](Object3D &x) { Pose q = x.poseAt(t); q.scale = std::clamp(q.scale * k, 0.01, 50.0); x.setPose(t, q); }); }, "wheel3d" + m_clip + QString::number(t));
+        return;
+    }
     m_doc->apply(tr("Resize picture"), [&](Project &p) { auto *c = p.findClip(m_clip); c->scale = std::clamp(c->scale * k, 0.01, 20.0); }, "wheel" + m_clip);
 }
 
@@ -181,7 +266,7 @@ PreviewPanel::PreviewPanel(Document *d, Playback *play, QWidget *parent) : QWidg
     v->addLayout(bar);
     connect(play, &Playback::frameReady, m_canvas, [this](const QImage &i, qint64) { m_canvas->setImage(i); });
     connect(play, &Playback::positionChanged, this, [this](qint64 f) { m_canvas->setFrame(f); updateTime(); });
-    connect(play, &Playback::playingChanged, this, [this](bool on) { m_playButton->setIcon(theme::icon(on ? "pause" : "play")); });
+    connect(play, &Playback::playingChanged, this, [this](bool on) { m_canvas->setPlaying(on); m_playButton->setIcon(theme::icon(on ? "pause" : "play")); });
     connect(play, &Playback::levels, meter, &LevelMeter::set);
     connect(d, &Document::changed, this, &PreviewPanel::updateTime);
     updateTime();

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include "Compositor.h"
+#include "Renderer3D.h"
 #include "media/Media.h"
 #include <QHash>
 #include <QThreadPool>
@@ -20,6 +21,9 @@ public:
     QImage compose(QSize out, const std::vector<Item> &l) { return m_comp->compose(out, l); }
     QImage render(const Project &p, int64_t f, QSize out) { return compose(out, gather(p, f, out)); }
     void setUseProxies(bool on) { m_useProxies = on; } // light copies, for the preview only
+    // Quality of the 3D objects. Draft gets finer by itself on a fast computer.
+    void setQuality(Quality q, const std::atomic<bool> *cancel = nullptr) { m_quality = q; m_cancel = cancel; }
+    bool sawObjects() const { return m_sawObjects; } // in the last gather()
     QString backend() const { return m_comp->name(); }
 private:
     struct Dec { QString path; std::unique_ptr<VideoDecoder> dec; bool busy = false; uint64_t used = 0; };
@@ -29,6 +33,15 @@ private:
     QHash<QString, QImage> m_stills;  // stills and titles, keyed by content
     QThreadPool m_pool;
     uint64_t m_tick = 0;
+    std::unique_ptr<Renderer3D> m_3d; // made when the first object shows up
+    struct Shot { QString key; Quality quality; QImage image; };
+    QImage object(const Project &, const Clip &, const std::shared_ptr<const Mesh> &, int64_t frame, QSize out);
+    std::vector<Shot> m_shots;        // last pictures of the objects: a still one is drawn once
+    QHash<QString, std::shared_ptr<const Mesh>> m_meshes;
+    Quality m_quality = Quality::Final;
+    const std::atomic<bool> *m_cancel = nullptr;
+    double m_draftMs = 1000;
+    bool m_sawObjects = false;
     bool m_useProxies = false;
 };
 

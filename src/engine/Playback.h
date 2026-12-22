@@ -57,7 +57,8 @@ private:
     struct Ready { int64_t frame; QImage image; };
     std::deque<Ready> m_ready;
     int64_t m_want = 0;           // still frame requested while paused
-    bool m_dirty = true, m_quit = false;
+    std::atomic<bool> m_dirty{true}; // also stops the refining of a 3D object
+    bool m_quit = false;
     uint64_t m_generation = 0;    // bumped by seeks and edits
     bool m_exclusive = false;
     int64_t m_next = 0;           // next frame to render while playing

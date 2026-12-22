@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
+#include "ObjectHandles.h"
 #include "core/Document.h"
 #include "engine/Playback.h"
 #include <QImage>
@@ -15,11 +16,15 @@ class PreviewCanvas : public QWidget {
 public:
     PreviewCanvas(Document *, QWidget *parent = nullptr);
     void setImage(const QImage &i) { m_image = i; update(); }
-    void setClip(const QString &id) { m_clip = id; update(); }
-    void setFrame(int64_t f) { m_frame = f; }
+    void setClip(const QString &id) { m_clip = id; placeTools(); update(); }
+    void setFrame(int64_t f) { m_frame = f; if (m_tools->isVisible() != bool(object())) placeTools(); if (object()) update(); }
+    void setTool(omc::Tool3D);
+    void setPlaying(bool on) { m_playing = on; update(); }
     void askRegion(bool on);     // the next drag draws a frame around an object
 signals:
     void regionDrawn(const QRectF &output); // fractions of the picture
+    void surfaceClicked(int surface, int part);
+    void toolChanged(omc::Tool3D);
 public:
 protected:
     void paintEvent(QPaintEvent *) override;
@@ -31,6 +36,14 @@ protected:
 private:
     QRectF target() const;
     const Clip *active() const; // selected, visible at the current frame
+    const Clip *object() const { const Clip *c = active(); return c && c->object ? c : nullptr; }
+    HandleContext context(const Clip &) const;
+    void placeTools();
+    void resizeEvent(QResizeEvent *) override { placeTools(); }
+    ObjectHandles m_handles;
+    QWidget *m_tools;
+    QToolButton *m_toolButtons[4];
+    bool m_playing = false;
     Document *m_doc;
     QImage m_image;
     QString m_clip;

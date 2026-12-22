@@ -56,6 +56,7 @@ void MediaBin::rebuild()
         QString tip = m.path;
         if (m.width) tip += QString("\n%1 × %2").arg(m.width).arg(m.height);
         if (m.kind == MediaKind::Video) tip += QString(" · %1 fps").arg(m.fps.value(), 0, 'g', 5);
+        if (m.kind == MediaKind::Model) tip += "\n" + m.codec;
         if (m.hasAudio) tip += "\n" + m.soundInfo();
         if (m.duration > 0) tip += "\n" + timecode(int64_t(m.duration * 25), {25, 1}).left(8);
         if (!QFileInfo::exists(m.path)) { tip += "\n" + tr("File not found"); i->setForeground(theme::pink); }

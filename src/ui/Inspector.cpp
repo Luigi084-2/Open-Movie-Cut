@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "Inspector.h"
+#include "ObjectPanel.h"
 #include "Theme.h"
 #include "Widgets.h"
 #include "core/Edit.h"
@@ -84,6 +85,10 @@ Inspector::Inspector(Document *d, QWidget *parent) : QTabWidget(parent), m_doc(d
     setDocumentMode(true);
     setMinimumWidth(286);
     buildPicture(); buildColour(); buildSound(); buildTracking();
+    auto *v = page(tr("3D"));
+    m_object = new ObjectPanel(d);
+    v->addWidget(m_object); v->addStretch();
+    setTabVisible(Object, false);
     connect(d, &Document::changed, this, &Inspector::load);
     load();
 }
@@ -118,6 +123,7 @@ void Inspector::buildPicture()
     });
 
     m_pictureGroup = group(v, tr("Picture"), f);
+    m_pictureForm = f;
     f->addRow(tr("Opacity"), spin(false, 0, 100, 5, 0, " %", tr("Opacity"), [](auto &c, auto &) { return c.opacity * 100; }, [](Clip &c, auto &, double x) { c.opacity = x / 100; }));
     f->addRow(tr("Scale"), spin(false, 1, 2000, 5, 1, " %", tr("Scale"), [](auto &c, auto &) { return c.scale * 100; }, [](Clip &c, auto &, double x) { c.scale = x / 100; }));
     f->addRow(tr("Position X"), spin(false, -20000, 20000, 10, 0, " px", tr("Position X"), [](auto &c, auto &p) { return c.x * p.width; }, [](Clip &c, auto &p, double x) { c.x = x / p.width; }));
@@ -344,6 +350,10 @@ void Inspector::load()
     m_empty->setVisible(!any); m_name->setVisible(any);
     m_titleGroup->setVisible(title);
     m_pictureGroup->setVisible(vc); m_fadeGroup->setVisible(vc); m_transitionGroup->setVisible(vc);
+    const bool model = vc && vc->object;
+    for (int r = 2; r <= 5; ++r) m_pictureForm->setRowVisible(r, !model); // an object is placed in its own page
+    if (model != isTabVisible(Object)) { setTabVisible(Object, model); if (model) setCurrentIndex(Object); }
+    m_object->setClip(model ? m_video : QString());
     m_colourContent->setEnabled(vc); m_soundContent->setEnabled(ac);
     const auto *vm = vc ? p.findMedia(vc->mediaId) : nullptr;
     m_trackContent->setEnabled(vm && vm->kind == MediaKind::Video);

@@ -15,7 +15,7 @@ namespace omc {
 QSizeF sourceSize(const Project &p, const Clip &c)
 {
     const auto *m = c.kind == ClipKind::Media ? p.findMedia(c.mediaId) : nullptr;
-    return m ? QSizeF(m->width, m->height) : QSizeF();
+    return m && m->kind != MediaKind::Model ? QSizeF(m->width, m->height) : QSizeF();
 }
 
 const Clip *clipOfTracker(const Project &p, const QString &id, int64_t f, const Tracker **out)
@@ -38,7 +38,8 @@ static QTransform basic(const Project &p, const Clip &c, QSizeF im, QSize out)
     if (const QSizeF s = sourceSize(p, c); !s.isEmpty()) { // fit inside the frame, then apply the clip scale
         const QSizeF fit = s.scaled(QSizeF(out), Qt::KeepAspectRatio) * c.scale;
         kx = fit.width() / im.width(); ky = fit.height() / im.height();
-    } else kx = ky = c.scale / std::clamp(c.scale, 0.05, 4.0); // titles are drawn at their final size
+    } else if (c.object) kx = ky = c.scale; // 3D: drawn straight at its place
+    else kx = ky = c.scale / std::clamp(c.scale, 0.05, 4.0); // titles are drawn at their final size
     QTransform t;
     t.translate(out.width() * (0.5 + c.x), out.height() * (0.5 + c.y));
     t.rotate(c.rotation);

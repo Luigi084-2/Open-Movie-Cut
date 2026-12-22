@@ -513,7 +513,7 @@ void TimelineWidget::drawClip(QPainter &p, const Clip &c, const Track &t, const 
 {
     const auto &pr = m_doc->project();
     const MediaItem *m = c.kind == ClipKind::Media ? pr.findMedia(c.mediaId) : nullptr;
-    const QColor base = !t.video ? audio : c.kind == ClipKind::Title ? title : m && m->kind == MediaKind::Image ? image : video;
+    const QColor base = !t.video ? audio : c.kind == ClipKind::Title ? title : c.object ? QColor(0xb0, 0x5a, 0x1e) : m && m->kind == MediaKind::Image ? image : video;
     const bool sel = m_selection.contains(c.id);
     p.save();
     QPainterPath shape;
@@ -523,7 +523,7 @@ void TimelineWidget::drawClip(QPainter &p, const Clip &c, const Track &t, const 
     const double nameH = 17;
     const QRectF body = r.adjusted(0, nameH, 0, 0);
     if (m && t.video && r.width() > 6) {
-        const double tw = std::max(20.0, body.height() * std::max(1, m->width) / std::max(1, m->height));
+        const double tw = std::max(20.0, body.height() * (c.object ? 16 : std::max(1, m->width)) / (c.object ? 9 : std::max(1, m->height)));
         const double from = std::max(0.0, std::floor((vis.left() - r.left()) / tw)) * tw;
         for (double x = from; x < r.width() && r.left() + x < vis.right(); x += tw) {
             const QImage im = m_assets->thumbnail(*m, pr.toSeconds(c.in) + x / m_ppf / pr.fps.value());
@@ -569,6 +569,14 @@ void TimelineWidget::drawClip(QPainter &p, const Clip &c, const Track &t, const 
     };
     if (c.fadeIn) fade(r.left(), r.left() + double(c.fadeIn) * m_ppf);
     if (c.fadeOut) fade(r.right(), r.right() - double(c.fadeOut) * m_ppf);
+    if (c.object) { // keys and path of the animation
+        const auto &o = *c.object;
+        auto at = [&](int64_t f) { return r.left() + double(f - c.in) * m_ppf; };
+        const double yy = r.bottom() - 7;
+        if (o.path.points.size() > 1) { p.setPen(QPen(cyan, 2)); p.drawLine(QPointF(at(o.path.from), r.bottom() - 2), QPointF(at(o.path.to), r.bottom() - 2)); }
+        p.setPen(QPen(bg, 1)); p.setBrush(QColor(0xff, 0xd6, 0x00));
+        for (auto &k : o.keys) { const double xx = at(k.frame); p.drawPolygon(QPolygonF{{QPointF(xx, yy - 5), QPointF(xx + 5, yy), QPointF(xx, yy + 5), QPointF(xx - 5, yy)}}); }
+    }
     if (sel && r.width() > 34) {
         p.setPen(QPen(bg, 1)); p.setBrush(accent);
         p.drawEllipse(QPointF(std::max(r.left() + 5, r.left() + double(c.fadeIn) * m_ppf), r.top() + 6), 4, 4);

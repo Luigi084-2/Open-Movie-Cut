@@ -24,19 +24,24 @@ jobs:
           sudo apt-get install -y ninja-build qt6-base-dev qt6-tools-dev qt6-l10n-tools qt6-translations-l10n libqt6svg6-dev \
             qt6-image-formats-plugins libvulkan-dev mesa-vulkan-drivers libgl1-mesa-dev ffmpeg patchelf rpm dpkg-dev
           mkdir -p ff && curl -fsSL "$FFMPEG-linux64-gpl-shared-8.1.tar.xz" | tar xJ -C ff --strip-components=1
+          python3 tools/get-occt.py occt
       - name: Build
         run: |
-          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DFFMPEG_ROOT=$PWD/ff -DOMC_REPO=${{ github.repository }}
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DFFMPEG_ROOT=$PWD/ff -DCMAKE_PREFIX_PATH=$PWD/occt -DOMC_REPO=${{ github.repository }}
           cmake --build build
       - name: Test
         run: ctest --test-dir build --output-on-failure --timeout 400
         env: { QT_QPA_PLATFORM: offscreen }
       - name: Package
-        run: OMC_REPO=${{ github.repository }} packaging/linux/package.sh build ff dist
+        run: OMC_REPO=${{ github.repository }} packaging/linux/package.sh build ff dist occt
       - name: Try the packages
         run: |
           sudo apt-get install -y ./dist/*.deb
           QT_QPA_PLATFORM=offscreen open-movie-cut --version
+          sed "s|@|$PWD/tests/data/speaker.step|" > try.omc <<'J'
+          {"format":"open-movie-cut","version":3,"width":320,"height":180,"fpsNum":25,"fpsDen":1,"media":[{"id":"m","kind":"model","path":"@"}],"tracks":[{"name":"V1","video":true,"clips":[{"type":"media","media":"m","start":0,"length":5,"in":0,"object":{}}]}]}
+          J
+          QT_QPA_PLATFORM=offscreen open-movie-cut try.omc --export try.mp4 && test -s try.mp4
           docker run --rm -v $PWD/dist:/d fedora:latest sh -c 'dnf install -y /d/*.rpm >/dev/null && QT_QPA_PLATFORM=offscreen open-movie-cut --version'
       - uses: actions/upload-artifact@v4
         with: { name: linux, path: dist/* }
@@ -54,18 +59,20 @@ jobs:
           curl.exe -fsSL -o ff.zip "$env:FFMPEG-win64-gpl-shared-8.1.zip"
           Expand-Archive ff.zip ffx
           Move-Item (Get-ChildItem ffx)[0].FullName ff
+          python tools\get-occt.py occt
+          if ($LASTEXITCODE) { exit 1 }
           git clone -q --depth 1 --branch v1.3.290 https://github.com/KhronosGroup/Vulkan-Headers vkh
           choco install innosetup -y --no-progress | Out-Null
       - name: Build
         shell: pwsh
         run: |
-          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DFFMPEG_ROOT=$PWD/ff" "-DVULKAN_HEADERS_ROOT=$PWD/vkh" "-DOMC_REPO=${{ github.repository }}"
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DFFMPEG_ROOT=$PWD/ff" "-DOpenCASCADE_DIR=$PWD/occt/lib/cmake/opencascade" "-DVULKAN_HEADERS_ROOT=$PWD/vkh" "-DOMC_REPO=${{ github.repository }}"
           if ($LASTEXITCODE) { exit 1 }
           cmake --build build
       - name: Test
         shell: pwsh
         run: |
-          $env:PATH = "$PWD\ff\bin;$env:PATH"
+          $env:PATH = "$PWD\ff\bin;$PWD\occt\bin;$env:PATH"
           # Real Windows platform for the engine (Qt's offscreen one has no fonts there),
           # offscreen for the interface (keyboard focus does not depend on the runner).
           $bad = @()
@@ -93,6 +100,22 @@ jobs:
           windeployqt --release --no-compiler-runtime --no-opengl-sw --no-system-d3d-compiler --translations fr,en app\open-movie-cut.exe
           if ($LASTEXITCODE) { exit 1 }
           Copy-Item ff\bin\avcodec-*.dll, ff\bin\avformat-*.dll, ff\bin\avutil-*.dll, ff\bin\swscale-*.dll, ff\bin\swresample-*.dll app
+          # OpenCASCADE: the program names a few libraries, which name the others.
+          $todo = @('app\open-movie-cut.exe'); $done = @{}
+          while ($todo) {
+            $next = @()
+            foreach ($f in $todo) {
+              foreach ($n in (& dumpbin /nologo /dependents $f | Select-String -Pattern '^\s+(TK\w+\.dll)\s*$' | ForEach-Object { $_.Matches[0].Groups[1].Value })) {
+                if ($done[$n]) { continue }
+                $done[$n] = $true
+                Copy-Item "occt\bin\$n" app -ErrorAction Stop
+                $next += "app\$n"
+              }
+            }
+            $todo = $next
+          }
+          if ($done.Count -lt 10) { throw "OpenCASCADE: only $($done.Count) libraries found" }
+          Copy-Item occt\licenses\LICENSE_LGPL_21.txt app\OpenCASCADE-LICENSE.txt
           # Microsoft's runtime next to the program: it starts on a bare Windows too.
           $crt = Get-ChildItem "$env:VCToolsRedistDir\x64" -Directory -Filter 'Microsoft.VC*.CRT' | Select-Object -First 1
           if (-not $crt) { throw 'Visual C++ runtime not found' }
@@ -113,7 +136,9 @@ jobs:
           # Without Qt, FFmpeg or Visual Studio in the environment, as on a user's computer.
           $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
           Remove-Item Env:QT_PLUGIN_PATH, Env:QT_ROOT_DIR -ErrorAction SilentlyContinue
-          $json = '{"format":"open-movie-cut","version":1,"width":640,"height":360,"fpsNum":25,"fpsDen":1,"media":[],"tracks":[{"name":"V1","video":true,"clips":[{"type":"title","start":0,"length":50,"in":0,"text":"Hello"}]}]}'
+          # A title over a STEP file: the export fails if OpenCASCADE cannot read it.
+          $step = "$PWD\tests\data\speaker.step".Replace('\', '/')
+          $json = '{"format":"open-movie-cut","version":3,"width":640,"height":360,"fpsNum":25,"fpsDen":1,"media":[{"id":"m","kind":"model","path":"' + $step + '"}],"tracks":[{"name":"V2","video":true,"clips":[{"type":"media","media":"m","start":0,"length":10,"in":0,"object":{}}]},{"name":"V1","video":true,"clips":[{"type":"title","start":0,"length":50,"in":0,"text":"Hello"}]}]}'
           [IO.File]::WriteAllText("$env:RUNNER_TEMP\try.omc", $json)
           $p = Start-Process "$dir\open-movie-cut.exe" "`"$env:RUNNER_TEMP\try.omc`" --export `"$env:RUNNER_TEMP\try.mp4`"" -Wait -PassThru
           $size = (Get-Item "$env:RUNNER_TEMP\try.mp4" -ErrorAction SilentlyContinue).Length

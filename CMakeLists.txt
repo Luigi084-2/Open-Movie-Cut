@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(open-movie-cut VERSION 0.2.0 LANGUAGES C CXX)
+project(open-movie-cut VERSION 0.3.0 LANGUAGES C CXX)
 set(OMC_CHANNEL "beta" CACHE STRING "Shown after the version number")
 set(OMC_REPO "Luigi084-2/Open-Movie-Cut" CACHE STRING "GitHub repository used for updates")
 set(FFMPEG_ROOT "" CACHE PATH "Folder holding FFmpeg's include/ and lib/")
@@ -34,7 +34,14 @@ endif()
 file(READ packaging/update_public_key.txt OMC_UPDATE_KEY)
 string(STRIP "${OMC_UPDATE_KEY}" OMC_UPDATE_KEY)
 
+# OpenCASCADE reads the STEP, IGES and BREP files. Optional.
+option(OMC_STEP "Read STEP files (needs OpenCASCADE)" ON)
+if(OMC_STEP)
+  find_package(OpenCASCADE CONFIG REQUIRED)
+endif()
+
 add_library(omccore STATIC
+  src/core/Object3D.cpp src/media/Mesh.cpp src/render/Renderer3D.cpp src/render/Trace.cpp
   src/core/Model.cpp src/core/Effects.cpp src/core/Edit.cpp src/core/Document.cpp src/core/Document.h
   src/media/Media.cpp src/media/AudioMixer.cpp src/media/AssetCache.cpp src/media/AssetCache.h src/media/Proxies.cpp src/media/Proxies.h
   src/render/CpuCompositor.cpp src/render/VulkanCompositor.cpp src/render/FrameRenderer.cpp src/render/Layout.cpp
@@ -44,21 +51,45 @@ add_library(omccore STATIC
 target_include_directories(omccore PUBLIC src)
 target_include_directories(omccore SYSTEM PRIVATE ${VULKAN_INC})
 target_link_libraries(omccore PUBLIC Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network ffmpeg thirdparty)
+if(OMC_STEP)
+  add_library(omcstep STATIC src/media/StepReader.cpp)
+  target_include_directories(omcstep PRIVATE src)
+  target_include_directories(omcstep SYSTEM PRIVATE ${OpenCASCADE_INCLUDE_DIR})
+  if(MSVC)
+    target_compile_options(omcstep PRIVATE /utf-8 /permissive- /Zc:__cplusplus /wd4996)
+    target_compile_definitions(omcstep PRIVATE NOMINMAX _USE_MATH_DEFINES WIN32_LEAN_AND_MEAN)
+  endif()
+  target_link_libraries(omcstep PRIVATE Qt6::Gui TKDESTEP TKDEIGES TKXCAF TKLCAF TKMesh TKBRep TKTopAlgo TKXSBase TKG3d TKMath TKernel)
+  target_link_libraries(omccore PRIVATE omcstep)
+  if(UNIX) # lets a build run from its folder: the libraries need each other
+    target_link_options(omccore INTERFACE -Wl,--disable-new-dtags)
+  endif()
+  target_compile_definitions(omccore PUBLIC OMC_STEP)
+endif()
 target_compile_definitions(omccore PUBLIC OMC_VERSION="${PROJECT_VERSION}" OMC_CHANNEL="${OMC_CHANNEL}" OMC_REPO="${OMC_REPO}"
   OMC_UPDATE_KEY="${OMC_UPDATE_KEY}" QT_NO_CAST_TO_ASCII)
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
+  target_sources(omccore PRIVATE src/render/TraceAvx2.cpp)
+  target_compile_definitions(omccore PRIVATE OMC_HAS_AVX2)
+  if(MSVC)
+    set_source_files_properties(src/render/TraceAvx2.cpp PROPERTIES COMPILE_OPTIONS "/fp:fast;/arch:AVX2")
+  else()
+    set_source_files_properties(src/render/TraceAvx2.cpp PROPERTIES COMPILE_OPTIONS "-O3;-ffast-math;-mavx2;-mfma")
+  endif()
+endif()
 if(MSVC)
-  set_source_files_properties(src/render/CpuCompositor.cpp PROPERTIES COMPILE_OPTIONS "/fp:fast")
+  set_source_files_properties(src/render/CpuCompositor.cpp src/render/Trace.cpp PROPERTIES COMPILE_OPTIONS "/fp:fast")
   target_compile_options(omccore PUBLIC /utf-8 /W3 /permissive- /Zc:__cplusplus)
   target_compile_definitions(omccore PUBLIC NOMINMAX _USE_MATH_DEFINES WIN32_LEAN_AND_MEAN)
 else()
-  set_source_files_properties(src/render/CpuCompositor.cpp PROPERTIES COMPILE_OPTIONS "-O3;-ffast-math")
+  set_source_files_properties(src/render/CpuCompositor.cpp src/render/Trace.cpp PROPERTIES COMPILE_OPTIONS "-O3;-ffast-math")
   target_compile_options(omccore PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
 endif()
 
 add_library(omcui STATIC
   src/ui/Theme.cpp src/ui/Theme.h src/ui/MainWindow.cpp src/ui/MainWindow.h
   src/ui/TimelineWidget.cpp src/ui/TimelineWidget.h src/ui/MediaBin.cpp src/ui/MediaBin.h
-  src/ui/Inspector.cpp src/ui/Inspector.h src/ui/Widgets.cpp src/ui/Widgets.h src/ui/EffectsPanel.cpp src/ui/EffectsPanel.h src/ui/PreviewPanel.cpp src/ui/PreviewPanel.h
+  src/ui/Inspector.cpp src/ui/Inspector.h src/ui/ObjectPanel.cpp src/ui/ObjectPanel.h src/ui/ObjectHandles.cpp src/ui/ObjectHandles.h src/ui/Widgets.cpp src/ui/Widgets.h src/ui/EffectsPanel.cpp src/ui/EffectsPanel.h src/ui/PreviewPanel.cpp src/ui/PreviewPanel.h
   src/ui/ExportDialog.cpp src/ui/ExportDialog.h src/ui/ProjectDialog.cpp src/ui/ProjectDialog.h)
 target_link_libraries(omcui PUBLIC omccore Qt6::Svg)
 qt_add_executable(open-movie-cut WIN32 src/ui/main.cpp)
@@ -74,9 +105,11 @@ endif()
 enable_testing()
 qt_add_executable(omc-tests tests/tests.cpp)
 target_link_libraries(omc-tests PRIVATE omccore Qt6::Test)
+target_compile_definitions(omc-tests PRIVATE OMC_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
 add_test(NAME omc-tests COMMAND omc-tests)
 add_test(NAME omc-tests-avx2 COMMAND omc-tests)
 set_tests_properties(omc-tests-avx2 PROPERTIES ENVIRONMENT "OMC_TEST_CPU=avx2")
 qt_add_executable(omc-ui-tests tests/ui_tests.cpp)
 target_link_libraries(omc-ui-tests PRIVATE omcui Qt6::Test)
+target_compile_definitions(omc-ui-tests PRIVATE OMC_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/tests/data")
 add_test(NAME omc-ui-tests COMMAND omc-ui-tests)

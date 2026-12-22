@@ -82,7 +82,7 @@ Playback::~Playback()
 {
     m_playing = false;
     stopAudio();
-    { std::lock_guard l(m_mutex); m_quit = true; }
+    { std::lock_guard l(m_mutex); m_quit = true; m_dirty = true; }
     m_cv.notify_all();
     m_render.join();
 }
@@ -266,13 +266,23 @@ void Playback::renderLoop()
         QImage im;
         if (!play || f < p->duration()) {
             r.setUseProxies(m_height > 0 && m_height <= Proxies::kSide);
+            r.setQuality(Quality::Draft);
             im = r.render(*p, f, outSize(*p));
         }
         else std::this_thread::sleep_for(std::chrono::milliseconds(5));
         l.lock();
         if (im.isNull()) continue;
         if (play) { if (gen == m_generation) m_ready.push_back({f, im}); }
-        else if (!m_playing) { l.unlock(); emit frameReady(im, f); l.lock(); } // scrubbing shows every finished picture
+        else if (!m_playing) { // scrubbing shows every finished picture
+            l.unlock();
+            emit frameReady(im, f);
+            if (r.sawObjects()) { // then a finer one, as long as nothing moves
+                r.setQuality(Quality::Preview, &m_dirty);
+                im = m_dirty ? QImage() : r.render(*p, f, outSize(*p));
+                if (!m_dirty && !im.isNull()) emit frameReady(im, f);
+            }
+            l.lock();
+        }
     }
 }
 

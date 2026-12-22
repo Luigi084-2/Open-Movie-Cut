@@ -1,3 +1,13 @@
+## 0.3.0 beta
+
+- Objets 3D dans la vidéo : import STEP, IGES, BREP, STL, OBJ et PLY, avec les couleurs et les pièces du fichier
+- Rendu réaliste par lancer de rayons (carte graphique ou processeur) : ombres, reflets, transparence, flou de mouvement
+- 28 matériaux ; peinture de tout l'objet, d'une pièce ou d'une surface en cliquant dans l'image
+- Flèches et anneaux pour déplacer et pivoter sur chaque axe, images clés, 10 animations toutes prêtes
+- Chemin dessiné dans l'image, visible avant de lancer l'export
+- 5 ambiances lumineuses, ombre et reflet au sol, réglages de caméra
+- L'export refuse un projet dont un fichier est introuvable, au lieu d'afficher un message trompeur
+
 ## 0.2.0 beta
 
 - 91 transitions prêtes à l'emploi (fondus, volets, formes, mouvements, zooms, 3D, lumière, artistiques), avec fondu enchaîné du son
