@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="512" height="512" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <!-- Fond : dégradé cinéma sombre -> bleu nuit -->
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#2b1055"/>
+      <stop offset="0.55" stop-color="#4a1e7a"/>
+      <stop offset="1" stop-color="#12103a"/>
+    </linearGradient>
+    <!-- Halo lumineux derrière le clap -->
+    <radialGradient id="halo" cx="0.5" cy="0.42" r="0.65">
+      <stop offset="0" stop-color="#ff8a00" stop-opacity="0.55"/>
+      <stop offset="0.5" stop-color="#e52e71" stop-opacity="0.25"/>
+      <stop offset="1" stop-color="#e52e71" stop-opacity="0"/>
+    </radialGradient>
+    <!-- Corps du clap : dégradé chaud -->
+    <linearGradient id="clap" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffb300"/>
+      <stop offset="0.5" stop-color="#ff6d00"/>
+      <stop offset="1" stop-color="#e52e71"/>
+    </linearGradient>
+    <!-- Barre haute du clap -->
+    <linearGradient id="barre" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#00e5ff"/>
+      <stop offset="1" stop-color="#2979ff"/>
+    </linearGradient>
+    <!-- Pellicule -->
+    <linearGradient id="film" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1de9b6"/>
+      <stop offset="1" stop-color="#00b0ff"/>
+    </linearGradient>
+    <!-- Ciseaux -->
+    <linearGradient id="cis" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#b0bec5"/>
+    </linearGradient>
+    <!-- Reflet haut -->
+    <linearGradient id="shine" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.28"/>
+      <stop offset="0.5" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Carré arrondi (style icône macOS/app) -->
+  <rect x="8" y="8" width="496" height="496" rx="110" fill="url(#bg)"/>
+  <rect x="8" y="8" width="496" height="496" rx="110" fill="url(#halo)"/>
+  <!-- Reflet supérieur -->
+  <path d="M8 118 Q8 8 118 8 L394 8 Q504 8 504 118 L504 150 Q256 110 8 150 Z" fill="url(#shine)"/>
+  <!-- Bordure fine -->
+  <rect x="10" y="10" width="492" height="492" rx="108" fill="none" stroke="#ffffff" stroke-opacity="0.18" stroke-width="3"/>
+
+  <!-- Pellicule ondulée en arrière-plan -->
+  <g transform="rotate(-8 256 300)">
+    <rect x="60" y="270" width="392" height="120" rx="14" fill="url(#film)" opacity="0.95"/>
+    <!-- perforations -->
+    <g fill="#12103a">
+      <rect x="76" y="282" width="22" height="16" rx="4"/>
+      <rect x="122" y="282" width="22" height="16" rx="4"/>
+      <rect x="168" y="282" width="22" height="16" rx="4"/>
+      <rect x="214" y="282" width="22" height="16" rx="4"/>
+      <rect x="260" y="282" width="22" height="16" rx="4"/>
+      <rect x="306" y="282" width="22" height="16" rx="4"/>
+      <rect x="352" y="282" width="22" height="16" rx="4"/>
+      <rect x="398" y="282" width="22" height="16" rx="4"/>
+      <rect x="76" y="362" width="22" height="16" rx="4"/>
+      <rect x="122" y="362" width="22" height="16" rx="4"/>
+      <rect x="168" y="362" width="22" height="16" rx="4"/>
+      <rect x="214" y="362" width="22" height="16" rx="4"/>
+      <rect x="260" y="362" width="22" height="16" rx="4"/>
+      <rect x="306" y="362" width="22" height="16" rx="4"/>
+      <rect x="352" y="362" width="22" height="16" rx="4"/>
+      <rect x="398" y="362" width="22" height="16" rx="4"/>
+    </g>
+    <!-- images de la pellicule -->
+    <g stroke="#12103a" stroke-width="0" opacity="0.85">
+      <rect x="104" y="306" width="58" height="48" rx="6" fill="#ff1744"/>
+      <rect x="172" y="306" width="58" height="48" rx="6" fill="#ffd600"/>
+      <rect x="240" y="306" width="58" height="48" rx="6" fill="#76ff03"/>
+      <rect x="308" y="306" width="58" height="48" rx="6" fill="#d500f9"/>
+      <rect x="376" y="306" width="58" height="48" rx="6" fill="#ff9100"/>
+    </g>
+  </g>
+
+  <!-- Clap de cinéma -->
+  <g transform="rotate(-6 256 220)">
+    <!-- corps -->
+    <rect x="118" y="196" width="276" height="120" rx="16" fill="url(#clap)"/>
+    <!-- barre haute ouverte -->
+    <g transform="rotate(-14 128 196)">
+      <rect x="118" y="158" width="276" height="40" rx="12" fill="url(#barre)"/>
+    </g>
+    <!-- rayures blanches sur la barre haute -->
+    <g transform="rotate(-14 128 196)" fill="#ffffff" opacity="0.92">
+      <path d="M150 158 L182 158 L162 198 L130 198 Z"/>
+      <path d="M214 158 L246 158 L226 198 L194 198 Z"/>
+      <path d="M278 158 L310 158 L290 198 L258 198 Z"/>
+      <path d="M342 158 L374 158 L354 198 L322 198 Z"/>
+    </g>
+    <!-- charnière -->
+    <circle cx="128" cy="196" r="14" fill="#12103a"/>
+    <circle cx="128" cy="196" r="6" fill="#ffd600"/>
+    <!-- lignes du corps -->
+    <g stroke="#ffffff" stroke-opacity="0.35" stroke-width="6" stroke-linecap="round">
+      <line x1="150" y1="236" x2="362" y2="236"/>
+      <line x1="150" y1="272" x2="362" y2="272"/>
+    </g>
+  </g>
+
+  <!-- Ciseaux (le "Cut") : badge en bas à droite, lames coupent la pellicule -->
+  <g transform="translate(398 402) rotate(-135) scale(0.62)">
+    <!-- anneaux (derrière) -->
+    <circle cx="-78" cy="-34" r="30" fill="none" stroke="#e52e71" stroke-width="16"/>
+    <circle cx="-78" cy="34" r="30" fill="none" stroke="#00e5ff" stroke-width="16"/>
+    <!-- branches -->
+    <path d="M-52 -22 L-6 -6 L-6 6 L-52 22 Z" fill="#37474f"/>
+    <path d="M-52 22 L-6 6 L-6 -6 L-52 -22 Z" fill="#37474f"/>
+    <!-- lames (croisées, en avant) -->
+    <path d="M-10 -14 L120 -22 L132 -8 L2 10 Z" fill="url(#cis)" stroke="#37474f" stroke-width="5" stroke-linejoin="round"/>
+    <path d="M-10 14 L120 22 L132 8 L2 -10 Z" fill="url(#cis)" stroke="#37474f" stroke-width="5" stroke-linejoin="round"/>
+    <!-- axe -->
+    <circle cx="0" cy="0" r="12" fill="#ffd600" stroke="#37474f" stroke-width="5"/>
+  </g>
+
+  <!-- Étincelles / étoiles cinéma -->
+  <g fill="#ffd600">
+    <path d="M80 90 l7 18 18 7 -18 7 -7 18 -7 -18 -18 -7 18 -7 Z"/>
+    <path d="M440 120 l5 13 13 5 -13 5 -5 13 -5 -13 -13 -5 13 -5 Z" fill="#00e5ff"/>
+    <path d="M60 430 l5 13 13 5 -13 5 -5 13 -5 -13 -13 -5 13 -5 Z" fill="#e52e71"/>
+  </g>
+</svg>

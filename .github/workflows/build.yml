@@ -1,0 +1,115 @@
+name: build
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+permissions:
+  contents: read
+env:
+  FFMPEG: https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build qt6-base-dev qt6-tools-dev qt6-l10n-tools qt6-translations-l10n libqt6svg6-dev \
+            qt6-image-formats-plugins libvulkan-dev mesa-vulkan-drivers libgl1-mesa-dev ffmpeg patchelf rpm dpkg-dev
+          mkdir -p ff && curl -fsSL "$FFMPEG-linux64-gpl-shared-8.1.tar.xz" | tar xJ -C ff --strip-components=1
+      - name: Build
+        run: |
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DFFMPEG_ROOT=$PWD/ff -DOMC_REPO=${{ github.repository }}
+          cmake --build build
+      - name: Test
+        run: ctest --test-dir build --output-on-failure --timeout 400
+        env: { QT_QPA_PLATFORM: offscreen }
+      - name: Package
+        run: OMC_REPO=${{ github.repository }} packaging/linux/package.sh build ff dist
+      - name: Try the packages
+        run: |
+          sudo apt-get install -y ./dist/*.deb
+          QT_QPA_PLATFORM=offscreen open-movie-cut --version
+          docker run --rm -v $PWD/dist:/d fedora:latest sh -c 'dnf install -y /d/*.rpm >/dev/null && QT_QPA_PLATFORM=offscreen open-movie-cut --version'
+      - uses: actions/upload-artifact@v4
+        with: { name: linux, path: dist/* }
+
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+      - uses: jurplel/install-qt-action@v4
+        with: { version: '6.8.3', arch: win64_msvc2022_64, cache: true }
+      - name: Dependencies
+        shell: pwsh
+        run: |
+          curl.exe -fsSL -o ff.zip "$env:FFMPEG-win64-gpl-shared-8.1.zip"
+          Expand-Archive ff.zip ffx
+          Move-Item (Get-ChildItem ffx)[0].FullName ff
+          git clone -q --depth 1 --branch v1.3.290 https://github.com/KhronosGroup/Vulkan-Headers vkh
+          choco install innosetup -y --no-progress | Out-Null
+      - name: Build
+        shell: pwsh
+        run: |
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release "-DFFMPEG_ROOT=$PWD/ff" "-DVULKAN_HEADERS_ROOT=$PWD/vkh" "-DOMC_REPO=${{ github.repository }}"
+          if ($LASTEXITCODE) { exit 1 }
+          cmake --build build
+      - name: Test
+        shell: pwsh
+        env: { QT_QPA_PLATFORM: offscreen }
+        run: |
+          $env:PATH = "$PWD\ff\bin;$env:PATH"
+          ctest --test-dir build --output-on-failure --timeout 400
+      - name: Package
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path CMakeLists.txt -Pattern 'project\(open-movie-cut VERSION ([\d.]+)').Matches[0].Groups[1].Value
+          mkdir app, dist | Out-Null
+          Copy-Item build\open-movie-cut.exe app
+          windeployqt --release --no-opengl-sw --no-system-d3d-compiler --translations fr,en app\open-movie-cut.exe
+          if ($LASTEXITCODE) { exit 1 }
+          Copy-Item ff\bin\avcodec-*.dll, ff\bin\avformat-*.dll, ff\bin\avutil-*.dll, ff\bin\swscale-*.dll, ff\bin\swresample-*.dll app
+          Copy-Item LICENSE, THIRD_PARTY.md app
+          Copy-Item ff\LICENSE.txt app\FFmpeg-LICENSE.txt
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DVersion=$v" "/DSource=$PWD\app" "/DOut=$PWD\dist" packaging\windows\installer.iss
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: dist/* }
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, windows]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: dist, merge-multiple: true }
+      - name: Sign and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          ver=$(sed -n 's/^project(open-movie-cut VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
+          [ "v$ver" = "$GITHUB_REF_NAME" ] || { echo "The tag must be v$ver, like CMakeLists.txt"; exit 1; }
+          python3 tools/make-manifest.py dist "$ver"
+          if [ -n "$UPDATE_SIGNING_KEY" ]; then
+            (umask 077; printf '%s\n' "$UPDATE_SIGNING_KEY" | tr -d '\r' > "$RUNNER_TEMP/key.pem")
+            openssl pkeyutl -sign -inkey "$RUNNER_TEMP/key.pem" -rawin -in dist/update.json -out dist/update.json.sig
+            pub=$(openssl pkey -in "$RUNNER_TEMP/key.pem" -pubout -outform DER | tail -c 32 | xxd -p -c 64)
+            rm "$RUNNER_TEMP/key.pem"
+            [ "$pub" = "$(tr -d '[:space:]' < packaging/update_public_key.txt)" ] || { echo "UPDATE_SIGNING_KEY does not match packaging/update_public_key.txt"; exit 1; }
+          else
+            echo "::warning::No UPDATE_SIGNING_KEY secret: automatic installation of updates is off for this release."
+            rm dist/update.json
+          fi
+          gh release create "$GITHUB_REF_NAME" dist/* --title "Open-Movie-Cut $ver beta" --notes-file CHANGELOG.md

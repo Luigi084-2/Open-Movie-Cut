@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "MainWindow.h"
+#include "Theme.h"
+#include "engine/Exporter.h"
+#include "media/Ff.h"
+#include <QApplication>
+#include <QCommandLineParser>
+#include <QFileInfo>
+#include <QLibraryInfo>
+#include <QSettings>
+#include <QTextStream>
+#include <QTranslator>
+
+using namespace omc;
+
+// open-movie-cut project.omc --export movie.mp4 [--encoder h264_nvenc]
+static int exportFromCommandLine(const QString &project, const QString &out, const QString &encoder)
+{
+    QTextStream err(stderr);
+    Project p; QString e;
+    if (!Document::read(project, p, &e)) { err << e << Qt::endl; return 1; }
+    ExportSettings s;
+    s.path = out; s.width = p.width; s.height = p.height;
+    if (!encoder.isEmpty()) s.encoder = encoder;
+    const QString ext = QFileInfo(out).suffix().toLower();
+    s.video = QStringList{"mp4", "mov", "mkv"}.contains(ext);
+    for (const char *c : {"aac", "mp3", "opus", "flac", "pcm"}) if (SoundCodec::find(c)->fits(ext)) { s.audioCodec = c; break; }
+    Exporter x;
+    QObject::connect(&x, &Exporter::progress, &x, [&](qint64 d, qint64 t, double fps) { err << '\r' << d << '/' << t << "  " << int(fps) << " fps   " << Qt::flush; }, Qt::DirectConnection);
+    const bool ok = x.run(p, s, &e);
+    err << Qt::endl << (ok ? QString("OK") : e) << Qt::endl;
+    return ok ? 0 : 1;
+}
+
+int main(int argc, char **argv)
+{
+    QApplication app(argc, argv);
+    QApplication::setOrganizationName("Open-Movie-Cut");
+    QApplication::setApplicationName("Open-Movie-Cut");
+    QApplication::setApplicationVersion(OMC_VERSION);
+    QApplication::setDesktopFileName("open-movie-cut");
+    av_log_set_level(qEnvironmentVariableIsSet("OMC_DEBUG") ? AV_LOG_INFO : AV_LOG_FATAL);
+
+    QCommandLineParser args;
+    args.addHelpOption(); args.addVersionOption();
+    args.addPositionalArgument("files", "Project (.omc) or media files");
+    const QCommandLineOption ex("export", "Export the project without opening a window", "file"), en("encoder", "Encoder name (see FFmpeg)", "name");
+    args.addOptions({ex, en});
+    args.process(app);
+    const auto files = args.positionalArguments();
+    if (args.isSet(ex)) return files.isEmpty() ? 1 : exportFromCommandLine(files.first(), args.value(ex), args.value(en));
+
+    QTranslator tr, qtTr;
+    const QString lang = QSettings().value("language").toString();
+    const QLocale loc = lang.isEmpty() ? QLocale::system() : QLocale(lang);
+    if (tr.load(loc, "omc", "_", ":/i18n")) app.installTranslator(&tr);
+    if (qtTr.load(loc, "qtbase", "_", QLibraryInfo::path(QLibraryInfo::TranslationsPath)) || qtTr.load(loc, "qt", "_", QCoreApplication::applicationDirPath() + "/translations"))
+        app.installTranslator(&qtTr);
+    theme::apply(app);
+    app.setWindowIcon(QIcon(":/open-movie-cut.svg"));
+
+    MainWindow w;
+    w.show();
+    if (!files.isEmpty()) w.importFiles(files);
+    else w.offerRecovery();
+    return app.exec();
+}

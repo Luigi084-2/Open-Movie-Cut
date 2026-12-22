@@ -1,0 +1,40 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Editing operations. Pure functions on a Project, so they are easy to test and
+// can be applied to a scratch copy for live previews while dragging.
+#pragma once
+#include "Model.h"
+#include <QStringList>
+
+namespace omc::edit {
+
+enum class Edge { Left, Right };
+
+// Adds every clip that shares a link with one of the ids.
+QStringList withLinked(const Project &, const QStringList &ids);
+// Empties [from, to) on a track: clips are cut, shortened or removed.
+void clearRange(Track &, int64_t from, int64_t to);
+// Places a clip, overwriting whatever is underneath.
+void place(Project &, int track, Clip);
+// Index of the track, creating tracks of that type as needed. nth is counted
+// from the centre line: 0 = V1 or A1.
+int ensureTrack(Project &, bool video, int nth);
+int nthOfTrack(const Project &, int track);
+int addTrack(Project &, bool video);
+bool removeTrack(Project &, int track);
+
+// Puts a media item on the timeline (video + linked audio). Returns new clip ids.
+QStringList addMedia(Project &, const QString &mediaId, int64_t at, int nthTrack = 0);
+QString addTitle(Project &, const QString &text, int64_t at, int64_t length, int nthTrack = 1);
+
+void move(Project &, const QStringList &ids, int64_t deltaFrames, int deltaVideo, int deltaAudio);
+void trim(Project &, const QString &id, Edge, int64_t newFrame);
+// Cuts the given clips (all unlocked tracks if empty). Returns true if something was cut.
+bool split(Project &, const QStringList &ids, int64_t frame);
+void remove(Project &, const QStringList &ids, bool ripple);
+void unlink(Project &, const QStringList &ids);
+void setFade(Project &, const QString &id, Edge, int64_t frames);
+void setFormat(Project &, int width, int height, Rational fps); // keeps timings
+// Nearest interesting frame (cut, 0, extra) within tolerance, or frame itself.
+int64_t snap(const Project &, int64_t frame, int64_t tolerance, const QStringList &ignore, int64_t extra, bool *hit = nullptr);
+
+} // namespace omc::edit

@@ -1,0 +1,576 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "MainWindow.h"
+#include "ExportDialog.h"
+#include "Inspector.h"
+#include "MediaBin.h"
+#include "PreviewPanel.h"
+#include "ProjectDialog.h"
+#include "Theme.h"
+#include "media/Media.h"
+#include <QActionGroup>
+#include <QApplication>
+#include <QCloseEvent>
+#include <QDesktopServices>
+#include <QDir>
+#include <QDirIterator>
+#include <QDockWidget>
+#include <QFileDialog>
+#include <QLabel>
+#include <QMenuBar>
+#include <QMessageBox>
+#include <QMimeData>
+#include <QProgressDialog>
+#include <QPushButton>
+#include <QSettings>
+#include <QStandardPaths>
+#include <QStatusBar>
+#include <QThreadPool>
+#include <QToolBar>
+#include <QVBoxLayout>
+#include <atomic>
+
+namespace omc {
+
+static constexpr const char *kFilter = "Open-Movie-Cut (*.omc)";
+
+MainWindow::MainWindow() : m_play([this] { return m_doc.snapshot(); })
+{
+    setAcceptDrops(true);
+    setDockOptions(AnimatedDocks | AllowNestedDocks | AllowTabbedDocks);
+    setCorner(Qt::BottomLeftCorner, Qt::BottomDockWidgetArea);
+    setCorner(Qt::BottomRightCorner, Qt::BottomDockWidgetArea);
+    m_timeline = new TimelineWidget(&m_doc, &m_assets);
+    m_bin = new MediaBin(&m_doc, &m_assets, &m_proxies);
+    m_inspector = new Inspector(&m_doc);
+    m_preview = new PreviewPanel(&m_doc, &m_play);
+    setCentralWidget(m_preview);
+    auto dock = [&](const QString &title, const char *name, QWidget *w, Qt::DockWidgetArea a) {
+        auto *d = new QDockWidget(title);
+        d->setObjectName(name);
+        d->setFeatures(QDockWidget::DockWidgetMovable | QDockWidget::DockWidgetFloatable | QDockWidget::DockWidgetClosable);
+        d->setWidget(w);
+        addDockWidget(a, d);
+        return d;
+    };
+    auto *timelineBox = new QMainWindow; // hosts the editing toolbar right above the tracks
+    timelineBox->setWindowFlags(Qt::Widget);
+    timelineBox->setCentralWidget(m_timeline);
+    auto *d1 = dock(tr("Library"), "library", m_bin, Qt::LeftDockWidgetArea);
+    auto *d2 = dock(tr("Settings of the clip"), "inspector", m_inspector, Qt::RightDockWidgetArea);
+    auto *d3 = dock(tr("Timeline"), "timeline", timelineBox, Qt::BottomDockWidgetArea);
+    resizeDocks({d1, d2}, {330, 290}, Qt::Horizontal);
+    resizeDocks({d3}, {360}, Qt::Vertical);
+    m_info = new QLabel; m_backend = new QLabel; m_output = new QLabel;
+    statusBar()->addWidget(m_info, 1);
+    statusBar()->addPermanentWidget(m_output);
+    statusBar()->addPermanentWidget(m_backend);
+
+    buildActions();
+    auto *view = menuBar()->actions().at(3)->menu();
+    view->addSeparator();
+    for (auto *d : {d1, d2, d3}) view->addAction(d->toggleViewAction());
+    auto *bar = new QToolBar; // timeline toolbar
+    bar->setMovable(false); bar->setIconSize({20, 20});
+    for (auto *a : findChildren<QAction *>()) if (a->property("bar").isValid()) a->setIconVisibleInMenu(true);
+    QList<QAction *> tools;
+    for (auto *a : findChildren<QAction *>()) if (a->property("bar").isValid()) tools << a;
+    std::sort(tools.begin(), tools.end(), [](auto *a, auto *b) { return a->property("bar").toInt() < b->property("bar").toInt(); });
+    int last = -1;
+    for (auto *a : tools) {
+        const int n = a->property("bar").toInt();
+        if (last >= 0 && n / 10 != last / 10) bar->addSeparator();
+        bar->addAction(a);
+        last = n;
+    }
+    timelineBox->addToolBar(bar);
+
+    connect(&m_play, &Playback::positionChanged, m_timeline, &TimelineWidget::setPlayhead);
+    connect(&m_play, &Playback::backendReady, this, [this](const QString &b) { m_backend->setText(tr("Rendering: %1").arg(b)); });
+    connect(&m_play, &Playback::outputReady, this, [this](const QString &r) { m_output->setText(r.isEmpty() ? tr("No sound card") : tr("Sound output: %1").arg(r)); });
+    connect(&m_proxies, &Proxies::ready, this, [this] { m_play.refresh(); m_timeline->viewport()->update(); });
+    connect(m_timeline, &TimelineWidget::seekRequested, &m_play, &Playback::seek);
+    connect(m_timeline, &TimelineWidget::selectionChanged, this, [this] {
+        const auto s = m_timeline->selection();
+        m_inspector->setSelection(s);
+        QString v;
+        for (auto &id : s) { int t = -1; if (m_doc.project().findClip(id, &t) && m_doc.project().tracks[size_t(t)].video) { v = id; break; } }
+        m_preview->canvas()->setClip(v);
+        updateActions();
+    });
+    connect(m_timeline, &TimelineWidget::filesDropped, this, [this](const QStringList &f, qint64 at, int nth) { importFiles(f, Placement{at, nth}); });
+    connect(m_timeline, &TimelineWidget::contextMenuRequested, this, [this](const QPoint &p) { m_clipMenu->exec(p); });
+    connect(m_bin, &MediaBin::filesDropped, this, [this](const QStringList &f) { importFiles(f); });
+    connect(m_bin, &MediaBin::importRequested, this, [this] {
+        const auto f = QFileDialog::getOpenFileNames(this, tr("Import media"), QSettings().value("importDir").toString(), mediaFileFilter());
+        if (!f.isEmpty()) { QSettings().setValue("importDir", QFileInfo(f.first()).absolutePath()); importFiles(f); }
+    });
+    connect(m_bin, &MediaBin::addRequested, this, [this](const QString &id) {
+        QStringList ids;
+        const int64_t at = m_timeline->playhead();
+        m_doc.apply(tr("Add to timeline"), [&](Project &p) { ids = edit::addMedia(p, id, at); });
+        m_timeline->select(ids);
+        if (!ids.isEmpty()) m_play.seek(m_doc.project().findClip(ids.first())->end());
+    });
+    connect(m_bin, &MediaBin::removeRequested, this, &MainWindow::removeMedia);
+    connect(m_preview, &PreviewPanel::stepRequested, this, [this](int n) { m_play.pause(); m_play.seek(m_play.position() + n); });
+    connect(&m_doc, &Document::changed, this, [this] { m_play.refresh(); updateActions(); m_proxies.update(m_doc.project()); });
+    connect(&m_doc, &Document::stateChanged, this, &MainWindow::updateTitle);
+    connect(&m_updater, &Updater::available, this, &MainWindow::onUpdate);
+    connect(&m_updater, &Updater::upToDate, this, [this] { QMessageBox::information(this, tr("Updates"), tr("You have the latest version.")); });
+
+    // A crash or a power cut costs at most half a minute of work.
+    m_autosave.setInterval(30000);
+    connect(&m_autosave, &QTimer::timeout, this, [this] {
+        if (!m_doc.modified()) return;
+        QDir().mkpath(QFileInfo(autosavePath()).absolutePath());
+        m_doc.writeTo(autosavePath(), nullptr);
+        QSettings().setValue("autosaveOf", m_doc.path());
+    });
+    m_autosave.start();
+
+    QSettings s;
+    if (!s.contains("geometry")) resize(1500, 900);
+    restoreGeometry(s.value("geometry").toByteArray());
+    restoreState(s.value("windowState").toByteArray());
+    updateTitle();
+    updateActions();
+    if (s.value("checkUpdates", true).toBool() && !qEnvironmentVariableIsSet("OMC_NO_UPDATE"))
+        QTimer::singleShot(4000, this, [this] { m_updater.check(true); });
+}
+
+MainWindow::~MainWindow() { m_play.pause(); m_doc.disconnect(this); m_doc.undoStack()->disconnect(); }
+
+QString MainWindow::autosavePath() { return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/autosave.omc"; }
+
+void MainWindow::buildActions()
+{
+    auto add = [this](QMenu *m, const char *ic, const QString &text, const QKeySequence &key, auto fn, int bar = -1) {
+        auto *a = new QAction(ic ? theme::icon(ic) : QIcon(), text, this);
+        a->setShortcut(key);
+        if (!key.isEmpty()) a->setToolTip(QString("%1 (%2)").arg(QString(text).remove('&').remove("…"), key.toString(QKeySequence::NativeText)));
+        connect(a, &QAction::triggered, this, fn);
+        if (bar >= 0) a->setProperty("bar", bar);
+        if (m) m->addAction(a);
+        return a;
+    };
+    auto *file = menuBar()->addMenu(tr("&File"));
+    add(file, nullptr, tr("&New project"), QKeySequence::New, [this] { if (confirmClose()) { m_play.pause(); m_doc.reset(Project::createDefault()); m_play.seek(0); } });
+    add(file, nullptr, tr("&Open…"), QKeySequence::Open, [this] {
+        const QString f = QFileDialog::getOpenFileName(this, tr("Open a project"), QSettings().value("projectDir").toString(), kFilter);
+        if (!f.isEmpty() && confirmClose()) openProject(f);
+    });
+    m_recent = file->addMenu(tr("Open &recent"));
+    file->addSeparator();
+    add(file, nullptr, tr("&Save"), QKeySequence::Save, [this] { save(); });
+    add(file, nullptr, tr("Save &as…"), QKeySequence("Ctrl+Shift+S"), [this] { saveAs(); });
+    file->addSeparator();
+    add(file, "import", tr("&Import media…"), QKeySequence("Ctrl+I"), [this] { emit m_bin->importRequested(); }, 0);
+    add(file, "export", tr("&Export the movie…"), QKeySequence("Ctrl+E"), [this] { showExport(); }, 60);
+    file->addSeparator();
+    add(file, nullptr, tr("&Project settings…"), {}, [this] { showProjectSettings(); });
+    file->addSeparator();
+    add(file, nullptr, tr("&Quit"), QKeySequence("Ctrl+Q"), [this] { close(); });
+
+    auto *ed = menuBar()->addMenu(tr("&Edit"));
+    auto *undo = m_doc.undoStack()->createUndoAction(this, tr("Undo")), *redo = m_doc.undoStack()->createRedoAction(this, tr("Redo"));
+    undo->setIcon(theme::icon("undo")); redo->setIcon(theme::icon("redo"));
+    undo->setShortcut(QKeySequence("Ctrl+Z")); redo->setShortcuts({QKeySequence("Ctrl+Shift+Z"), QKeySequence("Ctrl+Y")});
+    undo->setProperty("bar", 10); redo->setProperty("bar", 11);
+    ed->addAction(undo); ed->addAction(redo);
+    ed->addSeparator();
+    auto *cut = add(ed, nullptr, tr("Cut to clipboard"), QKeySequence::Cut, [this] { copy(true); });
+    auto *cp = add(ed, nullptr, tr("Copy"), QKeySequence::Copy, [this] { copy(false); });
+    auto *ps = add(ed, nullptr, tr("Paste at the playhead"), QKeySequence::Paste, [this] { paste(); });
+    ed->addSeparator();
+    auto *del = add(ed, "delete", tr("Delete"), QKeySequence(Qt::Key_Delete), [this] { const auto s = m_timeline->selection(); m_doc.apply(tr("Delete"), [&](Project &p) { edit::remove(p, s, false); }); }, 31);
+    auto *rip = add(ed, "ripple", tr("Delete and close the gap"), QKeySequence("Shift+Del"), [this] { const auto s = m_timeline->selection(); m_doc.apply(tr("Delete and close the gap"), [&](Project &p) { edit::remove(p, s, true); }); }, 32);
+    ed->addSeparator();
+    add(ed, nullptr, tr("Select all"), QKeySequence::SelectAll, [this] { QStringList l; for (auto &t : m_doc.project().tracks) if (!t.locked) for (auto &c : t.clips) l << c.id; m_timeline->select(l); });
+
+    auto *tl = menuBar()->addMenu(tr("&Timeline"));
+    auto *group = new QActionGroup(this);
+    auto *sel = add(tl, "select", tr("Selection tool"), QKeySequence("V"), [this] { m_timeline->setTool(TimelineWidget::Tool::Select); }, 20);
+    auto *raz = add(tl, "razor", tr("Cutting tool"), QKeySequence("C"), [this] { m_timeline->setTool(TimelineWidget::Tool::Razor); }, 21);
+    for (auto *a : {sel, raz}) { a->setCheckable(true); group->addAction(a); }
+    sel->setChecked(true);
+    tl->addSeparator();
+    auto *split = add(tl, "split", tr("Cut at the playhead"), QKeySequence("S"), [this] {
+        const auto s = m_timeline->selection();
+        const int64_t f = m_timeline->playhead();
+        m_doc.apply(tr("Cut"), [&](Project &p) { if (s.isEmpty() || !edit::split(p, s, f)) edit::split(p, {}, f); });
+    }, 30);
+    auto *title = add(tl, "title", tr("Add a title"), QKeySequence("T"), [this] { addTitle(); }, 1);
+    Q_UNUSED(title);
+    auto *unl = add(tl, nullptr, tr("Separate picture and sound"), QKeySequence("Ctrl+L"), [this] { const auto s = m_timeline->selection(); m_doc.apply(tr("Separate picture and sound"), [&](Project &p) { edit::unlink(p, s); }); });
+    tl->addSeparator();
+    add(tl, nullptr, tr("Add a video track"), {}, [this] { m_doc.apply(tr("Add a video track"), [](Project &p) { edit::addTrack(p, true); }); });
+    add(tl, nullptr, tr("Add an audio track"), {}, [this] { m_doc.apply(tr("Add an audio track"), [](Project &p) { edit::addTrack(p, false); }); });
+    add(tl, nullptr, tr("Remove empty tracks"), {}, [this] {
+        m_doc.apply(tr("Remove empty tracks"), [](Project &p) { for (int i = int(p.tracks.size()) - 1; i >= 0; --i) if (p.tracks[size_t(i)].clips.empty()) edit::removeTrack(p, i); });
+    });
+    tl->addSeparator();
+    add(tl, nullptr, tr("Play / pause"), QKeySequence(Qt::Key_Space), [this] { m_play.toggle(); });
+    add(tl, nullptr, tr("Previous frame"), QKeySequence(Qt::Key_Left), [this] { m_play.pause(); m_play.seek(m_play.position() - 1); })->setAutoRepeat(true);
+    add(tl, nullptr, tr("Next frame"), QKeySequence(Qt::Key_Right), [this] { m_play.pause(); m_play.seek(m_play.position() + 1); })->setAutoRepeat(true);
+    add(tl, nullptr, tr("Back one second"), QKeySequence("Shift+Left"), [this] { m_play.seek(m_play.position() - m_doc.project().toFrames(1)); });
+    add(tl, nullptr, tr("Forward one second"), QKeySequence("Shift+Right"), [this] { m_play.seek(m_play.position() + m_doc.project().toFrames(1)); });
+    add(tl, nullptr, tr("Previous cut"), QKeySequence(Qt::Key_Up), [this] { jumpToCut(-1); });
+    add(tl, nullptr, tr("Next cut"), QKeySequence(Qt::Key_Down), [this] { jumpToCut(1); });
+    add(tl, nullptr, tr("Go to start"), QKeySequence(Qt::Key_Home), [this] { m_play.seek(0); });
+    add(tl, nullptr, tr("Go to end"), QKeySequence(Qt::Key_End), [this] { m_play.seek(m_doc.project().duration()); });
+
+    auto *view = menuBar()->addMenu(tr("&View"));
+    auto *snap = add(view, "snap", tr("Magnet"), QKeySequence("N"), [this](bool on) { m_timeline->setSnapping(on); }, 40);
+    snap->setCheckable(true); snap->setChecked(true);
+    add(view, "zoomin", tr("Zoom in"), QKeySequence("+"), [this] { m_timeline->zoomBy(1.4); }, 51);
+    add(view, "zoomout", tr("Zoom out"), QKeySequence("-"), [this] { m_timeline->zoomBy(1 / 1.4); }, 50);
+    add(view, "fit", tr("See the whole movie"), QKeySequence("Shift+Z"), [this] { m_timeline->zoomToFit(); }, 52);
+    add(view, nullptr, tr("Full screen"), QKeySequence("F11"), [this] { setWindowState(windowState() ^ Qt::WindowFullScreen); });
+    view->addSeparator();
+    auto *px = view->addAction(tr("Light copies of heavy videos (4K60, 8K…)"));
+    px->setCheckable(true); px->setChecked(QSettings().value("proxies", true).toBool());
+    px->setToolTip(tr("Smooth preview; exports always use the original files."));
+    m_proxies.setEnabled(px->isChecked());
+    connect(px, &QAction::toggled, this, [this](bool on) { QSettings().setValue("proxies", on); m_proxies.setEnabled(on); m_proxies.update(m_doc.project()); });
+    add(view, nullptr, tr("Delete the light copies"), {}, [this] { m_proxies.clear(); m_proxies.update(m_doc.project()); });
+#ifdef Q_OS_WIN
+    auto *exl = view->addAction(tr("Exclusive sound output (bypasses the Windows mixer)"));
+    exl->setCheckable(true); exl->setChecked(QSettings().value("exclusive", false).toBool());
+    m_play.setExclusive(exl->isChecked());
+    connect(exl, &QAction::toggled, this, [this](bool on) { QSettings().setValue("exclusive", on); m_play.setExclusive(on); });
+#endif
+    view->addSeparator();
+    auto *lang = view->addMenu(tr("Language"));
+    auto *lg = new QActionGroup(this);
+    const QString cur = QSettings().value("language").toString();
+    const std::pair<QString, QString> languages[] = {{QString(), tr("System language")}, {"fr", "Français"}, {"en", "English"}};
+    for (const auto &[code, name] : languages) {
+        auto *a = lang->addAction(name, this, [this, code = code] { setLanguage(code); });
+        a->setCheckable(true); a->setChecked(code == cur); lg->addAction(a);
+    }
+
+    auto *help = menuBar()->addMenu(tr("&Help"));
+    add(help, nullptr, tr("Check for updates…"), {}, [this] {
+        disconnect(&m_updater, &Updater::failed, this, nullptr);
+        connect(&m_updater, &Updater::failed, this, [this](const QString &e) { QMessageBox::warning(this, tr("Updates"), e); });
+        m_updater.check(false);
+    });
+    auto *autoUp = help->addAction(tr("Check at start-up"));
+    autoUp->setCheckable(true); autoUp->setChecked(QSettings().value("checkUpdates", true).toBool());
+    connect(autoUp, &QAction::toggled, this, [](bool on) { QSettings().setValue("checkUpdates", on); });
+    add(help, nullptr, tr("Website"), {}, [] { QDesktopServices::openUrl(QUrl("https://github.com/" OMC_REPO)); });
+    help->addSeparator();
+    add(help, nullptr, tr("About Open-Movie-Cut"), {}, [this] {
+        QMessageBox b(this);
+        b.setWindowTitle(tr("About Open-Movie-Cut"));
+        b.setIconPixmap(QIcon(":/open-movie-cut.svg").pixmap(96, 96));
+        b.setText(QString("<h2>Open-Movie-Cut " OMC_VERSION " " OMC_CHANNEL "</h2><p>© 2026 Luigi Laplace</p><p>%1</p><p>%2</p>")
+            .arg(tr("Free software under the GNU GPL version 3 or later. It comes with no warranty."),
+                 tr("Built with Qt, FFmpeg, Vulkan, miniaudio and Monocypher.")));
+        b.exec();
+    });
+
+    m_clipMenu = new QMenu(this);
+    m_clipMenu->addActions({split, del, rip});
+    m_clipMenu->addSeparator();
+    m_clipMenu->addActions({cut, cp, ps});
+    m_clipMenu->addSeparator();
+    m_clipMenu->addAction(unl);
+    m_needSelection = {cut, cp, del, rip, unl};
+    rebuildRecent();
+}
+
+void MainWindow::updateActions()
+{
+    for (auto *a : m_needSelection) a->setEnabled(!m_timeline->selection().isEmpty());
+    const auto &p = m_doc.project();
+    m_info->setText(QString("%1 × %2 · %3 fps · %4 kHz · %5").arg(p.width).arg(p.height).arg(p.fps.value(), 0, 'g', 5).arg(p.sampleRate / 1000.0).arg(timecode(p.duration(), p.fps)));
+}
+
+void MainWindow::updateTitle()
+{
+    setWindowTitle(QString("%1[*] — Open-Movie-Cut " OMC_VERSION " " OMC_CHANNEL).arg(m_doc.path().isEmpty() ? tr("Untitled") : QFileInfo(m_doc.path()).completeBaseName()));
+    setWindowModified(m_doc.modified());
+}
+
+void MainWindow::rebuildRecent()
+{
+    m_recent->clear();
+    for (auto &f : QSettings().value("recent").toStringList())
+        m_recent->addAction(QFileInfo(f).fileName(), this, [this, f] { if (confirmClose()) openProject(f); })->setToolTip(f);
+    m_recent->setEnabled(!m_recent->isEmpty());
+}
+
+static void remember(const QString &f)
+{
+    QSettings s;
+    auto l = s.value("recent").toStringList();
+    l.removeAll(f); l.prepend(f);
+    s.setValue("recent", l.mid(0, 10));
+    s.setValue("projectDir", QFileInfo(f).absolutePath());
+}
+
+bool MainWindow::openProject(const QString &path)
+{
+    Project p; QString e;
+    if (!Document::read(path, p, &e)) { QMessageBox::warning(this, tr("Open a project"), tr("Cannot open %1:\n%2").arg(path, e)); return false; }
+    m_play.pause();
+    m_doc.reset(std::move(p), path);
+    m_play.seek(0);
+    remember(path);
+    rebuildRecent();
+    QTimer::singleShot(0, m_timeline, &TimelineWidget::zoomToFit);
+    QStringList missing;
+    for (auto &m : m_doc.project().media) if (!QFileInfo::exists(m.path)) missing << m.path;
+    if (!missing.isEmpty()) QMessageBox::warning(this, tr("Missing files"), tr("These files cannot be found:\n%1").arg(missing.join('\n')));
+    return true;
+}
+
+bool MainWindow::save()
+{
+    if (m_doc.path().isEmpty()) return saveAs();
+    QString e;
+    if (!m_doc.save(m_doc.path(), &e)) { QMessageBox::warning(this, tr("Save"), e); return false; }
+    QFile::remove(autosavePath());
+    return true;
+}
+
+bool MainWindow::saveAs()
+{
+    const QString dir = QSettings().value("projectDir", QStandardPaths::writableLocation(QStandardPaths::MoviesLocation)).toString();
+    QString f = QFileDialog::getSaveFileName(this, tr("Save the project"), m_doc.path().isEmpty() ? dir + "/" + tr("My movie") + ".omc" : m_doc.path(), kFilter);
+    if (f.isEmpty()) return false;
+    if (!f.endsWith(".omc", Qt::CaseInsensitive)) f += ".omc";
+    m_doc.setPath(f);
+    if (!save()) return false;
+    remember(f);
+    rebuildRecent();
+    return true;
+}
+
+bool MainWindow::confirmClose()
+{
+    if (!m_doc.modified()) return true;
+    const auto r = QMessageBox::question(this, "Open-Movie-Cut", tr("Save the changes to this project?"), QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel);
+    if (r == QMessageBox::Save) return save();
+    if (r == QMessageBox::Discard) { QFile::remove(autosavePath()); return true; }
+    return false;
+}
+
+void MainWindow::closeEvent(QCloseEvent *e)
+{
+    if (!confirmClose()) return e->ignore();
+    QSettings s;
+    s.setValue("geometry", saveGeometry());
+    s.setValue("windowState", saveState());
+}
+
+void MainWindow::offerRecovery()
+{
+    if (!QFileInfo::exists(autosavePath())) return;
+    Project p;
+    if (Document::read(autosavePath(), p, nullptr)
+        && QMessageBox::question(this, tr("Recovery"), tr("Open-Movie-Cut did not close properly. Restore your last work?")) == QMessageBox::Yes) {
+        const QString path = QSettings().value("autosaveOf").toString();
+        m_doc.reset(Project::createDefault(), path);
+        m_doc.apply(tr("Recovery"), [&](Project &q) { q = p; }); // stays "modified" until saved
+        QTimer::singleShot(0, m_timeline, &TimelineWidget::zoomToFit);
+    }
+    QFile::remove(autosavePath());
+}
+
+void MainWindow::importFiles(const QStringList &in, std::optional<Placement> at)
+{
+    QStringList files;
+    for (auto &f : in) {
+        if (f.endsWith(".omc", Qt::CaseInsensitive)) { if (confirmClose()) openProject(f); return; }
+        if (!QFileInfo(f).isDir()) { files << f; continue; }
+        QDirIterator it(f, QDir::Files, QDirIterator::Subdirectories);
+        QStringList inside;
+        while (it.hasNext()) if (const QString n = it.next(); looksLikeMedia(n)) inside << n;
+        inside.sort();
+        files << inside;
+    }
+    if (files.isEmpty()) return;
+    // Every file is analysed on its own thread; results come back together, in order.
+    struct Batch { std::vector<MediaItem> items; std::vector<QString> errors; std::atomic<int> left; };
+    auto b = std::make_shared<Batch>();
+    b->items.resize(size_t(files.size())); b->errors.resize(size_t(files.size())); b->left = int(files.size());
+    statusBar()->showMessage(tr("Analysing %n file(s)…", nullptr, int(files.size())));
+    auto done = [this, b, at, files] {
+        statusBar()->clearMessage();
+        QStringList bad, placed;
+        int64_t end = -1;
+        m_doc.apply(at ? tr("Add to timeline") : tr("Import"), [&](Project &p) {
+            int64_t pos = at ? at->frame : 0;
+            for (size_t i = 0; i < b->items.size(); ++i) {
+                auto &m = b->items[i];
+                if (!b->errors[i].isEmpty()) { bad << QFileInfo(files[int(i)]).fileName() + " — " + b->errors[i]; continue; }
+                QString id;
+                for (auto &k : p.media) if (k.path == m.path) id = k.id;
+                if (id.isEmpty()) {
+                    // The first video decides the format of a brand new project.
+                    bool firstVideo = m.kind == MediaKind::Video && p.duration() == 0;
+                    for (auto &k : p.media) firstVideo &= k.kind != MediaKind::Video;
+                    if (firstVideo && m.fps.value() <= 1000 && m.width <= kMaxSide && m.height <= kMaxSide) {
+                        Rational r = m.fps; // 240 fps slow motion opens as 120
+                        while (r.value() > kMaxFps + 0.5) r.den *= 2;
+                        const double k = r.value() / p.fps.value();
+                        edit::setFormat(p, m.width, m.height, r);
+                        pos = std::llround(double(pos) * k);
+                    }
+                    p.media.push_back(m);
+                    id = m.id;
+                }
+                if (at) {
+                    const auto ids = edit::addMedia(p, id, pos, at->nth);
+                    if (!ids.isEmpty()) pos = end = p.findClip(ids.first())->end();
+                    placed << ids;
+                }
+            }
+        });
+        if (!placed.isEmpty()) { m_timeline->select(placed); if (end * m_timeline->zoom() > m_timeline->width()) m_timeline->zoomToFit(); }
+        if (!bad.isEmpty()) QMessageBox::warning(this, tr("Import"), tr("Some files could not be imported:\n%1").arg(bad.join('\n')));
+    };
+    for (int i = 0; i < files.size(); ++i)
+        QThreadPool::globalInstance()->start([this, b, i, f = files[i], done] {
+            QString e;
+            if (!probeMedia(f, b->items[size_t(i)], &e)) b->errors[size_t(i)] = e.isEmpty() ? QStringLiteral("?") : e;
+            if (--b->left == 0) QMetaObject::invokeMethod(this, done, Qt::QueuedConnection);
+        });
+}
+
+void MainWindow::addTitle()
+{
+    QString id;
+    const int64_t at = m_timeline->playhead();
+    m_doc.apply(tr("Add a title"), [&](Project &p) { id = edit::addTitle(p, tr("My title"), at, p.toFrames(4)); });
+    m_timeline->select({id});
+    m_inspector->focusText();
+}
+
+void MainWindow::copy(bool cut)
+{
+    const auto s = m_timeline->selection();
+    if (s.isEmpty()) return;
+    m_clipboard.clear();
+    const auto &p = m_doc.project();
+    for (auto &id : s) {
+        int t = -1;
+        if (const Clip *c = p.findClip(id, &t)) m_clipboard.push_back({*c, {p.tracks[size_t(t)].video, edit::nthOfTrack(p, t)}});
+    }
+    if (cut) m_doc.apply(tr("Cut to clipboard"), [&](Project &q) { edit::remove(q, s, false); });
+}
+
+void MainWindow::paste()
+{
+    if (m_clipboard.empty()) return;
+    int64_t first = INT64_MAX, end = 0;
+    for (auto &c : m_clipboard) first = std::min(first, c.first.start);
+    const int64_t at = m_timeline->playhead();
+    QStringList ids;
+    m_doc.apply(tr("Paste"), [&](Project &p) {
+        QHash<QString, QString> links;
+        for (auto &[c0, where] : m_clipboard) {
+            Clip c = c0;
+            if (c.kind == ClipKind::Media && !p.findMedia(c.mediaId)) continue; // copied from another project
+            c.id = newId();
+            if (!c.linkId.isEmpty()) { auto &l = links[c.linkId]; if (l.isEmpty()) l = newId(); c.linkId = l; }
+            c.start += at - first;
+            end = std::max(end, c.end());
+            ids << c.id;
+            edit::place(p, edit::ensureTrack(p, where.first, where.second), c);
+        }
+    });
+    m_timeline->select(ids);
+    if (end) m_play.seek(end);
+}
+
+void MainWindow::jumpToCut(int dir)
+{
+    const int64_t now = m_timeline->playhead();
+    int64_t best = dir < 0 ? 0 : m_doc.project().duration();
+    for (auto &t : m_doc.project().tracks)
+        for (auto &c : t.clips)
+            for (int64_t f : {c.start, c.end()}) {
+                if (dir < 0 && f < now) best = std::max(best, f);
+                if (dir > 0 && f > now) best = std::min(best, f);
+            }
+    m_play.seek(best);
+}
+
+void MainWindow::showExport()
+{
+    if (m_doc.project().duration() == 0) { QMessageBox::information(this, tr("Export the movie"), tr("The timeline is empty.")); return; }
+    m_play.pause();
+    const QString dir = QSettings().value("exportDir", QStandardPaths::writableLocation(QStandardPaths::MoviesLocation)).toString();
+    const QString name = m_doc.path().isEmpty() ? tr("My movie") : QFileInfo(m_doc.path()).completeBaseName();
+    ExportDialog(m_doc.snapshot(), QDir(dir).filePath(name + ".mp4"), this).exec();
+}
+
+void MainWindow::showProjectSettings()
+{
+    ProjectDialog d(m_doc.project(), this);
+    if (d.exec() != QDialog::Accepted) return;
+    m_play.pause();
+    const double k = d.fps().value() / m_doc.project().fps.value();
+    const auto pos = int64_t(double(m_play.position()) * k);
+    m_doc.apply(tr("Project settings"), [&](Project &p) { edit::setFormat(p, d.size().width(), d.size().height(), d.fps()); p.sampleRate = d.sampleRate(); });
+    m_play.seek(pos);
+}
+
+void MainWindow::removeMedia()
+{
+    const auto ids = m_bin->selectedMedia();
+    if (ids.isEmpty()) return;
+    int used = 0;
+    for (auto &t : m_doc.project().tracks) for (auto &c : t.clips) used += ids.contains(c.mediaId);
+    if (used && QMessageBox::question(this, tr("Remove from project"), tr("These media are used in the timeline. Remove their clips too?")) != QMessageBox::Yes) return;
+    m_doc.apply(tr("Remove from project"), [&](Project &p) {
+        for (auto &t : p.tracks) std::erase_if(t.clips, [&](auto &c) { return c.kind == ClipKind::Media && ids.contains(c.mediaId); });
+        std::erase_if(p.media, [&](auto &m) { return ids.contains(m.id); });
+    });
+}
+
+void MainWindow::setLanguage(const QString &code)
+{
+    QSettings().setValue("language", code);
+    QMessageBox::information(this, tr("Language"), tr("The language will change the next time you start Open-Movie-Cut."));
+}
+
+void MainWindow::onUpdate(const QString &version, const QString &notes, const QUrl &page)
+{
+    QMessageBox b(QMessageBox::Information, tr("Updates"), tr("Open-Movie-Cut %1 is available.").arg(version), QMessageBox::NoButton, this);
+    b.setInformativeText(notes.left(900));
+    auto *go = b.addButton(Updater::canInstall() ? tr("Install now") : tr("Download"), QMessageBox::AcceptRole);
+    b.addButton(tr("Later"), QMessageBox::RejectRole);
+    b.exec();
+    if (b.clickedButton() != go) return;
+    if (!Updater::canInstall()) { QDesktopServices::openUrl(page); return; }
+    auto *pd = new QProgressDialog(tr("Downloading the update…"), {}, 0, 1000, this);
+    pd->setAttribute(Qt::WA_DeleteOnClose);
+    pd->setMinimumDuration(0);
+    connect(&m_updater, &Updater::downloadProgress, pd, [pd](qint64 d, qint64 t) { pd->setValue(int(d * 999 / std::max<qint64>(1, t))); });
+    connect(&m_updater, &Updater::failed, pd, [this, pd](const QString &e) { pd->close(); QMessageBox::warning(this, tr("Updates"), e); });
+    connect(&m_updater, &Updater::ready, pd, [this, pd] {
+        pd->close();
+        if (!confirmClose()) return;
+        QString e;
+        if (!m_updater.install(&e)) { QMessageBox::warning(this, tr("Updates"), tr("The update could not be installed.\n%1").arg(e)); return; }
+        m_doc.undoStack()->setClean();
+        qApp->quit();
+    });
+    m_updater.download();
+}
+
+void MainWindow::dragEnterEvent(QDragEnterEvent *e) { if (e->mimeData()->hasUrls()) e->acceptProposedAction(); }
+
+void MainWindow::dropEvent(QDropEvent *e)
+{
+    QStringList f;
+    for (auto &u : e->mimeData()->urls()) if (u.isLocalFile()) f << u.toLocalFile();
+    e->acceptProposedAction();
+    importFiles(f);
+}
+
+} // namespace omc

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Open-Movie-Cut
+GenericName=Video Editor
+GenericName[fr]=Montage vidéo
+Comment=Edit videos, add titles and export with your graphics card
+Comment[fr]=Montez vos vidéos, ajoutez des titres et exportez avec votre carte graphique
+Exec=/opt/open-movie-cut/bin/open-movie-cut %F
+Icon=open-movie-cut
+Categories=AudioVideo;Video;AudioVideoEditing;Qt;
+MimeType=application/x-open-movie-cut;video/mp4;video/x-matroska;video/quicktime;video/webm;
+StartupWMClass=open-movie-cut

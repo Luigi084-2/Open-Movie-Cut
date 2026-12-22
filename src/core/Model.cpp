@@ -1,0 +1,192 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "Model.h"
+#include <QCoreApplication>
+#include <QDir>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QUuid>
+#include <algorithm>
+#include <cmath>
+
+namespace omc {
+
+static constexpr int kFormatVersion = 1;
+
+QString newId() { return QUuid::createUuid().toString(QUuid::Id128); }
+
+QString MediaItem::soundInfo() const
+{
+    if (!hasAudio || !sampleRate) return {};
+    QString s = codec;
+    if (bits) s += QString(" · %1 bit").arg(bits);
+    return s + (bits ? " / " : " · ") + QString("%1 kHz").arg(sampleRate / 1000.0);
+}
+
+QString MediaItem::name() const { return QFileInfo(path).fileName(); }
+
+QString timecode(int64_t f, Rational fps)
+{
+    const int base = std::max(1, int(std::lround(fps.value())));
+    const bool neg = f < 0;
+    f = std::abs(f);
+    const int64_t s = f / base;
+    return QStringLiteral("%1%2:%3:%4:%5").arg(neg ? "-" : "")
+        .arg(s / 3600, 2, 10, QChar('0')).arg(s / 60 % 60, 2, 10, QChar('0'))
+        .arg(s % 60, 2, 10, QChar('0')).arg(f % base, 2, 10, QChar('0'));
+}
+
+double Clip::fadeGain(double frame) const
+{
+    const double p = frame - double(start), rest = double(length) - p;
+    double g = 1;
+    if (fadeIn > 0) g = std::min(g, p / double(fadeIn));
+    if (fadeOut > 0) g = std::min(g, rest / double(fadeOut));
+    return std::clamp(g, 0.0, 1.0);
+}
+
+Project Project::createDefault()
+{
+    Project p;
+    for (const char *n : {"V2", "V1", "A1", "A2"})
+        p.tracks.push_back({newId(), n, n[0] == 'V', false, false, {}});
+    return p;
+}
+
+const MediaItem *Project::findMedia(const QString &id) const
+{
+    for (auto &m : media) if (m.id == id) return &m;
+    return nullptr;
+}
+
+const Clip *Project::findClip(const QString &id, int *track) const
+{
+    for (size_t t = 0; t < tracks.size(); ++t)
+        for (auto &c : tracks[t].clips)
+            if (c.id == id) { if (track) *track = int(t); return &c; }
+    return nullptr;
+}
+
+Clip *Project::findClip(const QString &id, int *track)
+{
+    return const_cast<Clip *>(std::as_const(*this).findClip(id, track));
+}
+
+int64_t Project::duration() const
+{
+    int64_t d = 0;
+    for (auto &t : tracks) if (!t.clips.empty()) d = std::max(d, t.clips.back().end());
+    return d;
+}
+
+int64_t Project::toFrames(double s) const { return int64_t(std::floor(s * fps.num / fps.den + 1e-6)); }
+
+int64_t Project::sourceLength(const Clip &c) const
+{
+    const MediaItem *m = c.kind == ClipKind::Media ? findMedia(c.mediaId) : nullptr;
+    if (!m || m->kind == MediaKind::Image) return INT64_MAX / 4;
+    return std::max<int64_t>(1, toFrames(m->duration));
+}
+
+static QJsonObject clipToJson(const Clip &c)
+{
+    QJsonObject o{{"id", c.id}, {"start", double(c.start)}, {"length", double(c.length)}, {"in", double(c.in)},
+                  {"fadeIn", double(c.fadeIn)}, {"fadeOut", double(c.fadeOut)}, {"opacity", c.opacity},
+                  {"volume", c.volume}, {"x", c.x}, {"y", c.y}, {"scale", c.scale}, {"rotation", c.rotation}};
+    if (!c.linkId.isEmpty()) o["link"] = c.linkId;
+    if (c.kind == ClipKind::Title) {
+        o["type"] = "title"; o["text"] = c.text; o["font"] = c.font; o["textSize"] = c.textSize;
+        o["color"] = c.color.name(QColor::HexArgb); o["bold"] = c.bold; o["shadow"] = c.shadow;
+    } else { o["type"] = "media"; o["media"] = c.mediaId; }
+    return o;
+}
+
+static Clip clipFromJson(const QJsonObject &o)
+{
+    Clip c;
+    auto i = [&](const char *k) { return int64_t(std::clamp(o[k].toDouble(), 0.0, 1e12)); };
+    c.id = o["id"].toString(); if (c.id.isEmpty()) c.id = newId();
+    c.linkId = o["link"].toString();
+    c.kind = o["type"].toString() == "title" ? ClipKind::Title : ClipKind::Media;
+    c.mediaId = o["media"].toString();
+    c.start = i("start"); c.length = std::max<int64_t>(1, i("length")); c.in = i("in");
+    c.fadeIn = std::min(i("fadeIn"), c.length); c.fadeOut = std::min(i("fadeOut"), c.length - c.fadeIn);
+    c.opacity = std::clamp(o["opacity"].toDouble(1), 0.0, 1.0);
+    c.volume = std::clamp(o["volume"].toDouble(1), 0.0, 4.0);
+    c.x = o["x"].toDouble(); c.y = o["y"].toDouble();
+    c.scale = std::clamp(o["scale"].toDouble(1), 0.01, 20.0); c.rotation = o["rotation"].toDouble();
+    c.text = o["text"].toString(); c.font = o["font"].toString();
+    c.textSize = std::clamp(o["textSize"].toDouble(0.09), 0.01, 1.0);
+    if (QColor col(o["color"].toString()); col.isValid()) c.color = col;
+    c.bold = o["bold"].toBool(true); c.shadow = o["shadow"].toBool(true);
+    return c;
+}
+
+QJsonObject Project::toJson(const QString &dir) const
+{
+    static const char *kinds[] = {"video", "audio", "image"};
+    QJsonArray ms, ts;
+    for (auto &m : media) {
+        QJsonObject o{{"id", m.id}, {"path", m.path}, {"kind", kinds[int(m.kind)]}, {"width", m.width}, {"height", m.height},
+                      {"fpsNum", m.fps.num}, {"fpsDen", m.fps.den}, {"duration", m.duration}, {"hasAudio", m.hasAudio},
+                      {"sampleRate", m.sampleRate}, {"bits", m.bits}, {"codec", m.codec}};
+        if (!dir.isEmpty()) o["relative"] = QDir(dir).relativeFilePath(m.path);
+        ms.append(o);
+    }
+    for (auto &t : tracks) {
+        QJsonArray cs;
+        for (auto &c : t.clips) cs.append(clipToJson(c));
+        ts.append(QJsonObject{{"id", t.id}, {"name", t.name}, {"video", t.video}, {"muted", t.muted}, {"locked", t.locked}, {"clips", cs}});
+    }
+    return {{"format", "open-movie-cut"}, {"version", kFormatVersion}, {"width", width}, {"height", height},
+            {"fpsNum", fps.num}, {"fpsDen", fps.den}, {"sampleRate", sampleRate}, {"media", ms}, {"tracks", ts}};
+}
+
+bool Project::fromJson(const QJsonObject &o, Project &out, QString *error, const QString &dir)
+{
+    auto fail = [&](const QString &e) { if (error) *error = e; return false; };
+    if (o["format"].toString() != "open-movie-cut")
+        return fail(QCoreApplication::translate("Project", "This is not an Open-Movie-Cut project."));
+    if (o["version"].toInt() > kFormatVersion)
+        return fail(QCoreApplication::translate("Project", "This project was created with a newer version of Open-Movie-Cut."));
+    auto fpsOf = [](const QJsonObject &j) {
+        Rational r{j["fpsNum"].toInt(25), j["fpsDen"].toInt(1)};
+        return r.num > 0 && r.den > 0 && r.value() >= 1 && r.value() <= 1000 ? r : Rational{25, 1};
+    };
+    Project p;
+    p.width = std::clamp(o["width"].toInt(1920), 16, 8192) & ~1;
+    p.height = std::clamp(o["height"].toInt(1080), 16, 8192) & ~1;
+    p.fps = fpsOf(o);
+    p.sampleRate = o["sampleRate"].toInt(48000);
+    if (std::find(std::begin(kSampleRates), std::end(kSampleRates), p.sampleRate) == std::end(kSampleRates)) p.sampleRate = 48000;
+    for (auto v : o["media"].toArray()) {
+        const auto j = v.toObject();
+        MediaItem m;
+        m.id = j["id"].toString(); m.path = j["path"].toString();
+        if (!QFileInfo::exists(m.path) && !dir.isEmpty() && j.contains("relative")) {
+            const QString alt = QDir::cleanPath(QDir(dir).absoluteFilePath(j["relative"].toString()));
+            if (QFileInfo::exists(alt)) m.path = alt;
+        }
+        const auto k = j["kind"].toString();
+        m.kind = k == "audio" ? MediaKind::Audio : k == "image" ? MediaKind::Image : MediaKind::Video;
+        m.width = j["width"].toInt(); m.height = j["height"].toInt(); m.fps = fpsOf(j);
+        m.duration = j["duration"].toDouble(); m.hasAudio = j["hasAudio"].toBool();
+        m.sampleRate = j["sampleRate"].toInt(); m.bits = j["bits"].toInt(); m.codec = j["codec"].toString();
+        p.media.push_back(m);
+    }
+    for (auto v : o["tracks"].toArray()) {
+        const auto j = v.toObject();
+        Track t{j["id"].toString(), j["name"].toString(), j["video"].toBool(), j["muted"].toBool(), j["locked"].toBool(), {}};
+        if (t.id.isEmpty()) t.id = newId();
+        for (auto c : j["clips"].toArray()) t.clips.push_back(clipFromJson(c.toObject()));
+        std::sort(t.clips.begin(), t.clips.end(), [](auto &a, auto &b) { return a.start < b.start; });
+        for (size_t i = 1; i < t.clips.size(); ++i)
+            if (t.clips[i].start < t.clips[i - 1].end())
+                return fail(QCoreApplication::translate("Project", "The project file is damaged (overlapping clips)."));
+        p.tracks.push_back(std::move(t));
+    }
+    if (p.tracks.empty()) p.tracks = createDefault().tracks;
+    out = std::move(p);
+    return true;
+}
+
+} // namespace omc

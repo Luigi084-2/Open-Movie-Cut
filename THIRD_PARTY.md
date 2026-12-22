@@ -1,0 +1,10 @@
+# Third-party software
+
+| Component | Licence | Source |
+|---|---|---|
+| Qt 6 | LGPL-3.0 / GPL-3.0 | https://code.qt.io |
+| FFmpeg 8.1 (BtbN `gpl-shared` build, with x264, x265, SVT-AV1…) | GPL-3.0 | https://github.com/BtbN/FFmpeg-Builds, https://git.ffmpeg.org |
+| miniaudio | Public domain / MIT-0 | https://github.com/mackron/miniaudio |
+| Monocypher | BSD-2-Clause / CC0 | https://github.com/LoupVaillant/Monocypher |
+| Vulkan headers | Apache-2.0 / MIT | https://github.com/KhronosGroup/Vulkan-Headers |
+| ICU, HarfBuzz and other libraries used by Qt (Linux packages) | see each project | Ubuntu 24.04 source packages |

@@ -1,0 +1,6 @@
+/build*/
+/dist/
+*.user
+.vs/
+CMakeUserPresets.json
+*.pem

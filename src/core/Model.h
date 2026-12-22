@@ -1,0 +1,98 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Project data model: plain values, cheap to copy (Qt implicit sharing), so
+// every worker thread can work on its own immutable snapshot without locks.
+#pragma once
+#include <QColor>
+#include <QJsonObject>
+#include <QSize>
+#include <QString>
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+namespace omc {
+
+// Sample rates offered for a project; the sound is mixed in 64-bit floating point.
+inline constexpr int kSampleRates[] = {44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000};
+constexpr int kMaxFps = 120, kMaxSide = 8192;
+
+struct Rational {
+    int num = 25, den = 1;
+    double value() const { return double(num) / den; }
+    bool operator==(const Rational &) const = default;
+};
+
+enum class MediaKind { Video, Audio, Image };
+
+struct MediaItem {
+    QString id, path;
+    MediaKind kind = MediaKind::Video;
+    int width = 0, height = 0;   // as displayed (rotation and pixel aspect applied)
+    Rational fps{25, 1};
+    double duration = 0;         // seconds, 0 for images
+    bool hasAudio = false;
+    int sampleRate = 0, bits = 0; // of the sound; bits = 0 for lossy codecs
+    QString codec;               // sound codec, for display
+    QString soundInfo() const;   // "FLAC · 32 bit / 384 kHz"
+    QString name() const;
+    bool operator==(const MediaItem &) const = default;
+};
+
+enum class ClipKind { Media, Title };
+
+struct Clip {
+    QString id;
+    QString linkId;              // clips sharing a linkId are edited together
+    ClipKind kind = ClipKind::Media;
+    QString mediaId;
+    int64_t start = 0, length = 0; // timeline frames
+    int64_t in = 0;              // offset in the source, in timeline frames
+    int64_t fadeIn = 0, fadeOut = 0;
+    double opacity = 1, volume = 1;
+    double x = 0, y = 0;         // offset from centre, as a fraction of the frame
+    double scale = 1, rotation = 0;
+    QString text, font;
+    double textSize = 0.09;      // fraction of the frame height
+    QColor color = Qt::white;
+    bool bold = true, shadow = true;
+    int64_t end() const { return start + length; }
+    double fadeGain(double frame) const; // 0..1
+    bool operator==(const Clip &) const = default;
+};
+
+struct Track {
+    QString id, name;
+    bool video = true, muted = false, locked = false; // muted = hidden for video
+    std::vector<Clip> clips;     // sorted by start, never overlapping
+    bool operator==(const Track &) const = default;
+};
+
+struct Project {
+    int width = 1920, height = 1080;
+    Rational fps{25, 1};
+    int sampleRate = 48000;
+    std::vector<MediaItem> media;
+    std::vector<Track> tracks;   // display order: top video track first, then audio
+
+    static Project createDefault();
+    const MediaItem *findMedia(const QString &id) const;
+    const Clip *findClip(const QString &id, int *track = nullptr) const;
+    Clip *findClip(const QString &id, int *track = nullptr);
+    int64_t duration() const;    // frames
+    int64_t sourceLength(const Clip &) const; // frames, INT64_MAX/4 when unlimited
+    int64_t toFrames(double seconds) const;
+    double toSeconds(int64_t frame) const { return double(frame) * fps.den / fps.num; }
+    int64_t toSamples(int64_t frame) const { return frame * sampleRate * fps.den / fps.num; }
+    bool operator==(const Project &) const = default;
+
+    // projectDir makes media paths portable: a relative path is saved too.
+    QJsonObject toJson(const QString &projectDir = {}) const;
+    static bool fromJson(const QJsonObject &, Project &out, QString *error, const QString &projectDir = {});
+};
+
+using Snapshot = std::shared_ptr<const Project>;
+
+QString newId();
+QString timecode(int64_t frame, Rational fps);
+
+} // namespace omc
