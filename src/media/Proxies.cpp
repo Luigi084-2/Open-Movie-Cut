@@ -127,10 +127,11 @@ bool Proxies::build(const QString &source, const QString &target, double duratio
         avcodec_parameters_from_context(st->codecpar, c.get());
         st->time_base = c->time_base;
         if (avformat_write_header(f.get(), nullptr) < 0) return false;
-        auto sws = ff::makeSws(im.width(), im.height(), AV_PIX_FMT_RGBA, w, h, AV_PIX_FMT_YUV420P, 0);
+        auto sws = ff::makeSws(im.width(), im.height(), AV_PIX_FMT_RGBA, w, h, AV_PIX_FMT_YUV420P, 0, SWS_BILINEAR | SWS_ACCURATE_RND);
         if (!sws) return false;
         sws_setColorspaceDetails(sws.get(), sws_getCoefficients(SWS_CS_DEFAULT), 1, sws_getCoefficients(SWS_CS_ITU709), 0, 0, 1 << 16, 1 << 16);
         ff::Packet pkt(av_packet_alloc());
+        const int64_t step = std::max<int64_t>(1, std::llround(90000 / info.fps.value()));
         int e = 0;
         auto drain = [&] {
             while (e >= 0) {
@@ -138,6 +139,7 @@ bool Proxies::build(const QString &source, const QString &target, double duratio
                 if (r == AVERROR(EAGAIN) || r == AVERROR_EOF) return;
                 if (r < 0) { e = r; return; }
                 pkt->stream_index = 0;
+                if (!pkt->duration) pkt->duration = step; // without it, players drop the last picture
                 av_packet_rescale_ts(pkt.get(), c->time_base, st->time_base);
                 e = av_interleaved_write_frame(f.get(), pkt.get());
             }

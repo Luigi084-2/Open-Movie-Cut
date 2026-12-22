@@ -236,7 +236,8 @@ QImage VideoDecoder::convert(const AVFrame *f, QSize maxSize)
     const int key[6] = {f->width, f->height, f->format, w, h, f->colorspace * 4 + f->color_range};
     if (!m_sws || std::memcmp(key, m_swsKey, sizeof key)) {
         std::memcpy(m_swsKey, key, sizeof key);
-        m_sws = ff::makeSws(f->width, f->height, AVPixelFormat(f->format), w, h, AV_PIX_FMT_RGBA, m_threads == 1 ? 1 : 0);
+        m_sws = ff::makeSws(f->width, f->height, AVPixelFormat(f->format), w, h, AV_PIX_FMT_RGBA, m_threads == 1 ? 1 : 0,
+                            SWS_BILINEAR | SWS_ACCURATE_RND | SWS_FULL_CHR_H_INT);
         if (!m_sws) return {};
         int cs = f->colorspace;
         if (cs == AVCOL_SPC_UNSPECIFIED || cs == AVCOL_SPC_RGB) cs = f->height >= 720 ? AVCOL_SPC_BT709 : AVCOL_SPC_SMPTE170M;

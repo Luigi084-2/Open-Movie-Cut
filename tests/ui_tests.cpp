@@ -31,7 +31,7 @@ class UiTests : public QObject {
     QWidget *vp = nullptr;
     QTranslator m_tr;
 
-    const Track &track(const char *n) { for (auto &t : doc->project().tracks) if (t.name == n) return t; qFatal("no track"); }
+    const Track &track(const char *n) { for (auto &t : doc->project().tracks) if (t.name == n) return t; qFatal("no track"); static const Track none; return none; }
     int x(int64_t f) const { return 138 + int(std::lround(double(f) * tl->zoom())) - tl->horizontalScrollBar()->value(); }
     int y(const char *n) { int yy = 34; for (auto &t : doc->project().tracks) { if (t.name == n) return yy + 36; yy += (t.video ? 62 : 52) + 3; } return -1; }
     void drag(QPoint a, QPoint b, Qt::KeyboardModifiers m = {})

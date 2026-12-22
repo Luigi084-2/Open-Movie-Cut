@@ -14,6 +14,7 @@
 #include <QtTest>
 #include <cmath>
 extern "C" {
+#include <libavutil/cpu.h>
 #include "monocypher-ed25519.h"
 }
 
@@ -33,7 +34,7 @@ class Tests : public QObject {
     static const Track &track(const Project &p, const char *name)
     {
         for (auto &t : p.tracks) if (t.name == name) return t;
-        qFatal("no track");
+        qFatal("no track"); static const Track none; return none;
     }
     static void checkSane(const Project &p)
     {
@@ -53,6 +54,13 @@ class Tests : public QObject {
 private slots:
     void initTestCase()
     {
+        // Pretend to be a more common processor: FFmpeg takes other code paths there.
+        if (const QByteArray c = qgetenv("OMC_TEST_CPU"); !c.isEmpty()) {
+            unsigned flags = 0;
+            QVERIFY(av_parse_cpu_caps(&flags, c.constData()) >= 0);
+            av_force_cpu_flags(int(flags));
+        }
+        av_log_set_level(AV_LOG_ERROR);
         // Frame n has luma 16 + 2n: a decoded picture tells which frame it is.
         QCOMPARE(QProcess::execute("ffmpeg", {"-v", "error", "-y", "-f", "lavfi", "-i", "color=black:s=320x180:r=25:d=4,format=yuv420p,geq=lum='16+2*N':cb=128:cr=128",
             "-f", "lavfi", "-i", "sine=1000:r=44100:d=4", "-c:v", "libx264", "-crf", "4", "-g", "40", "-bf", "3", "-colorspace", "bt709", "-c:a", "aac", "-b:a", "192k", file("count.mp4")}), 0);
@@ -249,7 +257,8 @@ private slots:
         VideoDecoder d(s.path);
         for (int n = 0; n < 100; ++n) {
             const double got = level(d.frameAt(n / 25.0, {320, 180})) * 219 / 255 / 2, want = n < 50 ? n + 50 : n - 50;
-            QVERIFY2(std::abs(got - want) < 1.2, qPrintable(QString("frame %1: %2 instead of %3").arg(n).arg(got).arg(want)));
+            // A whole frame off is 1: this also catches wrong brightness.
+            QVERIFY2(std::abs(got - want) < 0.6, qPrintable(QString("frame %1: %2 instead of %3").arg(n).arg(got).arg(want)));
         }
         std::vector<double> buf(4800 * 2);
         AudioDecoder a(s.path, 48000); a.read(96000, 4800, buf.data());
@@ -351,7 +360,7 @@ private slots:
         QVERIFY2(x.run(p, s, &e), qPrintable(e));
         QCOMPARE(probe(s.path).fps.value(), 120.0);
         VideoDecoder d(s.path);
-        for (int n = 0; n < 96; ++n) QVERIFY(std::abs(level(d.frameAt(n / 120.0, {320, 180})) * 219 / 255 / 2 - n) < 1.2);
+        for (int n = 0; n < 96; ++n) QVERIFY(std::abs(level(d.frameAt(n / 120.0, {320, 180})) * 219 / 255 / 2 - n) < 0.6);
     }
 
     void proxiesKeepTheTiming()
@@ -363,7 +372,7 @@ private slots:
         QVERIFY(Proxies::build(file("count.mp4"), file("proxy.mp4"), 4, [&](double p) { last = p; return true; }));
         QVERIFY(last > 0.9);
         VideoDecoder d(file("proxy.mp4"));
-        for (int n : {0, 1, 50, 23, 99, 14, 15, 16}) QVERIFY(std::abs(level(d.frameAt(n / 25.0, {320, 180})) * 219 / 255 / 2 - n) < 1.2);
+        for (int n : {0, 1, 50, 23, 99, 14, 15, 16}) QVERIFY(std::abs(level(d.frameAt(n / 25.0, {320, 180})) * 219 / 255 / 2 - n) < 0.6);
         QVERIFY(!Proxies::build(file("count.mp4"), file("stop.mp4"), 4, [](double) { return false; }));
         QVERIFY(!QFileInfo::exists(file("stop.mp4")));
     }
