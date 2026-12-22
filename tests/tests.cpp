@@ -61,11 +61,13 @@ private slots:
             av_force_cpu_flags(int(flags));
         }
         av_log_set_level(AV_LOG_ERROR);
+        // Lossless source, tagged with setparams: since FFmpeg 7, "-colorspace bt709" on an
+        // untagged picture converts it, and the values would be one level off.
         // Frame n has luma 16 + 2n: a decoded picture tells which frame it is.
-        QCOMPARE(QProcess::execute("ffmpeg", {"-v", "error", "-y", "-f", "lavfi", "-i", "color=black:s=320x180:r=25:d=4,format=yuv420p,geq=lum='16+2*N':cb=128:cr=128",
-            "-f", "lavfi", "-i", "sine=1000:r=44100:d=4", "-c:v", "libx264", "-crf", "4", "-g", "40", "-bf", "3", "-colorspace", "bt709", "-c:a", "aac", "-b:a", "192k", file("count.mp4")}), 0);
+        QCOMPARE(QProcess::execute("ffmpeg", {"-v", "error", "-y", "-f", "lavfi", "-i", "color=black:s=320x180:r=25:d=4,format=yuv420p,geq=lum='16+2*N':cb=128:cr=128,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709",
+            "-f", "lavfi", "-i", "sine=1000:r=44100:d=4", "-c:v", "libx264", "-crf", "0", "-g", "40", "-bf", "3", "-c:a", "aac", "-b:a", "192k", file("count.mp4")}), 0);
         QCOMPARE(QProcess::execute("ffmpeg", {"-v", "error", "-y", "-f", "lavfi", "-i", "color=0x2060c0:s=1280x720:r=25:d=1", "-vf",
-            "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p", "-colorspace", "bt709", "-color_range", "tv", "-c:v", "libx264", "-crf", "4", file("blue.mp4")}), 0);
+            "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p", "-colorspace", "bt709", "-color_range", "tv", "-c:v", "libx264", "-crf", "0", file("blue.mp4")}), 0);
     }
 
     void editing()
@@ -349,7 +351,7 @@ private slots:
 
     void at120Fps()
     {
-        QCOMPARE(QProcess::execute("ffmpeg", {"-v", "error", "-y", "-f", "lavfi", "-i", "color=black:s=320x180:r=120:d=0.8,format=yuv420p,geq=lum='16+2*N':cb=128:cr=128", "-c:v", "libx264", "-crf", "4", file("fast.mp4")}), 0);
+        QCOMPARE(QProcess::execute("ffmpeg", {"-v", "error", "-y", "-f", "lavfi", "-i", "color=black:s=320x180:r=120:d=0.8,format=yuv420p,geq=lum='16+2*N':cb=128:cr=128", "-c:v", "libx264", "-crf", "0", file("fast.mp4")}), 0);
         Project p = Project::createDefault();
         p.media.push_back(probe(file("fast.mp4")));
         edit::setFormat(p, 320, 180, {120, 1});

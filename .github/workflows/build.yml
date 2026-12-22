@@ -90,12 +90,38 @@ jobs:
           $v = (Select-String -Path CMakeLists.txt -Pattern 'project\(open-movie-cut VERSION ([\d.]+)').Matches[0].Groups[1].Value
           mkdir app, dist | Out-Null
           Copy-Item build\open-movie-cut.exe app
-          windeployqt --release --no-opengl-sw --no-system-d3d-compiler --translations fr,en app\open-movie-cut.exe
+          windeployqt --release --no-compiler-runtime --no-opengl-sw --no-system-d3d-compiler --translations fr,en app\open-movie-cut.exe
           if ($LASTEXITCODE) { exit 1 }
           Copy-Item ff\bin\avcodec-*.dll, ff\bin\avformat-*.dll, ff\bin\avutil-*.dll, ff\bin\swscale-*.dll, ff\bin\swresample-*.dll app
+          # Microsoft's runtime next to the program: it starts on a bare Windows too.
+          $crt = Get-ChildItem "$env:VCToolsRedistDir\x64" -Directory -Filter 'Microsoft.VC*.CRT' | Select-Object -First 1
+          if (-not $crt) { throw 'Visual C++ runtime not found' }
+          Copy-Item "$($crt.FullName)\*.dll" app
           Copy-Item LICENSE, THIRD_PARTY.md app
           Copy-Item ff\LICENSE.txt app\FFmpeg-LICENSE.txt
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DVersion=$v" "/DSource=$PWD\app" "/DOut=$PWD\dist" packaging\windows\installer.iss
+          $iscc = Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup*\ISCC.exe", "$env:ProgramFiles\Inno Setup*\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $iscc) { throw 'Inno Setup not found' }
+          & $iscc.FullName /Qp "/DVersion=$v" "/DSource=$PWD\app" "/DOut=$PWD\dist" packaging\windows\installer.iss
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Try the installer
+        shell: pwsh
+        run: |
+          $dir = "$env:RUNNER_TEMP\omc"
+          $setup = (Get-ChildItem dist\*-setup.exe)[0].FullName
+          $p = Start-Process $setup "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$dir`"" -Wait -PassThru
+          if ($p.ExitCode) { throw "installer: exit code $($p.ExitCode)" }
+          # Without Qt, FFmpeg or Visual Studio in the environment, as on a user's computer.
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          Remove-Item Env:QT_PLUGIN_PATH, Env:QT_ROOT_DIR -ErrorAction SilentlyContinue
+          $json = '{"format":"open-movie-cut","version":1,"width":640,"height":360,"fpsNum":25,"fpsDen":1,"media":[],"tracks":[{"name":"V1","video":true,"clips":[{"type":"title","start":0,"length":50,"in":0,"text":"Hello"}]}]}'
+          [IO.File]::WriteAllText("$env:RUNNER_TEMP\try.omc", $json)
+          $p = Start-Process "$dir\open-movie-cut.exe" "`"$env:RUNNER_TEMP\try.omc`" --export `"$env:RUNNER_TEMP\try.mp4`"" -Wait -PassThru
+          $size = (Get-Item "$env:RUNNER_TEMP\try.mp4" -ErrorAction SilentlyContinue).Length
+          if ($p.ExitCode -or -not ($size -gt 2000)) {
+            Write-Host "::error title=Installed program::exit code $($p.ExitCode), exported file: $size bytes"
+            exit 1
+          }
+          Write-Host "Installed, started and exported $size bytes."
       - uses: actions/upload-artifact@v4
         with: { name: windows, path: dist/* }
 
