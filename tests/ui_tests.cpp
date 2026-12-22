@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Drives the real main window with simulated mouse, keyboard and drops.
 // OMC_SHOTS=folder also saves screenshots (used for the README).
+#include "ui/EffectsPanel.h"
 #include "ui/ExportDialog.h"
+#include "ui/Inspector.h"
 #include "ui/MainWindow.h"
 #include "ui/MediaBin.h"
 #include "ui/PreviewPanel.h"
 #include "ui/Theme.h"
 #include <QComboBox>
 #include <QDir>
+#include <QDockWidget>
 #include <QLineEdit>
 #include <QMimeData>
 #include <QMouseEvent>
@@ -17,6 +20,7 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QWindow>
 #include <QTranslator>
 #include <QtTest>
 
@@ -65,7 +69,11 @@ private slots:
         auto gen = [&](const char *src, const char *tone, const char *out) {
             QCOMPARE(QProcess::execute("ffmpeg", {"-v", "error", "-y", "-f", "lavfi", "-i", src, "-f", "lavfi", "-i", tone, "-shortest", "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", m_dir.filePath(out)}), 0);
         };
-        gen("gradients=s=1280x720:r=25:d=8:c0=0x2b1055:c1=0xff8a00:c2=0xe52e71:c3=0x00d4f5:n=4:speed=0.02", "aevalsrc='0.6*sin(2*PI*220*t)*abs(sin(2*t))':d=8", "Sunset.mp4");
+        // A road sign crossing a landscape-like picture.
+        QCOMPARE(QProcess::execute("ffmpeg", {"-v", "error", "-y", "-f", "lavfi", "-i", "gradients=s=1280x720:r=25:d=8:c0=0x1c3a6e:c1=0xff9a3c:c2=0x7a3b2e:x0=0:y0=0:x1=0:y1=720:n=3:speed=0.00001",
+            "-f", "lavfi", "-i", "color=0xf4c400:s=200x120:r=25:d=8,drawbox=6:6:188:108:0x111111:6,drawbox=30:36:40:48:0xc01818:fill,drawbox=84:30:30:60:0x111111:fill,drawbox=128:46:44:26:0x1840c0:fill",
+            "-f", "lavfi", "-i", "aevalsrc='0.6*sin(2*PI*220*t)*abs(sin(2*t))':d=8", "-filter_complex", "[0]drawgrid=w=160:h=120:t=2:c=white@0.12,drawbox=0:520:1280:200:0x26301c:fill,drawbox=900:300:120:220:0x3b2a22:fill,drawbox=1060:240:90:280:0x4a332a:fill,noise=alls=6[b];[b][1]overlay=x=200+4*n:y=260[v]",
+            "-map", "[v]", "-map", "2:a", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "16", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", m_dir.filePath("Sunset.mp4")}), 0);
         gen("mandelbrot=s=1280x720:r=25:end_pts=200:maxiter=300", "aevalsrc='0.7*sin(2*PI*330*t)*exp(-3*mod(t,0.5))':d=6", "Fractal.mp4");
         QCOMPARE(QProcess::execute("ffmpeg", {"-v", "error", "-y", "-f", "lavfi", "-i", "aevalsrc='0.5*sin(2*PI*110*t)*exp(-4*mod(t,0.6))+0.2*sin(2*PI*440*t)*abs(sin(t/3))':d=14", "-ar", "192000", "-c:a", "pcm_s24le", m_dir.filePath("Music.wav")}), 0);
         QImage im(800, 600, QImage::Format_RGB32); im.fill(QColor(0, 160, 190)); im.save(m_dir.filePath("Logo.png"));
@@ -190,8 +198,99 @@ private slots:
         if (!big.isEmpty()) { tl->zoomBy(3); QTest::qWait(1200); tl->select({track("A1").clips[1].id, track("V1").clips[1].id}); QTest::qWait(400); shot("sound"); tl->zoomToFit(); }
     }
 
+    void dropTransitionOnACut()
+    {
+        const auto &t = track("V1");
+        const int64_t cut = t.clips[1].start; const QString right = t.clips[1].id;
+        QCOMPARE(t.clips[0].end(), cut);
+        QMimeData m; m.setData(kEffectMime, "transition:cube-left");
+        drop(vp, &m, {x(cut) - 12, y("V1")}); // on the end of the left-hand clip
+        QCOMPARE(doc->project().findClip(right)->in_.type, QString("cube-left"));
+        QCOMPARE(track("A1").clips[1].in_.type, QString("dissolve")); // the sound follows
+        const auto len = doc->project().findClip(right)->in_.length;
+        QCOMPARE(len, 25);
+        // Pull one end: longer on both sides. Then select it and delete it.
+        const double half = double(edit::transitionSpan(track("V1"), 1, edit::Edge::Left).length) / 2;
+        const QPoint edge{x(cut + int64_t(half)) - 1, y("V1") + 7};
+        drag(edge, edge + QPoint(int(10 * tl->zoom()), 0));
+        QVERIFY2(doc->project().findClip(right)->in_.length > len + 10, qPrintable(QString::number(doc->project().findClip(right)->in_.length)));
+        QTest::mouseClick(vp, Qt::LeftButton, {}, {x(cut), y("V1") + 7});
+        QCOMPARE(tl->selectedTransition().clip, right);
+        QTest::keyClick(w.get(), Qt::Key_Delete);
+        QVERIFY(doc->project().findClip(right)->in_.type.isEmpty());
+        QCOMPARE(track("V1").clips.size(), size_t(3));
+        // Select everything, one double-click: a transition on every cut.
+        QTest::keyClick(w.get(), Qt::Key_A, Qt::ControlModifier);
+        emit w->findChild<EffectsPanel *>()->applyRequested("transition:page-corner");
+        QCOMPARE(track("V1").clips[1].in_.type, QString("page-corner")); QCOMPARE(track("V1").clips[2].in_.type, QString("page-corner"));
+        QTest::mouseClick(vp, Qt::LeftButton, {}, {x(track("V1").clips[2].start), 10});
+        w->findChild<EffectsPanel *>()->window(); for (auto *d : w->findChildren<QDockWidget *>()) if (d->objectName() == "effects") d->raise();
+        QTest::qWait(900);
+        shot("transitions");
+    }
+
+    void coloursAndSounds()
+    {
+        const QString v = track("V1").clips[2].id, a = track("A1").clips[2].id;
+        QMimeData m; m.setData(kEffectMime, "look:cinema");
+        drop(vp, &m, {x(track("V1").clips[2].start + 60), y("A1")}); // dropped on the sound: goes to its picture
+        QVERIFY(!doc->project().findClip(v)->grade.neutral());
+        tl->select({v, a});
+        auto *in = w->findChild<Inspector *>();
+        in->setCurrentIndex(Inspector::Colour);
+        const Grade before = doc->project().findClip(v)->grade;
+        emit in->autoColourRequested(v);
+        QTRY_VERIFY(!(doc->project().findClip(v)->grade == before));
+        QTest::keyClick(w.get(), Qt::Key_Z, Qt::ControlModifier);
+        QVERIFY(doc->project().findClip(v)->grade == before);
+        auto *panel = w->findChild<EffectsPanel *>(); panel->setCurrentIndex(1);
+        QTest::mouseClick(vp, Qt::LeftButton, {}, {x(track("V1").clips[2].start + 50), 10});
+        QTest::qWait(1500);
+        shot("colours");
+        emit panel->applyRequested("sound:voice");
+        QCOMPARE(doc->project().findClip(a)->sound.lowCut, 90.0);
+        in->setCurrentIndex(Inspector::SoundPage); panel->setCurrentIndex(2);
+        emit in->loudnessRequested({a}, -14);
+        QTRY_VERIFY(doc->project().findClip(a)->sound.gain != 0);
+        QTest::qWait(300);
+        shot("sounds");
+    }
+
+    void followAnObject()
+    {
+        const Clip c = track("V1").clips[1];
+        tl->select({c.id});
+        QTest::mouseClick(vp, Qt::LeftButton, {}, {x(c.start + 30), 10});
+        QTest::keyClick(w.get(), Qt::Key_K);
+        auto *canvas = w->findChild<PreviewCanvas *>();
+        const QSizeF s = QSizeF(1280, 720).scaled(QSizeF(canvas->size()) - QSizeF(16, 16), Qt::KeepAspectRatio);
+        const QPointF o((canvas->width() - s.width()) / 2, (canvas->height() - s.height()) / 2);
+        // The sign of the test video: 200 x 120 around (300 + 4 n, 320), n = source frame.
+        const int64_t n = tl->playhead() - c.start + c.in;
+        auto at = [&](double px, double py) { return QPoint(int(o.x() + px * s.width() / 1280), int(o.y() + py * s.height() / 720)); };
+        const QPoint a = at(300 + 4.0 * double(n) - 104, 256), b = at(300 + 4.0 * double(n) + 104, 384);
+        QTest::mousePress(canvas, Qt::LeftButton, {}, a);
+        QMouseEvent e(QEvent::MouseMove, b, canvas->mapToGlobal(b), Qt::NoButton, Qt::LeftButton, {}); QApplication::sendEvent(canvas, &e);
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, b);
+        QTRY_COMPARE_WITH_TIMEOUT(doc->project().findClip(c.id)->trackers.size(), size_t(1), 60000);
+        const auto k = doc->project().findClip(c.id)->trackers[0];
+        QCOMPARE(int64_t(k.motion->points.size()), c.length);
+        const double off = k.motion->points.back().x * 1280 - (300 + 4.0 * double(c.in + c.length - 1));
+        QVERIFY2(std::abs(off) < 8, qPrintable(QString::number(off)));
+        emit w->findChild<Inspector *>()->titleOnTrackerRequested(c.id, k.id);
+        QCOMPARE(track("V2").clips.back().followId, k.id);
+        doc->apply("x", [&](Project &p) { for (auto &t : p.tracks) for (auto &q : t.clips) if (q.followId == k.id) q.text = "Suivi !"; });
+        tl->select({c.id});
+        QTest::qWait(700);
+        shot("tracking");
+        doc->undoStack()->undo(); doc->undoStack()->undo();
+    }
+
     void playAndExport()
     {
+        // The offscreen platform does not give the focus back when a dialog closes.
+        w->windowHandle()->requestActivate();
+        if (!QTest::qWaitForWindowActive(w.get(), 1000)) { w->hide(); w->show(); w->activateWindow(); QVERIFY(QTest::qWaitForWindowActive(w.get())); }
         QTest::mouseClick(vp, Qt::LeftButton, {}, {x(0), 10});
         QTest::keyClick(w.get(), Qt::Key_Space);
         QTest::qWait(1500);

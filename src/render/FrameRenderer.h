@@ -16,8 +16,8 @@ class FrameRenderer {
 public:
     explicit FrameRenderer(std::unique_ptr<Compositor> c = Compositor::create());
     ~FrameRenderer();
-    std::vector<Layer> gather(const Project &, int64_t frame, QSize out);
-    QImage compose(QSize out, const std::vector<Layer> &l) { return m_comp->compose(out, l); }
+    std::vector<Item> gather(const Project &, int64_t frame, QSize out);
+    QImage compose(QSize out, const std::vector<Item> &l) { return m_comp->compose(out, l); }
     QImage render(const Project &p, int64_t f, QSize out) { return compose(out, gather(p, f, out)); }
     void setUseProxies(bool on) { m_useProxies = on; } // light copies, for the preview only
     QString backend() const { return m_comp->name(); }

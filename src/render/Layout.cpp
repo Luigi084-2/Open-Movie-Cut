@@ -1,0 +1,160 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "Layout.h"
+#include <QCoreApplication>
+#include <QDateTime>
+#include <QFile>
+#include <QFileInfo>
+#include <QHash>
+#include <QRegularExpression>
+#include <algorithm>
+#include <cmath>
+#include <mutex>
+
+namespace omc {
+
+QSizeF sourceSize(const Project &p, const Clip &c)
+{
+    const auto *m = c.kind == ClipKind::Media ? p.findMedia(c.mediaId) : nullptr;
+    return m ? QSizeF(m->width, m->height) : QSizeF();
+}
+
+const Clip *clipOfTracker(const Project &p, const QString &id, int64_t f, const Tracker **out)
+{
+    const Clip *best = nullptr;
+    int64_t dist = INT64_MAX;
+    for (auto &t : p.tracks)
+        for (auto &c : t.clips)
+            for (auto &k : c.trackers) {
+                if (k.id != id || !k.motion) continue;
+                const int64_t d = f < c.start ? c.start - f : f >= c.end() ? f - c.end() + 1 : 0;
+                if (d < dist) { dist = d; best = &c; if (out) *out = &k; }
+            }
+    return best;
+}
+
+static QTransform basic(const Project &p, const Clip &c, QSizeF im, QSize out)
+{
+    double kx, ky;
+    if (const QSizeF s = sourceSize(p, c); !s.isEmpty()) { // fit inside the frame, then apply the clip scale
+        const QSizeF fit = s.scaled(QSizeF(out), Qt::KeepAspectRatio) * c.scale;
+        kx = fit.width() / im.width(); ky = fit.height() / im.height();
+    } else kx = ky = c.scale / std::clamp(c.scale, 0.05, 4.0); // titles are drawn at their final size
+    QTransform t;
+    t.translate(out.width() * (0.5 + c.x), out.height() * (0.5 + c.y));
+    t.rotate(c.rotation);
+    t.scale(kx, ky);
+    t.translate(-im.width() / 2, -im.height() / 2);
+    return t;
+}
+
+QTransform placement(const Project &p, const Clip &c, QSizeF im, QSize out, int64_t f)
+{
+    QTransform t = basic(p, c, im, out);
+    if (!c.lockId.isEmpty())
+        for (auto &k : c.trackers)
+            if (k.id == c.lockId && k.motion) { // cancel the motion since the start of the clip
+                const auto a = k.motion->at(sourceSeconds(p, c, c.start)), b = k.motion->at(sourceSeconds(p, c, f));
+                const QPointF d = t.map(QPointF(a.x * im.width(), a.y * im.height())) - t.map(QPointF(b.x * im.width(), b.y * im.height()));
+                t = t * QTransform::fromTranslate(d.x(), d.y());
+            }
+    if (c.followId.isEmpty()) return t;
+    const Tracker *k = nullptr;
+    const Clip *target = clipOfTracker(p, c.followId, f, &k);
+    if (!target || target == &c || !target->followId.isEmpty()) return t; // no chains, no loops
+    const int64_t g = std::clamp(f, target->start, target->end() - 1);
+    const QSizeF s = sourceSize(p, *target);
+    const auto now = k->motion->at(sourceSeconds(p, *target, g));
+    const auto ref = k->motion->at(sourceSeconds(p, *target, std::clamp(c.start, target->start, target->end() - 1)));
+    const QPointF at = placement(p, *target, s, out, g).map(QPointF(now.x * s.width(), now.y * s.height()));
+    const double zoom = c.followScale && ref.w * ref.h > 0 ? std::sqrt(now.w * now.h / (ref.w * ref.h)) : 1;
+    const QPointF centre(out.width() / 2.0, out.height() / 2.0);
+    QTransform m; // the offset chosen by the user grows and turns with the object
+    m.translate(at.x(), at.y());
+    if (c.followRotation) m.rotate((now.rotation - ref.rotation) * 180 / 3.14159265358979);
+    m.scale(zoom, zoom);
+    m.translate(-centre.x(), -centre.y());
+    return t * m;
+}
+
+std::vector<float> effectParams(const Clip &c, QSizeF im, double sec, int64_t frame, int lutN)
+{
+    int masks = 0;
+    for (auto &t : c.trackers) masks += t.hide != Hide::None && t.motion && !t.motion->points.empty();
+    const Grade &g = c.grade;
+    if (!masks && g.neutral()) return {};
+    std::vector<float> v(kParams, 0.f);
+    auto set = [&](int i, double x) { v[size_t(i)] = float(x); };
+    Grade colour = g; colour.sharpen = 0;
+    set(0, !colour.neutral());
+    set(1, g.exposure); set(2, g.contrast); set(3, g.highlights); set(4, g.shadows); set(5, g.whites); set(6, g.blacks);
+    set(7, g.temperature); set(8, g.tint); set(9, g.saturation); set(10, g.vibrance); set(11, g.hue * 3.14159265358979 / 180);
+    for (int i = 0; i < 3; ++i) { set(12 + i, g.lift[size_t(i)]); set(15 + i, std::max(0.05, g.gamma[size_t(i)])); set(18 + i, g.gain[size_t(i)]); }
+    set(21, g.vignette); set(22, g.sharpen); set(23, lutN); set(24, g.lutMix); set(26, g.grain); set(27, double(frame % 997));
+    int n = 0;
+    for (auto &t : c.trackers) {
+        if (t.hide == Hide::None || !t.motion || t.motion->points.empty() || n >= 4) continue;
+        const auto p = t.motion->at(sec);
+        const int b = 29 + n++ * 8;
+        set(b, int(t.hide)); set(b + 1, p.x * im.width()); set(b + 2, p.y * im.height());
+        set(b + 3, std::max(1.0, p.w * im.width() * t.grow / 2)); set(b + 4, std::max(1.0, p.h * im.height() * t.grow / 2));
+        set(b + 5, p.rotation); set(b + 6, t.amount); set(b + 7, t.ellipse);
+    }
+    set(28, n);
+    return v;
+}
+
+static std::shared_ptr<const Lut> parseCube(const QString &path, QString *error)
+{
+    auto fail = [&](const char *m) { if (error) *error = QCoreApplication::translate("Lut", m); return std::shared_ptr<const Lut>(); };
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) { if (error) *error = f.errorString(); return {}; }
+    if (f.size() > 64 << 20) return fail(QT_TRANSLATE_NOOP("Lut", "This is not a valid .cube file."));
+    int n = 0; bool oneD = false;
+    double lo[3] = {0, 0, 0}, hi[3] = {1, 1, 1};
+    std::vector<float> v;
+    static const QRegularExpression ws("\\s+");
+    while (!f.atEnd()) {
+        const QString line = QString::fromLatin1(f.readLine()).trimmed();
+        if (line.isEmpty() || line.startsWith('#')) continue;
+        const auto w = line.split(ws);
+        if (w[0] == "LUT_3D_SIZE" || w[0] == "LUT_1D_SIZE") { n = w.value(1).toInt(); oneD = w[0] == "LUT_1D_SIZE"; continue; }
+        if (w[0] == "DOMAIN_MIN" || w[0] == "DOMAIN_MAX") { for (int i = 0; i < 3; ++i) (w[0] == "DOMAIN_MIN" ? lo : hi)[i] = w.value(i + 1).toDouble(); continue; }
+        bool ok = w.size() >= 3; float x[3] = {};
+        for (int i = 0; ok && i < 3; ++i) { x[i] = w[i].toFloat(&ok); ok = ok && std::isfinite(x[i]); }
+        if (ok) v.insert(v.end(), x, x + 3); // titles and unknown keywords are skipped
+    }
+    if (n < 2 || (oneD ? n > 65536 : n > 129) || v.size() != size_t(oneD ? n : n * n * n) * 3) return fail(QT_TRANSLATE_NOOP("Lut", "This is not a valid .cube file."));
+    const int N = oneD ? 33 : std::min(n, 65); // larger tables are resampled
+    const bool plain = lo[0] == 0 && lo[1] == 0 && lo[2] == 0 && hi[0] == 1 && hi[1] == 1 && hi[2] == 1;
+    if (!oneD && plain && N == n) return std::make_shared<const Lut>(std::move(v));
+    auto out = std::make_shared<Lut>(size_t(N) * N * N * 3);
+    auto coord = [&](double c, int ch) { return std::clamp((c - lo[ch]) / std::max(1e-9, hi[ch] - lo[ch]), 0.0, 1.0) * (n - 1); };
+    for (int b = 0; b < N; ++b) for (int g = 0; g < N; ++g) for (int r = 0; r < N; ++r) {
+        const double p[3] = {coord(double(r) / (N - 1), 0), coord(double(g) / (N - 1), 1), coord(double(b) / (N - 1), 2)};
+        float *d = &(*out)[(size_t(r) + size_t(N) * (size_t(g) + size_t(N) * size_t(b))) * 3];
+        for (int ch = 0; ch < 3; ++ch) {
+            if (oneD) { const int i = std::min(n - 2, int(p[ch])); d[ch] = float(v[size_t(i) * 3 + size_t(ch)] + (v[size_t(i + 1) * 3 + size_t(ch)] - v[size_t(i) * 3 + size_t(ch)]) * (p[ch] - i)); continue; }
+            double s = 0;
+            for (int k = 0; k < 8; ++k) {
+                size_t idx = 0; double w = 1; size_t mul = 1;
+                for (int a = 0; a < 3; ++a) { const int i = std::min(n - 2, int(p[a])); const double t = p[a] - i; const int up = k >> a & 1; idx += size_t(i + up) * mul; mul *= size_t(n); w *= up ? t : 1 - t; }
+                s += w * v[idx * 3 + size_t(ch)];
+            }
+            d[ch] = float(s);
+        }
+    }
+    return out;
+}
+
+std::shared_ptr<const Lut> loadLut(const QString &path, QString *error)
+{
+    static std::mutex m;
+    static QHash<QString, std::shared_ptr<const Lut>> cache;
+    if (path.isEmpty()) return {};
+    const QString key = path + '|' + QString::number(QFileInfo(path).lastModified().toMSecsSinceEpoch());
+    std::lock_guard l(m);
+    if (auto it = cache.constFind(key); it != cache.constEnd() && (*it || !error)) return *it;
+    return cache[key] = parseCube(path, error);
+}
+
+} // namespace omc

@@ -4,8 +4,10 @@
 #define VK_NO_PROTOTYPES
 #include "Compositor.h"
 #include "compose_spv.h"
+#include "transition_spv.h"
 #include <QLibrary>
 #include <QLoggingCategory>
+#include <algorithm>
 #include <cstring>
 #include <mutex>
 #include <vulkan/vulkan.h>
@@ -40,7 +42,7 @@ struct Gpu {
     VkPhysicalDeviceMemoryProperties mem{};
     VkDescriptorSetLayout setLayout = VK_NULL_HANDLE;
     VkPipelineLayout layout = VK_NULL_HANDLE;
-    VkPipeline pipeline = VK_NULL_HANDLE;
+    VkPipeline pipeline = VK_NULL_HANDLE, transition = VK_NULL_HANDLE;
     bool ok = false;
 
     Gpu() { ok = init(); }
@@ -49,7 +51,7 @@ struct Gpu {
     {
         if (dev) {
             vkDeviceWaitIdle(dev);
-            if (pipeline) vkDestroyPipeline(dev, pipeline, nullptr);
+            for (VkPipeline p : {pipeline, transition}) if (p) vkDestroyPipeline(dev, p, nullptr);
             if (layout) vkDestroyPipelineLayout(dev, layout, nullptr);
             if (setLayout) vkDestroyDescriptorSetLayout(dev, setLayout, nullptr);
             vkDestroyDevice(dev, nullptr);
@@ -113,25 +115,33 @@ struct Gpu {
 #undef X
         vkGetDeviceQueue(dev, family, 0, &queue);
 
-        VkDescriptorSetLayoutBinding b[2]{};
-        for (uint32_t i = 0; i < 2; ++i) b[i] = {i, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr};
+        VkDescriptorSetLayoutBinding b[4]{};
+        for (uint32_t i = 0; i < 4; ++i) b[i] = {i, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr};
         VkDescriptorSetLayoutCreateInfo sl{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
-        sl.bindingCount = 2; sl.pBindings = b;
+        sl.bindingCount = 4; sl.pBindings = b;
         if (vkCreateDescriptorSetLayout(dev, &sl, nullptr, &setLayout) != VK_SUCCESS) return false;
-        VkPushConstantRange pr{VK_SHADER_STAGE_COMPUTE_BIT, 0, 44};
+        VkPushConstantRange pr{VK_SHADER_STAGE_COMPUTE_BIT, 0, 52};
         VkPipelineLayoutCreateInfo pl{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
         pl.setLayoutCount = 1; pl.pSetLayouts = &setLayout; pl.pushConstantRangeCount = 1; pl.pPushConstantRanges = &pr;
         if (vkCreatePipelineLayout(dev, &pl, nullptr, &layout) != VK_SUCCESS) return false;
+        pipeline = makePipeline(kComposeSpv, sizeof kComposeSpv);
+        transition = makePipeline(kTransitionSpv, sizeof kTransitionSpv);
+        return pipeline && transition;
+    }
+
+    VkPipeline makePipeline(const uint32_t *code, size_t size)
+    {
         VkShaderModuleCreateInfo sm{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
-        sm.codeSize = sizeof kComposeSpv; sm.pCode = kComposeSpv;
+        sm.codeSize = size; sm.pCode = code;
         VkShaderModule mod;
-        if (vkCreateShaderModule(dev, &sm, nullptr, &mod) != VK_SUCCESS) return false;
+        if (vkCreateShaderModule(dev, &sm, nullptr, &mod) != VK_SUCCESS) return VK_NULL_HANDLE;
         VkComputePipelineCreateInfo cp{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
         cp.stage = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0, VK_SHADER_STAGE_COMPUTE_BIT, mod, "main", nullptr};
         cp.layout = layout;
-        const auto r = vkCreateComputePipelines(dev, VK_NULL_HANDLE, 1, &cp, nullptr, &pipeline);
+        VkPipeline p = VK_NULL_HANDLE;
+        if (vkCreateComputePipelines(dev, VK_NULL_HANDLE, 1, &cp, nullptr, &p) != VK_SUCCESS) p = VK_NULL_HANDLE;
         vkDestroyShaderModule(dev, mod, nullptr);
-        return r == VK_SUCCESS;
+        return p;
     }
 
     int memoryType(uint32_t bits, VkMemoryPropertyFlags f) const
@@ -191,8 +201,9 @@ struct Buf {
     }
 };
 
-struct Push { float m[4]; float t[2]; int32_t src[2]; int32_t dst[2]; float opacity; };
-static_assert(sizeof(Push) == 44);
+struct Push { float m[4]; float t[2]; int32_t src[2]; int32_t dst[2]; float opacity; int32_t base, lutBase; };
+static_assert(sizeof(Push) == 52);
+struct PushTransition { int32_t size[2]; float dir[2]; int32_t type; float p; };
 
 class VulkanCompositor : public Compositor {
 public:
@@ -200,7 +211,7 @@ public:
 
     ~VulkanCompositor() override
     {
-        for (Buf *b : {&m_staging, &m_out, &m_read}) b->free();
+        for (Buf *b : {&m_staging, &m_out, &m_read, &m_sideA, &m_sideB, &m_params, &m_lut}) b->free();
         for (auto &b : m_layers) b.free();
         if (m_fence) g->vkDestroyFence(g->dev, m_fence, nullptr);
         if (m_descPool) g->vkDestroyDescriptorPool(g->dev, m_descPool, nullptr);
@@ -213,7 +224,7 @@ public:
         if (g->vkCreateCommandPool(g->dev, &pc, nullptr, &m_pool) != VK_SUCCESS) return false;
         VkCommandBufferAllocateInfo ca{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO, nullptr, m_pool, VK_COMMAND_BUFFER_LEVEL_PRIMARY, 1};
         VkFenceCreateInfo fc{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
-        VkDescriptorPoolSize ps{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, kMaxLayers * 2};
+        VkDescriptorPoolSize ps{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, kMaxLayers * 4};
         VkDescriptorPoolCreateInfo dp{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, nullptr, 0, kMaxLayers, 1, &ps};
         return g->vkAllocateCommandBuffers(g->dev, &ca, &m_cmd) == VK_SUCCESS && g->vkCreateFence(g->dev, &fc, nullptr, &m_fence) == VK_SUCCESS
             && g->vkCreateDescriptorPool(g->dev, &dp, nullptr, &m_descPool) == VK_SUCCESS;
@@ -221,35 +232,84 @@ public:
 
     QString name() const override { return QStringLiteral("Vulkan (%1)").arg(QString::fromUtf8(g->props.deviceName)); }
 
-    QImage compose(QSize size, const std::vector<Layer> &layers) override
+    QImage compose(QSize size, const std::vector<Item> &items) override
     {
         if (!m_broken) {
-            QImage r = run(size, layers);
+            QImage r = run(size, items);
             if (!r.isNull()) return r;
         }
         if (!m_cpu) m_cpu = createCpu(); // device lost, out of memory, picture too large...
-        return m_cpu->compose(size, layers);
+        return m_cpu->compose(size, items);
     }
 
 private:
-    static constexpr uint32_t kMaxLayers = 64;
+    static constexpr uint32_t kMaxLayers = 96;
 
-    QImage run(QSize size, const std::vector<Layer> &layers)
+    // Copies data into a host-visible buffer read by the shaders.
+    bool fill(Buf &b, const std::vector<float> &v)
     {
-        const VkDeviceSize outBytes = VkDeviceSize(size.width()) * size.height() * 4;
+        const VkDeviceSize n = std::max<size_t>(v.size(), 4) * sizeof(float);
+        if (!b.ensure(g.get(), n, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, {VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT}, true)) return false;
+        if (!v.empty()) std::memcpy(b.map, v.data(), v.size() * sizeof(float));
+        return true;
+    }
+
+    bool bind(VkPipeline p, const Buf &b0, const Buf &b1, const Buf &b2, const Buf &b3)
+    {
+        VkDescriptorSetAllocateInfo da{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, nullptr, m_descPool, 1, &g->setLayout};
+        VkDescriptorSet set;
+        if (g->vkAllocateDescriptorSets(g->dev, &da, &set) != VK_SUCCESS) return false;
+        VkDescriptorBufferInfo bis[4];
+        const Buf *bufs[4] = {&b0, &b1, &b2, &b3};
+        for (int i = 0; i < 4; ++i) bis[i] = {bufs[i]->b, 0, std::min<VkDeviceSize>(bufs[i]->size, g->props.limits.maxStorageBufferRange)};
+        VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 0, 0, 4, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, bis, nullptr};
+        g->vkUpdateDescriptorSets(g->dev, 1, &w, 0, nullptr);
+        g->vkCmdBindPipeline(m_cmd, VK_PIPELINE_BIND_POINT_COMPUTE, p);
+        g->vkCmdBindDescriptorSets(m_cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g->layout, 0, 1, &set, 0, nullptr);
+        return true;
+    }
+
+    void dispatch(QSize size, const void *push, uint32_t bytes)
+    {
+        g->vkCmdPushConstants(m_cmd, g->layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, bytes, push);
+        g->vkCmdDispatch(m_cmd, uint32_t(size.width() + 7) / 8, uint32_t(size.height() + 7) / 8, 1);
+        barrier(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
+                VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_TRANSFER_WRITE_BIT);
+    }
+
+    QImage run(QSize size, const std::vector<Item> &items)
+    {
+        const VkDeviceSize outBytes = VkDeviceSize(size.width()) * size.height() * 4, limit = g->props.limits.maxStorageBufferRange;
+        // Flat list of pictures to upload, with their parameters and tables.
+        std::vector<const Layer *> layers;
+        bool sides = false;
+        for (auto &i : items) { layers.push_back(&i.a); if (i.transition >= 0) { layers.push_back(&i.b); sides = true; } }
         VkDeviceSize upload = 0;
-        for (auto &l : layers) {
-            const VkDeviceSize n = VkDeviceSize(l.image.width()) * l.image.height() * 4;
-            if (n > g->props.limits.maxStorageBufferRange) return {};
+        std::vector<float> params, luts;
+        std::vector<int32_t> base(layers.size(), -1), lutBase(layers.size(), 0);
+        std::vector<std::pair<const Lut *, int32_t>> known;
+        for (size_t i = 0; i < layers.size(); ++i) {
+            const VkDeviceSize n = VkDeviceSize(layers[i]->image.width()) * layers[i]->image.height() * 4;
+            if (n > limit) return {};
             upload += n;
+            if (layers[i]->params.empty()) continue;
+            base[i] = int32_t(params.size());
+            params.insert(params.end(), layers[i]->params.begin(), layers[i]->params.end());
+            if (const Lut *l = layers[i]->lut.get()) {
+                auto it = std::find_if(known.begin(), known.end(), [l](auto &k) { return k.first == l; });
+                if (it == known.end()) { known.push_back({l, int32_t(luts.size())}); it = known.end() - 1; luts.insert(luts.end(), l->begin(), l->end()); }
+                lutBase[i] = it->second;
+            }
         }
-        if (layers.size() > kMaxLayers || outBytes > g->props.limits.maxStorageBufferRange) return {};
+        if (layers.size() + items.size() > kMaxLayers || outBytes > limit) return {};
         constexpr VkMemoryPropertyFlags hv = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT, hc = VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
             cached = VK_MEMORY_PROPERTY_HOST_CACHED_BIT, local = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
         constexpr VkBufferUsageFlags store = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
         if (m_layers.size() < layers.size()) m_layers.resize(layers.size());
         if (!m_out.ensure(g.get(), outBytes, store | VK_BUFFER_USAGE_TRANSFER_SRC_BIT, {local, 0}, false)
             || !m_read.ensure(g.get(), outBytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, {hv | hc | cached, hv | cached, hv | hc}, true)
+            || (sides && (!m_sideA.ensure(g.get(), outBytes, store, {local, 0}, false) || !m_sideB.ensure(g.get(), outBytes, store, {local, 0}, false)))
+            || !fill(m_params, params) || !fill(m_lut, luts)
             || (upload && !m_staging.ensure(g.get(), upload, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, {hv | hc}, true))) return {};
 
         g->vkResetCommandPool(g->dev, m_pool, 0);
@@ -258,7 +318,8 @@ private:
         if (g->vkBeginCommandBuffer(m_cmd, &bi) != VK_SUCCESS) return {};
         VkDeviceSize off = 0;
         for (size_t i = 0; i < layers.size(); ++i) {
-            const QImage &im = layers[i].image;
+            const QImage &im = layers[i]->image;
+            if (im.isNull()) continue;
             const size_t row = size_t(im.width()) * 4;
             const VkDeviceSize n = row * size_t(im.height());
             if (!m_layers[i].ensure(g.get(), n, store, {local, 0}, false)) return {};
@@ -270,27 +331,30 @@ private:
             off += n;
         }
         g->vkCmdFillBuffer(m_cmd, m_out.b, 0, outBytes, 0xff000000u); // opaque black
-        barrier(VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
-        g->vkCmdBindPipeline(m_cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g->pipeline);
-        for (size_t i = 0; i < layers.size(); ++i) {
-            const Layer &l = layers[i];
+        constexpr VkAccessFlags rw = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+        barrier(VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, rw);
+
+        size_t n = 0;
+        auto draw = [&](Buf &target) { // draws the next picture of the list
+            const size_t i = n++;
+            const Layer &l = *layers[i];
             bool inv = false;
             const QTransform t = l.toOutput.inverted(&inv);
-            if (!inv) continue;
-            VkDescriptorSetAllocateInfo da{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, nullptr, m_descPool, 1, &g->setLayout};
-            VkDescriptorSet set;
-            if (g->vkAllocateDescriptorSets(g->dev, &da, &set) != VK_SUCCESS) return {};
-            const VkDeviceSize n = VkDeviceSize(l.image.width()) * l.image.height() * 4;
-            VkDescriptorBufferInfo bis[2] = {{m_layers[i].b, 0, n}, {m_out.b, 0, outBytes}};
-            VkWriteDescriptorSet w{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, set, 0, 0, 2, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, nullptr, bis, nullptr};
-            g->vkUpdateDescriptorSets(g->dev, 1, &w, 0, nullptr);
-            g->vkCmdBindDescriptorSets(m_cmd, VK_PIPELINE_BIND_POINT_COMPUTE, g->layout, 0, 1, &set, 0, nullptr);
+            if (!inv || l.image.isNull()) return true;
+            if (!bind(g->pipeline, m_layers[i], target, m_params, m_lut)) return false;
             const Push pc{{float(t.m11()), float(t.m21()), float(t.m12()), float(t.m22())}, {float(t.dx()), float(t.dy())},
-                          {l.image.width(), l.image.height()}, {size.width(), size.height()}, l.opacity};
-            g->vkCmdPushConstants(m_cmd, g->layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof pc, &pc);
-            g->vkCmdDispatch(m_cmd, uint32_t(size.width() + 7) / 8, uint32_t(size.height() + 7) / 8, 1);
-            barrier(VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
-                    VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT);
+                          {l.image.width(), l.image.height()}, {size.width(), size.height()}, l.opacity, base[i], lutBase[i]};
+            dispatch(size, &pc, sizeof pc);
+            return true;
+        };
+        for (auto &item : items) {
+            if (item.transition < 0) { if (!draw(m_out)) return {}; continue; }
+            g->vkCmdFillBuffer(m_cmd, m_sideA.b, 0, outBytes, 0);
+            g->vkCmdFillBuffer(m_cmd, m_sideB.b, 0, outBytes, 0);
+            barrier(VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, rw);
+            if (!draw(m_sideA) || !draw(m_sideB) || !bind(g->transition, m_sideA, m_out, m_sideB, m_lut)) return {};
+            const PushTransition pt{{size.width(), size.height()}, {item.dx, item.dy}, item.transition, item.progress};
+            dispatch(size, &pt, sizeof pt);
         }
         barrier(VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT | VK_ACCESS_SHADER_WRITE_BIT,
                 VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
@@ -329,7 +393,7 @@ private:
     VkCommandBuffer m_cmd = VK_NULL_HANDLE;
     VkDescriptorPool m_descPool = VK_NULL_HANDLE;
     VkFence m_fence = VK_NULL_HANDLE;
-    Buf m_staging, m_out, m_read;
+    Buf m_staging, m_out, m_read, m_sideA, m_sideB, m_params, m_lut;
     std::vector<Buf> m_layers;
     std::unique_ptr<Compositor> m_cpu;
     bool m_broken = false;

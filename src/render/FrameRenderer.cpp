@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "FrameRenderer.h"
+#include "Layout.h"
+#include "core/Edit.h"
 #include "media/Proxies.h"
 #include <QFontDatabase>
 #include <QPainter>
@@ -76,21 +78,36 @@ FrameRenderer::Dec *FrameRenderer::acquire(const QString &path, double t)
     return best;
 }
 
-std::vector<Layer> FrameRenderer::gather(const Project &p, int64_t frame, QSize out)
+std::vector<Item> FrameRenderer::gather(const Project &p, int64_t frame, QSize out)
 {
-    struct Job { const Clip *clip; const MediaItem *media; Dec *dec = nullptr; double t = 0; QString key; Layer layer; };
+    struct Job { const Clip *clip; const MediaItem *media; Layer *target; Dec *dec = nullptr; double t = 0; QString key; QImage image; };
+    std::vector<Item> items;
     std::vector<Job> jobs;
+    items.reserve(p.tracks.size());
+    auto add = [&](const Clip *c, Layer &l) {
+        if (!c) return;
+        const auto *m = c->kind == ClipKind::Media ? p.findMedia(c->mediaId) : nullptr;
+        if (c->kind == ClipKind::Media && (!m || m->kind == MediaKind::Audio)) return;
+        // Half a frame in, so a one-frame fade is neither 0 nor 1. A transition may
+        // reach beyond the clip: the picture is then the one of its first or last frame.
+        const double at = double(std::clamp(frame, c->start, c->end() - 1)) + 0.5;
+        const double op = c->opacity * ((c->fadeIn || c->fadeOut) ? c->fadeGain(at) : 1.0);
+        if (op <= 0) return;
+        l.opacity = float(op);
+        jobs.push_back({c, m, &l});
+    };
     for (auto t = p.tracks.rbegin(); t != p.tracks.rend(); ++t) { // bottom track first
         if (!t->video || t->muted) continue;
-        for (auto &c : t->clips)
-            if (frame >= c.start && frame < c.end()) {
-                const auto *m = c.kind == ClipKind::Media ? p.findMedia(c.mediaId) : nullptr;
-                if (c.kind == ClipKind::Media && (!m || m->kind == MediaKind::Audio)) break;
-                // Half a frame in, so a one-frame fade is neither 0 nor 1.
-                const double op = c.opacity * ((c.fadeIn || c.fadeOut) ? c.fadeGain(double(frame) + 0.5) : 1.0);
-                if (op > 0) { Job j{&c, m}; j.layer.opacity = float(op); jobs.push_back(std::move(j)); }
-                break;
-            }
+        edit::ActiveTransition tr;
+        if (edit::transitionAt(*t, frame, tr)) {
+            const auto *d = findTransition(tr.type);
+            Item &i = items.emplace_back();
+            i.transition = d ? d->shader : 0;
+            i.progress = float(tr.progress); i.dx = d ? float(d->dx) : 0; i.dy = d ? float(d->dy) : 0;
+            add(tr.from, i.a); add(tr.to, i.b);
+            continue;
+        }
+        for (auto &c : t->clips) if (frame >= c.start && frame < c.end()) { add(&c, items.emplace_back().a); break; }
     }
     for (auto &j : jobs) {
         const Clip &c = *j.clip;
@@ -103,44 +120,36 @@ std::vector<Layer> FrameRenderer::gather(const Project &p, int64_t frame, QSize 
             j.key = QString("i|%1|%2").arg(j.media->path).arg(std::max(want.width(), want.height()));
         }
         if (!j.key.isEmpty()) {
-            if (auto it = m_stills.constFind(j.key); it != m_stills.constEnd()) { j.layer.image = *it; continue; }
+            if (auto it = m_stills.constFind(j.key); it != m_stills.constEnd()) { j.image = *it; continue; }
             m_pool.start([&j, want, out] {
-                if (j.media) j.layer.image = loadStill(j.media->path, std::max(want.width(), want.height()));
-                else { Clip c = *j.clip; c.textSize *= std::clamp(c.scale, 0.05, 4.0); j.layer.image = renderTitle(c, out); }
+                if (j.media) j.image = loadStill(j.media->path, std::max(want.width(), want.height()));
+                else { Clip c = *j.clip; c.textSize *= std::clamp(c.scale, 0.05, 4.0); j.image = renderTitle(c, out); }
             });
             continue;
         }
-        j.t = p.toSeconds(c.in + frame - c.start);
+        j.t = sourceSeconds(p, c, frame);
         const QString proxy = m_useProxies ? Proxies::find(j.media->path) : QString();
-        j.dec = acquire(proxy.isEmpty() ? j.media->path : proxy, j.t);
+        j.dec = acquire(proxy.isEmpty() ? j.media->path : proxy, std::max(0.0, j.t));
         m_pool.start([&j, want] {
             if (!j.dec->dec) j.dec->dec = std::make_unique<VideoDecoder>(j.dec->path);
-            j.layer.image = j.dec->dec->frameAt(j.t, want);
+            j.image = j.dec->dec->frameAt(std::max(0.0, j.t), want);
         });
     }
     m_pool.waitForDone();
-    std::vector<Layer> layers;
     if (m_stills.size() > 48) m_stills.clear();
     for (auto &j : jobs) {
         if (j.dec) j.dec->busy = false;
-        else if (!j.layer.image.isNull()) m_stills.insert(j.key, j.layer.image);
-        const QSizeF s = j.layer.image.size();
-        if (s.isEmpty()) continue;
+        else if (!j.image.isNull()) m_stills.insert(j.key, j.image);
+        if (j.image.isNull()) continue;
         const Clip &c = *j.clip;
-        double kx, ky;
-        if (j.media) { // fit inside the frame, then apply the clip scale
-            const QSizeF fit = QSizeF(j.media->width, j.media->height).scaled(QSizeF(out), Qt::KeepAspectRatio) * c.scale;
-            kx = fit.width() / s.width(); ky = fit.height() / s.height();
-        } else kx = ky = c.scale / std::clamp(c.scale, 0.05, 4.0);
-        QTransform t;
-        t.translate(out.width() * (0.5 + c.x), out.height() * (0.5 + c.y));
-        t.rotate(c.rotation);
-        t.scale(kx, ky);
-        t.translate(-s.width() / 2, -s.height() / 2);
-        j.layer.toOutput = t;
-        layers.push_back(std::move(j.layer));
+        Layer &l = *j.target;
+        l.image = std::move(j.image);
+        l.toOutput = placement(p, c, l.image.size(), out, frame);
+        l.lut = loadLut(c.grade.lut);
+        l.params = effectParams(c, l.image.size(), sourceSeconds(p, c, frame), frame, lutSize(l.lut.get()));
     }
-    return layers;
+    std::erase_if(items, [](const Item &i) { return i.a.image.isNull() && i.b.image.isNull(); });
+    return items;
 }
 
 } // namespace omc

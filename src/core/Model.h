@@ -2,6 +2,7 @@
 // Project data model: plain values, cheap to copy (Qt implicit sharing), so
 // every worker thread can work on its own immutable snapshot without locks.
 #pragma once
+#include "Effects.h"
 #include <QColor>
 #include <QJsonObject>
 #include <QSize>
@@ -55,6 +56,13 @@ struct Clip {
     double textSize = 0.09;      // fraction of the frame height
     QColor color = Qt::white;
     bool bold = true, shadow = true;
+    Grade grade;
+    Sound sound;
+    Transition in_, out_;        // with the previous clip (or nothing), and at the end when alone
+    std::vector<Tracker> trackers;
+    QString followId;            // tracker this clip is attached to
+    bool followScale = true, followRotation = false;
+    QString lockId;              // tracker kept still in the picture
     int64_t end() const { return start + length; }
     double fadeGain(double frame) const; // 0..1
     bool operator==(const Clip &) const = default;

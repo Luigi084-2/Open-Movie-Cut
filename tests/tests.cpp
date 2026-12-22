@@ -5,10 +5,16 @@
 #include "engine/Playback.h"
 #include "media/AudioMixer.h"
 #include "media/Proxies.h"
+#include "media/SoundFx.h"
 #include "render/FrameRenderer.h"
+#include "render/Layout.h"
+#include "track/ObjectTracker.h"
 #include "update/Updater.h"
 #include <QJsonDocument>
+#include <QPainter>
 #include <QProcess>
+#include <QRegularExpression>
+#include <QTextStream>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -195,7 +201,9 @@ private slots:
         for (int y = 0; y < 180; ++y) for (int x = 0; x < 320; ++x) a.setPixelColor(x, y, QColor(x * 255 / 320, y * 255 / 180, 90));
         b.fill(QColor(255, 120, 0, 160));
         QTransform t; t.translate(200, 90); t.rotate(30); t.scale(1.5, 1.5); t.translate(-45, -30);
-        const std::vector<Layer> l{{a, QTransform::fromScale(1.25, 1.25), 1}, {b, t, 0.6f}};
+        std::vector<Item> l(2);
+        l[0].a.image = a; l[0].a.toOutput = QTransform::fromScale(1.25, 1.25);
+        l[1].a.image = b; l[1].a.toOutput = t; l[1].a.opacity = 0.6f;
         const QImage g = gpu->compose({400, 226}, l), c = cpu->compose({400, 226}, l);
         QCOMPARE(g.size(), QSize(400, 226));
         double sum = 0; int apart = 0;
@@ -209,6 +217,227 @@ private slots:
         // Size changes and an empty timeline.
         QCOMPARE(gpu->compose({64, 64}, {}).pixel(3, 3), qRgb(0, 0, 0));
         QCOMPARE(gpu->compose({400, 226}, l), g);
+    }
+
+    static QImage sample(bool second)
+    {
+        QImage i(320, 180, QImage::Format_RGBA8888_Premultiplied);
+        for (int y = 0; y < 180; ++y) for (int x = 0; x < 320; ++x)
+            i.setPixelColor(x, y, second ? QColor(20 + x / 4, 60 + y / 2, 200) : QColor(230 - y / 3, 110 + x / 4, 30));
+        QPainter p(&i);
+        p.setPen(Qt::white); QFont f; f.setPixelSize(110); f.setBold(true); p.setFont(f);
+        p.drawText(i.rect(), Qt::AlignCenter, second ? "B" : "A");
+        return i;
+    }
+    static double difference(const QImage &a, const QImage &b)
+    {
+        double s = 0;
+        for (int y = 0; y < a.height(); ++y) for (int x = 0; x < a.width(); ++x) { const QRgb p = a.pixel(x, y), q = b.pixel(x, y); s += std::abs(qRed(p) - qRed(q)) + std::abs(qGreen(p) - qGreen(q)) + std::abs(qBlue(p) - qBlue(q)); }
+        return s / (a.width() * a.height() * 3.0);
+    }
+
+    void everyTransition()
+    {
+        auto cpu = Compositor::createCpu();
+        auto gpu = Compositor::createVulkan();
+        const QImage A = sample(false), B = sample(true);
+        QSet<QString> ids;
+        for (auto &d : transitionDefs()) {
+            QVERIFY2(!ids.contains(d.id), d.id); ids << d.id;
+            std::vector<Item> l(1);
+            l[0].a.image = A; l[0].b.image = B;
+            l[0].transition = d.shader; l[0].dx = float(d.dx); l[0].dy = float(d.dy);
+            auto at = [&](Compositor &c, float p) { l[0].progress = p; return c.compose({320, 180}, l); };
+            QVERIFY2(difference(at(*cpu, 0.0f), A) < 1.0, qPrintable(QString("%1 does not start on A: %2").arg(d.id).arg(difference(at(*cpu, 0), A))));
+            QVERIFY2(difference(at(*cpu, 1.0f), B) < 1.0, qPrintable(QString("%1 does not end on B: %2").arg(d.id).arg(difference(at(*cpu, 1), B))));
+            const QImage mid = at(*cpu, 0.45f);
+            QVERIFY2(difference(mid, A) > 2 && difference(mid, B) > 2, d.id);
+            if (gpu) for (float p : {0.2f, 0.45f, 0.8f}) QVERIFY2(difference(at(*gpu, p), at(*cpu, p)) < 1.5, qPrintable(QString("%1 at %2: GPU and CPU differ by %3").arg(d.id).arg(p).arg(difference(at(*gpu, p), at(*cpu, p)))));
+        }
+        QCOMPARE(ids.size(), 91); // announced in the README
+        if (const auto dir = qEnvironmentVariable("OMC_SHOTS"); !dir.isEmpty()) { // contact sheet
+            const int cols = 10, w = 160, h = 90, rows = int(transitionDefs().size() + cols - 1) / cols;
+            QImage sheet(cols * w, rows * (h + 16), QImage::Format_RGB32); sheet.fill(Qt::black);
+            QPainter p(&sheet); p.setPen(Qt::white); QFont f; f.setPixelSize(10); p.setFont(f);
+            int n = 0;
+            for (auto &d : transitionDefs()) {
+                std::vector<Item> l(1); l[0].a.image = A; l[0].b.image = B; l[0].transition = d.shader; l[0].dx = float(d.dx); l[0].dy = float(d.dy); l[0].progress = 0.42f;
+                const QRect r(n % cols * w, n / cols * (h + 16), w, h); ++n;
+                p.drawImage(r.adjusted(1, 1, -1, -1), cpu->compose({320, 180}, l)); p.drawText(r.left() + 3, r.bottom() + 12, d.id);
+            }
+            p.end(); sheet.save(dir + "/transitions.png");
+        }
+    }
+
+    void colourGrading()
+    {
+        Clip c;
+        QVERIFY(effectParams(c, {320, 180}, 0, 0, 0).empty()); // untouched clips take the fast path
+        auto cpu = Compositor::createCpu();
+        auto gpu = Compositor::createVulkan();
+        const QImage src = sample(false);
+        QImage sheet(5 * 200, 4 * 130, QImage::Format_RGB32); sheet.fill(Qt::black); QPainter sp(&sheet); int n = 0;
+        auto run = [&](Compositor &k, const Grade &g) {
+            c.grade = g; const auto lut = loadLut(g.lut);
+            std::vector<Item> l(1); l[0].a.image = src; l[0].a.lut = lut; l[0].a.params = effectParams(c, src.size(), 0, 3, lutSize(lut.get()));
+            return k.compose({320, 180}, l);
+        };
+        for (auto &l : looks()) {
+            const QImage a = run(*cpu, l.grade);
+            if (gpu) QVERIFY2(difference(a, run(*gpu, l.grade)) < 1.5, l.id);
+            const QRect r(n % 5 * 200, n / 5 * 130, 198, 111); ++n; sp.drawImage(r, a); sp.setPen(Qt::white); sp.drawText(r.left() + 3, r.bottom() + 13, l.id);
+        }
+        sp.end();
+        if (const auto dir = qEnvironmentVariable("OMC_SHOTS"); !dir.isEmpty()) sheet.save(dir + "/looks.png");
+        auto px = [&](const Grade &g) { return run(*cpu, g).pixelColor(40, 150); };
+        const QColor o = src.pixelColor(40, 150);
+        Grade g; g.vibrance = 1e-9; // active but without effect: must not shift anything
+        QVERIFY(std::abs(px(g).red() - o.red()) <= 1 && std::abs(px(g).blue() - o.blue()) <= 1);
+        g = {}; g.exposure = 1; QVERIFY(px(g).blue() > o.blue() * 1.25);
+        g = {}; g.saturation = 0; QVERIFY(std::abs(px(g).red() - px(g).blue()) <= 1);
+        g = {}; g.temperature = 1; QVERIFY(px(g).blue() < o.blue() && px(g).red() >= o.red());
+        // An identity table changes nothing; an inverting one inverts.
+        for (int inv : {0, 1}) {
+            QFile f(file("t.cube")); QVERIFY(f.open(QIODevice::WriteOnly));
+            QTextStream t(&f); t << "TITLE \"x\"\nLUT_3D_SIZE 9\n";
+            for (int b = 0; b < 9; ++b) for (int gg = 0; gg < 9; ++gg) for (int r = 0; r < 9; ++r) { auto v = [&](int k) { return inv ? 1 - k / 8.0 : k / 8.0; }; t << v(r) << ' ' << v(gg) << ' ' << v(b) << '\n'; }
+            t.flush(); f.close(); QTest::qWait(20);
+            g = {}; g.lut = file(inv ? "t2.cube" : "t1.cube"); QFile::remove(g.lut); QFile::copy(file("t.cube"), g.lut);
+            const QColor r = px(g);
+            QVERIFY(std::abs(r.red() - (inv ? 255 - o.red() : o.red())) <= 2 && std::abs(r.green() - (inv ? 255 - o.green() : o.green())) <= 2);
+            if (gpu) QVERIFY(difference(run(*cpu, g), run(*gpu, g)) < 1.0);
+        }
+        QString e; QVERIFY(!loadLut(file("count.mp4"), &e)); QVERIFY(!e.isEmpty());
+    }
+
+    void transitionsInTheTimeline()
+    {
+        Project p = Project::createDefault();
+        p.width = 320; p.height = 180;
+        p.media.push_back(probe(file("count.mp4")));
+        edit::addMedia(p, p.media[0].id, 0);
+        edit::split(p, {}, 50);
+        const QString right = track(p, "V1").clips[1].id, left = track(p, "V1").clips[0].id;
+        edit::setTransition(p, left, edit::Edge::Right, "dissolve", 20); // dropped on the left clip: stored on the cut
+        QCOMPARE(p.findClip(right)->in_.type, QString("dissolve")); QVERIFY(p.findClip(left)->out_.type.isEmpty());
+        const auto &t = track(p, "V1");
+        const auto s = edit::transitionSpan(t, 1, edit::Edge::Left);
+        QCOMPARE(s.start, 40); QCOMPARE(s.length, 20); QVERIFY(s.cut);
+        // Both clips come from the same take: through the dissolve the picture keeps counting.
+        FrameRenderer r(Compositor::createCpu());
+        for (int n : {30, 41, 50, 58, 70}) QVERIFY2(std::abs(level(r.render(p, n, {320, 180})) * 219 / 255 / 2 - n) < 0.8, qPrintable(QString::number(n)));
+        edit::setTransition(p, right, edit::Edge::Right, "fade-black", 10);
+        QVERIFY(level(r.render(p, 99, {320, 180})) < 120);
+        edit::trim(p, right, edit::Edge::Right, 56);
+        QCOMPARE(edit::transitionSpan(track(p, "V1"), 1, edit::Edge::Left).length, 6); // shortened with its clip
+        QString e; Project back;
+        QVERIFY(Project::fromJson(QJsonDocument::fromJson(QJsonDocument(p.toJson()).toJson()).object(), back, &e)); QVERIFY(back == p);
+    }
+
+    void soundEffects()
+    {
+        const int rate = 48000, n = 48000;
+        auto tone = [&](double hz, const Sound &s, double amp = 0.1) { // level change in dB
+            std::vector<double> x(size_t(n) * 2);
+            for (int i = 0; i < n; ++i) x[size_t(i) * 2] = x[size_t(i) * 2 + 1] = amp * std::sin(2 * 3.14159265358979 * hz * i / rate);
+            SoundFx f; for (int i = 0; i < n; i += 480) f.process(s, rate, &x[size_t(i) * 2], 480);
+            double e = 0; for (int i = n / 2; i < n; ++i) e += x[size_t(i) * 2] * x[size_t(i) * 2];
+            return 10 * std::log10(std::max(1e-20, e / (n / 2) / (amp * amp / 2)));
+        };
+        Sound s; s.eq[2] = 6;
+        QVERIFY2(std::abs(tone(1000, s) - 6) < 0.1, qPrintable(QString::number(tone(1000, s)))); QVERIFY(std::abs(tone(60, s)) < 0.3);
+        s = {}; s.lowCut = 200; QVERIFY(tone(50, s) < -40); QVERIFY(std::abs(tone(200, s) + 3) < 0.2); QVERIFY(std::abs(tone(2000, s)) < 0.1);
+        s = {}; s.highCut = 1000; QVERIFY(tone(6000, s) < -50);
+        s = {}; s.gate = -30; QVERIFY(tone(500, s, 0.005) < -45); QVERIFY(std::abs(tone(500, s, 0.2)) < 0.1);
+        s = {}; s.threshold = -20; s.ratio = 4; QVERIFY2(std::abs(tone(1000, s, 1.0) + 15) < 0.7, qPrintable(QString::number(tone(1000, s, 1.0)))); QVERIFY(std::abs(tone(1000, s, 0.01)) < 0.05);
+        s = {}; s.pan = 1; { std::vector<double> x(200, 0.5); SoundFx f; f.process(s, rate, x.data(), 100); QVERIFY(std::abs(x[50 * 2]) < 1e-9 && x[50 * 2 + 1] == 0.5); }
+        for (auto &d : soundPresets()) for (int r : {44100, 384000}) { // stable and finite at every rate
+            std::vector<double> x(size_t(r) * 2); uint32_t k = 1; for (auto &v : x) { k = k * 1664525 + 1013904223; v = (double(k) / 4294967296.0 - .5) * 1.6; }
+            SoundFx f; f.process(d.sound, r, x.data(), r); for (double v : x) QVERIFY2(std::abs(v) < 40, d.id);
+        }
+    }
+
+    void loudnessMatchesFfmpeg()
+    {
+        QCOMPARE(QProcess::execute("ffmpeg", {"-v", "error", "-y", "-f", "lavfi", "-i", "aevalsrc='0.3*sin(2*PI*440*t)*(0.4+0.6*abs(sin(t)))+0.05*sin(2*PI*3000*t)|0.2*sin(2*PI*90*t)':s=48000:d=12", "-c:a", "pcm_s24le", file("loud.wav")}), 0);
+        QProcess p; p.start("ffmpeg", {"-hide_banner", "-nostats", "-i", file("loud.wav"), "-af", "ebur128", "-f", "null", "-"}); p.waitForFinished();
+        const auto m = QRegularExpression("Integrated loudness:\\s+I:\\s+(-?[\\d.]+) LUFS").match(QString::fromUtf8(p.readAllStandardError()));
+        QVERIFY(m.hasMatch());
+        const auto l = measureLoudness(file("loud.wav"), 0, 12, [] { return false; });
+        QVERIFY2(std::abs(l.lufs - m.captured(1).toDouble()) < 0.2, qPrintable(QString("%1 / %2").arg(l.lufs).arg(m.captured(1))));
+    }
+
+    void audioCrossfadeAndSeek()
+    {
+        QCOMPARE(QProcess::execute("ffmpeg", {"-v", "error", "-y", "-f", "lavfi", "-i", "anoisesrc=r=48000:d=8:a=0.3:s=3,aformat=cl=stereo", "-c:a", "pcm_s24le", file("noise.wav")}), 0);
+        Project p = Project::createDefault();
+        p.media.push_back(probe(file("noise.wav")));
+        edit::addMedia(p, p.media[0].id, 0);
+        edit::split(p, {}, 100);
+        for (auto &t : p.tracks) for (auto &c : t.clips) c.sound = soundPresets()[2].sound;
+        edit::setTransition(p, track(p, "A1").clips[1].id, edit::Edge::Left, "dissolve", 25);
+        // Playing from the start or jumping in must give the same sound.
+        AudioMixer a, b; std::vector<double> x(960 * 2), y(960 * 2);
+        for (int64_t pos = 0; pos < 48000 * 4 + 960; pos += 960) a.mix(p, pos, 960, x.data());
+        b.mix(p, 48000 * 4, 960, y.data());
+        double err = 0, peak = 0; for (size_t i = 0; i < x.size(); ++i) { err = std::max(err, std::abs(x[i] - y[i])); peak = std::max(peak, std::abs(x[i])); }
+        QVERIFY(peak > 0.01); QVERIFY2(err < peak * 0.05, qPrintable(QString("%1 / %2").arg(err).arg(peak)));
+    }
+
+    void trackingFollowsShiftScaleAndRotation()
+    {
+        // A textured sign moves, grows and turns over a different, moving background.
+        QImage sign(120, 80, QImage::Format_RGB32), back(900, 600, QImage::Format_RGB32);
+        std::srand(3);
+        sign.fill(QColor(240, 200, 40)); { QPainter q(&sign); q.setPen(Qt::black); QFont f; f.setPixelSize(38); f.setBold(true); q.setFont(f); q.drawText(sign.rect(), Qt::AlignCenter, "AB-12"); q.setPen(QPen(Qt::red, 5)); q.drawRect(sign.rect().adjusted(4, 4, -5, -5)); }
+        back.fill(QColor(70, 90, 80)); { QPainter q(&back); for (int i = 0; i < 260; ++i) q.fillRect(std::rand() % 900, std::rand() % 600, 10 + std::rand() % 40, 10 + std::rand() % 40, QColor(std::rand() % 160, std::rand() % 160, std::rand() % 160)); }
+        auto truth = [](int n) { struct T { double x, y, s, r; } t{200 + 2.6 * n + 30 * std::sin(n * .09), 180 + 45 * std::sin(n * .06), 1 + 0.006 * n, 0.25 * std::sin(n * .07)}; return t; };
+        QDir().mkpath(file("tr"));
+        for (int n = 0; n < 90; ++n) {
+            QImage f(640, 360, QImage::Format_RGB32); QPainter q(&f); q.setRenderHints(QPainter::SmoothPixmapTransform | QPainter::Antialiasing);
+            q.drawImage(-n, -n / 2, back); const auto t = truth(n); q.translate(t.x, t.y); q.rotate(t.r * 57.29578); q.scale(t.s, t.s); q.drawImage(-60, -40, sign); q.end();
+            f.save(file(qPrintable(QString("tr/%1.png").arg(n, 3, 10, QChar('0')))));
+        }
+        QCOMPARE(QProcess::execute("ffmpeg", {"-v", "error", "-y", "-framerate", "25", "-i", file("tr/%03d.png"), "-c:v", "libx264", "-crf", "18", "-pix_fmt", "yuv420p", file("track.mp4")}), 0);
+        Project p = Project::createDefault();
+        p.width = 640; p.height = 360;
+        p.media.push_back(probe(file("track.mp4")));
+        const QString id = edit::addMedia(p, p.media[0].id, 0)[0];
+        const auto t0 = truth(40);
+        const auto r = trackObject(p, *p.findClip(id), 40, QRectF((t0.x - 62 * t0.s) / 640, (t0.y - 42 * t0.s) / 360, 124 * t0.s / 640, 84 * t0.s / 360), [](double) { return true; });
+        QVERIFY2(r.motion, qPrintable(r.error)); QVERIFY(!r.lostBefore && !r.lostAfter);
+        QCOMPARE(r.motion->points.size(), size_t(90)); QCOMPARE(r.motion->first, 0);
+        double worst = 0, scale = 0, turn = 0;
+        for (int n = 0; n < 90; ++n) {
+            const auto &k = r.motion->points[size_t(n)]; const auto t = truth(n);
+            worst = std::max(worst, std::hypot(k.x * 640 - t.x, k.y * 360 - t.y));
+            scale = std::max(scale, std::abs(k.w * 640 / (124 * t.s) - 1)); turn = std::max(turn, std::abs(k.rotation - (t.r - t0.r)));
+        }
+        QVERIFY2(worst < 2.5, qPrintable(QString("position off by %1 px").arg(worst))); QVERIFY2(scale < 0.04, qPrintable(QString("scale off by %1").arg(scale))); QVERIFY2(turn < 0.04, qPrintable(QString("angle off by %1").arg(turn)));
+        // Attached title, still object, hidden area.
+        Clip *c = p.findClip(id);
+        c->trackers.push_back({"T", "Sign", r.motion});
+        const QString title = edit::addTitle(p, "Hi", 0, 90);
+        p.findClip(title)->followId = "T";
+        for (int n : {0, 40, 89}) { const QPointF q = placement(p, *p.findClip(title), {100, 50}, {640, 360}, n).map(QPointF(50, 25)); QVERIFY(std::hypot(q.x() - truth(n).x, q.y() - truth(n).y) < 2.5); }
+        p.findClip(id)->lockId = "T";
+        for (int n : {20, 89}) { const QPointF q = placement(p, *p.findClip(id), {640, 360}, {640, 360}, n).map(QPointF(truth(n).x, truth(n).y)); QVERIFY(std::hypot(q.x() - truth(0).x, q.y() - truth(0).y) < 4); }
+        p.findClip(id)->lockId.clear();
+        FrameRenderer cpu(Compositor::createCpu());
+        const QImage plain = cpu.render(p, 60, {640, 360});
+        for (Hide h : {Hide::Pixelate, Hide::Blur, Hide::Black}) {
+            p.findClip(id)->trackers[0].hide = h;
+            const QImage hid = cpu.render(p, 60, {640, 360});
+            const auto t = truth(60);
+            const QRect sg(int(t.x) - 45, int(t.y) + 25, 90, 25);
+            QVERIFY(difference(plain.copy(sg), hid.copy(sg)) > 8);
+            QVERIFY(difference(plain.copy(0, 300, 200, 60), hid.copy(0, 300, 200, 60)) < 0.01);
+            if (auto g = Compositor::createVulkan()) { FrameRenderer gr(std::move(g)); QVERIFY(difference(gr.render(p, 60, {640, 360}), hid) < 1.5); }
+            if (const auto dir = qEnvironmentVariable("OMC_SHOTS"); !dir.isEmpty()) hid.save(dir + QString("/hide%1.png").arg(int(h)));
+        }
+        // A flat area is refused with an explanation.
+        const auto bad = trackObject(withMedia(), Clip(), 0, {0, 0, 1, 1}, [](double) { return true; });
+        QVERIFY(!bad.motion && !bad.error.isEmpty());
     }
 
     void fadesAndTitles()

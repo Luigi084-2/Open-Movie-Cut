@@ -10,7 +10,7 @@
 
 namespace omc {
 
-static constexpr int kFormatVersion = 1;
+static constexpr int kFormatVersion = 2;
 
 QString newId() { return QUuid::createUuid().toString(QUuid::Id128); }
 
@@ -93,6 +93,13 @@ static QJsonObject clipToJson(const Clip &c)
                   {"fadeIn", double(c.fadeIn)}, {"fadeOut", double(c.fadeOut)}, {"opacity", c.opacity},
                   {"volume", c.volume}, {"x", c.x}, {"y", c.y}, {"scale", c.scale}, {"rotation", c.rotation}};
     if (!c.linkId.isEmpty()) o["link"] = c.linkId;
+    if (!c.grade.neutral()) o["grade"] = toJson(c.grade);
+    if (!c.sound.neutral()) o["sound"] = toJson(c.sound);
+    if (!c.in_.type.isEmpty()) { o["transitionIn"] = c.in_.type; o["transitionInLength"] = double(c.in_.length); }
+    if (!c.out_.type.isEmpty()) { o["transitionOut"] = c.out_.type; o["transitionOutLength"] = double(c.out_.length); }
+    if (!c.trackers.empty()) { QJsonArray a; for (auto &t : c.trackers) a.append(toJson(t)); o["trackers"] = a; }
+    if (!c.followId.isEmpty()) { o["follow"] = c.followId; o["followScale"] = c.followScale; o["followRotation"] = c.followRotation; }
+    if (!c.lockId.isEmpty()) o["lock"] = c.lockId;
     if (c.kind == ClipKind::Title) {
         o["type"] = "title"; o["text"] = c.text; o["font"] = c.font; o["textSize"] = c.textSize;
         o["color"] = c.color.name(QColor::HexArgb); o["bold"] = c.bold; o["shadow"] = c.shadow;
@@ -117,6 +124,13 @@ static Clip clipFromJson(const QJsonObject &o)
     c.text = o["text"].toString(); c.font = o["font"].toString();
     c.textSize = std::clamp(o["textSize"].toDouble(0.09), 0.01, 1.0);
     if (QColor col(o["color"].toString()); col.isValid()) c.color = col;
+    if (o.contains("grade")) c.grade = gradeFromJson(o["grade"].toObject());
+    if (o.contains("sound")) c.sound = soundFromJson(o["sound"].toObject());
+    c.in_ = {o["transitionIn"].toString(), i("transitionInLength")};
+    c.out_ = {o["transitionOut"].toString(), i("transitionOutLength")};
+    for (auto t : o["trackers"].toArray()) c.trackers.push_back(trackerFromJson(t.toObject()));
+    c.followId = o["follow"].toString(); c.followScale = o["followScale"].toBool(true); c.followRotation = o["followRotation"].toBool();
+    c.lockId = o["lock"].toString();
     c.bold = o["bold"].toBool(true); c.shadow = o["shadow"].toBool(true);
     return c;
 }

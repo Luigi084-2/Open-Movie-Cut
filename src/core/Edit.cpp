@@ -39,6 +39,7 @@ static Clip tail(const Clip &c, int64_t frame)
     r.length = c.end() - frame;
     r.start = frame;
     r.fadeIn = 0;
+    r.in_ = {};
     fitFades(r);
     return r;
 }
@@ -47,6 +48,7 @@ static void cutHead(Clip &c, int64_t frame) // keep [start, frame)
 {
     c.length = frame - c.start;
     c.fadeOut = 0;
+    c.out_ = {};
     fitFades(c);
 }
 
@@ -280,6 +282,55 @@ void setFade(Project &p, const QString &id, Edge e, int64_t n)
     else c->fadeOut = std::clamp<int64_t>(n, 0, c->length - c->fadeIn);
 }
 
+static bool touches(const Track &t, size_t i) { return i > 0 && t.clips[i - 1].end() == t.clips[i].start; }
+
+void setTransition(Project &p, const QString &id, Edge e, const QString &type, int64_t n)
+{
+    for (auto &t : p.tracks) {
+        if (t.locked) continue;
+        for (size_t i = 0; i < t.clips.size(); ++i) {
+            if (t.clips[i].id != id) continue;
+            if (e == Edge::Right && i + 1 < t.clips.size() && touches(t, i + 1)) { ++i; e = Edge::Left; } // a cut belongs to its right-hand clip
+            Clip &c = t.clips[i];
+            const Transition tr = type.isEmpty() ? Transition{} : Transition{type, std::max<int64_t>(2, n)};
+            if (e == Edge::Left) { c.in_ = tr; if (touches(t, i)) t.clips[i - 1].out_ = {}; }
+            else c.out_ = tr;
+            return;
+        }
+    }
+}
+
+Span transitionSpan(const Track &t, size_t i, Edge e)
+{
+    const Clip &c = t.clips[i];
+    if (e == Edge::Left) {
+        if (c.in_.type.isEmpty()) return {};
+        if (!touches(t, i)) return {c.start, std::min(c.in_.length, c.length), false};
+        // Half on each side: two transitions of one clip can never overlap.
+        const int64_t n = std::min({c.in_.length, c.length, t.clips[i - 1].length});
+        return {c.start - n / 2, n, true};
+    }
+    if (c.out_.type.isEmpty() || (i + 1 < t.clips.size() && touches(t, i + 1))) return {};
+    const int64_t n = std::min(c.out_.length, c.length);
+    return {c.end() - n, n, false};
+}
+
+bool transitionAt(const Track &t, int64_t f, ActiveTransition &a)
+{
+    for (size_t i = 0; i < t.clips.size(); ++i) {
+        if (t.clips[i].start > f + 1000000) break;
+        for (Edge e : {Edge::Left, Edge::Right}) {
+            const Span s = transitionSpan(t, i, e);
+            if (!s.valid() || f < s.start || f >= s.start + s.length) continue;
+            const Clip *c = &t.clips[i];
+            a = {e == Edge::Left ? (s.cut ? &t.clips[i - 1] : nullptr) : c, e == Edge::Left ? c : nullptr, e == Edge::Left ? c->in_.type : c->out_.type,
+                 (double(f - s.start) + 0.5) / double(s.length), s};
+            return true;
+        }
+    }
+    return false;
+}
+
 void setFormat(Project &p, int w, int h, Rational fps)
 {
     p.width = std::clamp(w, 16, kMaxSide) & ~1;
@@ -295,6 +346,7 @@ void setFormat(Project &p, int w, int h, Rational fps)
             c.start = s; c.length = last = e; c.length = e - s;
             c.in = conv(c.in); c.fadeIn = conv(c.fadeIn); c.fadeOut = conv(c.fadeOut);
             const int64_t src = p.sourceLength(c);
+            c.in_.length = conv(c.in_.length); c.out_.length = conv(c.out_.length);
             c.in = std::min(c.in, src - 1);
             c.length = std::min(c.length, src - c.in);
             fitFades(c);

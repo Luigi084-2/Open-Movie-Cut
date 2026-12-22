@@ -265,7 +265,7 @@ bool Exporter::run(const Project &project, ExportSettings s, QString *error)
     // --- pipeline
     const QSize size(s.width, s.height);
     const size_t ahead = size_t(s.width) * size_t(s.height) > 9000000 ? 2 : 4; // an 8K picture weighs 133 MB
-    Queue<std::vector<Layer>> layers(ahead);
+    Queue<std::vector<Item>> layers(ahead);
     Queue<QImage> pictures(ahead);
     Queue<ff::Frame> frames(ahead);
     FrameRenderer renderer(s.video ? Compositor::create() : Compositor::createCpu());

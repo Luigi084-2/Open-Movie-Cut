@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "MainWindow.h"
+#include "EffectsPanel.h"
 #include "ExportDialog.h"
 #include "Inspector.h"
 #include "MediaBin.h"
@@ -7,6 +8,9 @@
 #include "ProjectDialog.h"
 #include "Theme.h"
 #include "media/Media.h"
+#include "media/SoundFx.h"
+#include "render/Layout.h"
+#include "track/ObjectTracker.h"
 #include <QActionGroup>
 #include <QApplication>
 #include <QCloseEvent>
@@ -24,6 +28,7 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QStatusBar>
+#include <QThread>
 #include <QThreadPool>
 #include <QToolBar>
 #include <QVBoxLayout>
@@ -42,6 +47,7 @@ MainWindow::MainWindow() : m_play([this] { return m_doc.snapshot(); })
     m_timeline = new TimelineWidget(&m_doc, &m_assets);
     m_bin = new MediaBin(&m_doc, &m_assets, &m_proxies);
     m_inspector = new Inspector(&m_doc);
+    m_effects = new EffectsPanel;
     m_preview = new PreviewPanel(&m_doc, &m_play);
     setCentralWidget(m_preview);
     auto dock = [&](const QString &title, const char *name, QWidget *w, Qt::DockWidgetArea a) {
@@ -56,9 +62,13 @@ MainWindow::MainWindow() : m_play([this] { return m_doc.snapshot(); })
     timelineBox->setWindowFlags(Qt::Widget);
     timelineBox->setCentralWidget(m_timeline);
     auto *d1 = dock(tr("Library"), "library", m_bin, Qt::LeftDockWidgetArea);
+    auto *d4 = dock(tr("Effects"), "effects", m_effects, Qt::LeftDockWidgetArea);
+    tabifyDockWidget(d1, d4);
+    d1->raise();
+    setTabPosition(Qt::LeftDockWidgetArea, QTabWidget::North);
     auto *d2 = dock(tr("Settings of the clip"), "inspector", m_inspector, Qt::RightDockWidgetArea);
     auto *d3 = dock(tr("Timeline"), "timeline", timelineBox, Qt::BottomDockWidgetArea);
-    resizeDocks({d1, d2}, {330, 290}, Qt::Horizontal);
+    resizeDocks({d1, d2}, {330, 330}, Qt::Horizontal);
     resizeDocks({d3}, {360}, Qt::Vertical);
     m_info = new QLabel; m_backend = new QLabel; m_output = new QLabel;
     statusBar()->addWidget(m_info, 1);
@@ -68,7 +78,7 @@ MainWindow::MainWindow() : m_play([this] { return m_doc.snapshot(); })
     buildActions();
     auto *view = menuBar()->actions().at(3)->menu();
     view->addSeparator();
-    for (auto *d : {d1, d2, d3}) view->addAction(d->toggleViewAction());
+    for (auto *d : {d1, d4, d2, d3}) view->addAction(d->toggleViewAction());
     auto *bar = new QToolBar; // timeline toolbar
     bar->setMovable(false); bar->setIconSize({20, 20});
     for (auto *a : findChildren<QAction *>()) if (a->property("bar").isValid()) a->setIconVisibleInMenu(true);
@@ -113,6 +123,34 @@ MainWindow::MainWindow() : m_play([this] { return m_doc.snapshot(); })
     });
     connect(m_bin, &MediaBin::removeRequested, this, &MainWindow::removeMedia);
     connect(m_preview, &PreviewPanel::stepRequested, this, [this](int n) { m_play.pause(); m_play.seek(m_play.position() + n); });
+    connect(m_effects, &EffectsPanel::applyRequested, this, [this](const QString &e) { applyEffect(e); });
+    connect(m_timeline, &TimelineWidget::effectDropped, this, &MainWindow::applyEffect);
+    connect(&m_play, &Playback::frameReady, this, [this](const QImage &i, qint64) { m_inspector->setPicture(i); if (!m_play.playing()) m_effects->setPicture(i); });
+    connect(m_inspector, &Inspector::autoColourRequested, this, &MainWindow::autoColour);
+    connect(m_inspector, &Inspector::loudnessRequested, this, &MainWindow::matchLoudness);
+    connect(m_inspector, &Inspector::trackRequested, this, [this](const QString &id) {
+        const Clip *c = m_doc.project().findClip(id);
+        if (!c) return;
+        m_play.pause();
+        if (m_play.position() < c->start || m_play.position() >= c->end()) m_play.seek(c->start);
+        m_trackClip = id;
+        m_preview->canvas()->askRegion(true);
+    });
+    connect(m_preview->canvas(), &PreviewCanvas::regionDrawn, this, &MainWindow::startTracking);
+    connect(m_inspector, &Inspector::titleOnTrackerRequested, this, [this](const QString &clip, const QString &tracker) {
+        QString id;
+        m_doc.apply(tr("Add a title that follows it"), [&](Project &p) {
+            int t = -1; const Clip *c = p.findClip(clip, &t);
+            if (!c) return;
+            const int64_t start = c->start, length = c->length; const Tracker *k = nullptr;
+            for (auto &x : c->trackers) if (x.id == tracker) k = &x;
+            const double up = k && k->motion ? k->motion->at(sourceSeconds(p, *c, start)).h : 0.2;
+            id = edit::addTitle(p, tr("My title"), start, length, edit::nthOfTrack(p, t) + 1);
+            Clip *n = p.findClip(id);
+            n->followId = tracker; n->textSize = 0.06; n->y = -up / 2 - 0.06; // just above the object
+        });
+        if (!id.isEmpty()) { m_timeline->select({id}); m_inspector->focusText(); }
+    });
     connect(&m_doc, &Document::changed, this, [this] { m_play.refresh(); updateActions(); m_proxies.update(m_doc.project()); });
     connect(&m_doc, &Document::stateChanged, this, &MainWindow::updateTitle);
     connect(&m_updater, &Updater::available, this, &MainWindow::onUpdate);
@@ -138,7 +176,11 @@ MainWindow::MainWindow() : m_play([this] { return m_doc.snapshot(); })
         QTimer::singleShot(4000, this, [this] { m_updater.check(true); });
 }
 
-MainWindow::~MainWindow() { m_play.pause(); m_doc.disconnect(this); m_doc.undoStack()->disconnect(); }
+MainWindow::~MainWindow()
+{
+    if (m_trackStop) *m_trackStop = true;
+    if (m_trackThread) m_trackThread->wait();
+    m_play.pause(); m_doc.disconnect(this); m_doc.undoStack()->disconnect(); }
 
 QString MainWindow::autosavePath() { return QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation) + "/autosave.omc"; }
 
@@ -182,8 +224,8 @@ void MainWindow::buildActions()
     auto *cp = add(ed, nullptr, tr("Copy"), QKeySequence::Copy, [this] { copy(false); });
     auto *ps = add(ed, nullptr, tr("Paste at the playhead"), QKeySequence::Paste, [this] { paste(); });
     ed->addSeparator();
-    auto *del = add(ed, "delete", tr("Delete"), QKeySequence(Qt::Key_Delete), [this] { const auto s = m_timeline->selection(); m_doc.apply(tr("Delete"), [&](Project &p) { edit::remove(p, s, false); }); }, 31);
-    auto *rip = add(ed, "ripple", tr("Delete and close the gap"), QKeySequence("Shift+Del"), [this] { const auto s = m_timeline->selection(); m_doc.apply(tr("Delete and close the gap"), [&](Project &p) { edit::remove(p, s, true); }); }, 32);
+    auto *del = add(ed, "delete", tr("Delete"), QKeySequence(Qt::Key_Delete), [this] { deleteSelection(false); }, 31);
+    auto *rip = add(ed, "ripple", tr("Delete and close the gap"), QKeySequence("Shift+Del"), [this] { deleteSelection(true); }, 32);
     ed->addSeparator();
     add(ed, nullptr, tr("Select all"), QKeySequence::SelectAll, [this] { QStringList l; for (auto &t : m_doc.project().tracks) if (!t.locked) for (auto &c : t.clips) l << c.id; m_timeline->select(l); });
 
@@ -201,6 +243,8 @@ void MainWindow::buildActions()
     }, 30);
     auto *title = add(tl, "title", tr("Add a title"), QKeySequence("T"), [this] { addTitle(); }, 1);
     Q_UNUSED(title);
+    add(tl, nullptr, tr("Cross dissolve at the nearest cut"), QKeySequence("Ctrl+T"), [this] { applyEffect("transition:dissolve"); });
+    add(tl, nullptr, tr("Follow an object…"), QKeySequence("K"), [this] { if (!m_inspector->videoClip().isEmpty()) emit m_inspector->trackRequested(m_inspector->videoClip()); else statusBar()->showMessage(tr("Select a video clip first."), 4000); });
     auto *unl = add(tl, nullptr, tr("Separate picture and sound"), QKeySequence("Ctrl+L"), [this] { const auto s = m_timeline->selection(); m_doc.apply(tr("Separate picture and sound"), [&](Project &p) { edit::unlink(p, s); }); });
     tl->addSeparator();
     add(tl, nullptr, tr("Add a video track"), {}, [this] { m_doc.apply(tr("Add a video track"), [](Project &p) { edit::addTrack(p, true); }); });
@@ -447,6 +491,184 @@ void MainWindow::addTitle()
     m_doc.apply(tr("Add a title"), [&](Project &p) { id = edit::addTitle(p, tr("My title"), at, p.toFrames(4)); });
     m_timeline->select({id});
     m_inspector->focusText();
+}
+
+void MainWindow::deleteSelection(bool ripple)
+{
+    if (const auto t = m_timeline->selectedTransition(); !t.clip.isEmpty()) {
+        m_doc.apply(tr("Remove the transition"), [&](Project &p) { edit::setTransition(p, t.clip, t.edge, {}, 0); });
+        m_timeline->selectTransition({}, edit::Edge::Left);
+        return;
+    }
+    const auto s = m_timeline->selection();
+    m_doc.apply(ripple ? tr("Delete and close the gap") : tr("Delete"), [&](Project &p) { edit::remove(p, s, ripple); });
+}
+
+void MainWindow::applyEffect(const QString &effect, QString clip, bool right)
+{
+    const QString kind = effect.section(':', 0, 0), id = effect.section(':', 1);
+    const auto sel = m_timeline->selection();
+    if (kind != "transition") {
+        const bool audio = kind == "sound";
+        const QStringList ids = edit::withLinked(m_doc.project(), clip.isEmpty() ? sel : sel.contains(clip) ? sel : QStringList{clip});
+        if (ids.isEmpty()) { statusBar()->showMessage(tr("Select a clip first, or drag the effect onto it."), 5000); return; }
+        m_doc.apply(audio ? tr("Sound style") : tr("Colour style"), [&](Project &p) {
+            for (auto &i : ids) {
+                int t = -1; Clip *c = p.findClip(i, &t);
+                if (!c || p.tracks[size_t(t)].video == audio || p.tracks[size_t(t)].locked) continue;
+                if (audio) { for (auto &s : soundPresets()) if (id == s.id) { const double g = c->sound.gain, pan = c->sound.pan; c->sound = s.sound; c->sound.gain = g; c->sound.pan = pan; } }
+                else for (auto &l : looks()) if (id == l.id) { const auto lut = c->grade.lut; const double mix = c->grade.lutMix; c->grade = l.grade; c->grade.lut = lut; c->grade.lutMix = mix; }
+            }
+        });
+        if (sel.isEmpty()) m_timeline->select(ids);
+        return;
+    }
+    // Where: the given end; or every cut inside the selection; or the end nearest to the playhead.
+    struct Spot { QString clip; edit::Edge edge; };
+    std::vector<Spot> spots;
+    const auto &p0 = m_doc.project();
+    if (!clip.isEmpty()) spots.push_back({clip, right ? edit::Edge::Right : edit::Edge::Left});
+    else {
+        for (auto &t : p0.tracks) if (t.video && !t.locked) for (size_t i = 1; i < t.clips.size(); ++i)
+            if (t.clips[i - 1].end() == t.clips[i].start && sel.contains(t.clips[i].id) && sel.contains(t.clips[i - 1].id)) spots.push_back({t.clips[i].id, edit::Edge::Left});
+        if (spots.empty()) {
+            int64_t best = INT64_MAX;
+            Spot s;
+            for (auto &t : p0.tracks) if (t.video && !t.locked) for (auto &c : t.clips) {
+                if (!sel.isEmpty() && !sel.contains(c.id)) continue;
+                for (auto e : {edit::Edge::Left, edit::Edge::Right}) if (const int64_t d = std::abs((e == edit::Edge::Left ? c.start : c.end()) - m_timeline->playhead()); d < best) { best = d; s = {c.id, e}; }
+            }
+            if (!s.clip.isEmpty()) spots.push_back(s);
+        }
+    }
+    if (spots.empty()) { statusBar()->showMessage(tr("Add a clip to the timeline first."), 5000); return; }
+    const double seconds = QSettings().value("transitionSeconds", 1.0).toDouble();
+    m_doc.apply(tr("Transition"), [&](Project &p) {
+        for (auto &s : spots) {
+            const Clip *c = p.findClip(s.clip);
+            const int64_t n = std::max<int64_t>(2, std::llround(seconds * p.fps.value())), at = s.edge == edit::Edge::Left ? c->start : c->end();
+            QStringList group = edit::withLinked(p, {s.clip});
+            edit::setTransition(p, s.clip, s.edge, id, n);
+            for (auto &g : group) { // the sound of the same shot crossfades too, if it is cut at the same place
+                int t = -1; const Clip *a = p.findClip(g, &t);
+                if (g != s.clip && !p.tracks[size_t(t)].video && (s.edge == edit::Edge::Left ? a->start : a->end()) == at) edit::setTransition(p, g, s.edge, "dissolve", n);
+            }
+        }
+    });
+    // Play it back at once: the playhead goes just before the transition.
+    for (auto &t : m_doc.project().tracks) for (auto &c : t.clips) if (c.id == spots[0].clip) {
+        const int64_t at = spots[0].edge == edit::Edge::Left ? c.start : c.end();
+        if (!m_play.playing()) m_play.seek(std::clamp<int64_t>(at, 0, std::max<int64_t>(0, m_doc.project().duration() - 1)));
+    }
+}
+
+static Grade automaticGrade(const QImage &im, Grade g)
+{
+    // Grey world for the white balance, percentiles for the light.
+    std::array<int, 256> h{};
+    double r = 0, gr = 0, b = 0; int n = 0, all = 0;
+    for (int y = 0; y < im.height(); y += 2) {
+        const uchar *s = im.constScanLine(y);
+        for (int x = 0; x < im.width(); x += 2, s += 8) {
+            const int l = (s[0] * 54 + s[1] * 183 + s[2] * 19) >> 8; ++h[size_t(l)]; ++all;
+            if (l > 25 && l < 235 && std::max({s[0], s[1], s[2]}) - std::min({s[0], s[1], s[2]}) < 90) { r += s[0]; gr += s[1]; b += s[2]; ++n; }
+        }
+    }
+    auto pct = [&](double q) { int c = 0; for (int i = 0; i < 256; ++i) if ((c += h[size_t(i)]) >= all * q) return i / 255.0; return 1.0; };
+    if (n > all / 50) {
+        r /= n; gr /= n; b /= n;
+        g.temperature = std::clamp((b - r) / (0.35 * (b + r)) * 0.75, -0.6, 0.6);
+        const double grey = (r * (1 + .35 * g.temperature) + b * (1 - .35 * g.temperature)) / 2;
+        g.tint = std::clamp((1 - grey / std::max(1.0, gr)) / 0.22 * 0.75, -0.6, 0.6);
+    }
+    const double lo = pct(.005), hi = std::max(.1, pct(.995)), mid = pct(.5);
+    g.exposure = hi < .8 ? std::min(1.5, 2.2 * std::log2(.8 / hi) * .8) : 0;
+    g.whites = std::clamp((1 - std::max(hi, .8)) / .2, 0.0, 1.0) * .8;
+    g.blacks = -std::clamp(lo / .15, 0.0, 1.0) * .8;
+    g.shadows = mid < .32 ? std::min(.5, (.38 - mid) * 1.4) : 0;
+    g.highlights = mid > .65 ? -std::min(.4, (mid - .6) * 1.2) : 0;
+    g.vibrance = .12;
+    return g;
+}
+
+void MainWindow::autoColour(const QString &id)
+{
+    const auto p = m_doc.snapshot();
+    const Clip *c = p->findClip(id);
+    const auto *m = c ? p->findMedia(c->mediaId) : nullptr;
+    if (!m) return;
+    const int64_t f = std::clamp(m_play.position(), c->start, c->end() - 1);
+    QThreadPool::globalInstance()->start([this, id, path = m->path, still = m->kind == MediaKind::Image, t = sourceSeconds(*p, *c, f)] {
+        const QImage im = still ? loadStill(path, 960) : VideoDecoder(path).frameAt(t, {960, 540});
+        if (im.isNull()) return;
+        const QImage rgba = im.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
+        QMetaObject::invokeMethod(this, [this, id, rgba] {
+            m_doc.apply(tr("Automatic colours"), [&](Project &q) { if (auto *k = q.findClip(id)) k->grade = automaticGrade(rgba, k->grade); });
+        }, Qt::QueuedConnection);
+    });
+}
+
+void MainWindow::matchLoudness(const QStringList &ids, double target)
+{
+    const auto p = m_doc.snapshot();
+    struct Job { QString id, path; double from, length; };
+    std::vector<Job> jobs;
+    for (auto &id : ids) if (const Clip *c = p->findClip(id)) if (const auto *m = p->findMedia(c->mediaId)) jobs.push_back({id, m->path, p->toSeconds(c->in), p->toSeconds(c->length)});
+    statusBar()->showMessage(tr("Measuring the loudness…"));
+    QThreadPool::globalInstance()->start([this, jobs, target] {
+        std::vector<Loudness> l;
+        for (auto &j : jobs) l.push_back(measureLoudness(j.path, j.from, j.length, [] { return false; }));
+        QMetaObject::invokeMethod(this, [this, jobs, l, target] {
+            QString text;
+            m_doc.apply(tr("Match the loudness"), [&](Project &q) {
+                for (size_t i = 0; i < jobs.size(); ++i) if (auto *c = q.findClip(jobs[i].id); c && l[i].ok && l[i].lufs > -70) {
+                    c->sound.gain = std::clamp(target - l[i].lufs, -40.0, 40.0);
+                    text = tr("Loudness: %1 LUFS, gain %2 dB").arg(l[i].lufs, 0, 'f', 1).arg(c->sound.gain, 0, 'f', 1);
+                }
+            });
+            statusBar()->showMessage(text.isEmpty() ? tr("This clip is silent.") : text, 8000);
+        }, Qt::QueuedConnection);
+    });
+}
+
+void MainWindow::startTracking(const QRectF &out)
+{
+    const auto p = m_doc.snapshot();
+    const Clip *c = p->findClip(m_trackClip);
+    if (!c) return;
+    const int64_t f = std::clamp(m_play.position(), c->start, c->end() - 1);
+    // From the preview to the source picture, whatever the clip's own position and scale.
+    const QSizeF s = sourceSize(*p, *c);
+    const QTransform inv = placement(*p, *c, s, {p->width, p->height}, f).inverted();
+    const QRectF src = inv.mapRect(QRectF(out.x() * p->width, out.y() * p->height, out.width() * p->width, out.height() * p->height));
+    const QRectF region(src.x() / s.width(), src.y() / s.height(), src.width() / s.width(), src.height() / s.height());
+    auto *pd = new QProgressDialog(tr("Following the object…"), tr("Cancel"), 0, 1000, this);
+    pd->setWindowModality(Qt::WindowModal); pd->setMinimumDuration(300); pd->setAutoClose(false); pd->setAutoReset(false);
+    auto stop = std::make_shared<std::atomic<bool>>(false);
+    connect(pd, &QProgressDialog::canceled, this, [stop] { *stop = true; });
+    auto *worker = QThread::create([this, p, id = m_trackClip, f, region, stop, pd] {
+        int last = -1;
+        const auto r = trackObject(*p, *p->findClip(id), f, region, [&](double x) {
+            if (const int v = int(x * 999); v / 10 != last / 10) { last = v; QMetaObject::invokeMethod(pd, [pd, v] { pd->setValue(v); }, Qt::QueuedConnection); }
+            return !*stop;
+        });
+        QMetaObject::invokeMethod(this, [this, r, id, stop, pd] {
+            pd->deleteLater();
+            if (*stop) return;
+            if (!r.motion) { QMessageBox::information(this, tr("Tracking"), r.error); return; }
+            m_doc.apply(tr("Follow an object"), [&](Project &q) {
+                int n = 1; for (auto &t : q.tracks) for (auto &k : t.clips) n += int(k.trackers.size());
+                if (auto *k = q.findClip(id)) k->trackers.push_back({newId(), tr("Object %1").arg(n), r.motion});
+            });
+            m_inspector->setCurrentIndex(Inspector::Tracking);
+            if (r.lostBefore || r.lostAfter)
+                QMessageBox::information(this, tr("Tracking"), tr("The object was lost before the end of the clip (hidden, blurred or out of the picture). It is followed over %1 of %2 frames.").arg(r.motion->points.size()).arg(m_doc.project().findClip(id) ? m_doc.project().findClip(id)->length : 0));
+        }, Qt::QueuedConnection);
+    });
+    connect(worker, &QThread::finished, worker, &QObject::deleteLater);
+    m_trackThread = worker;
+    m_trackStop = stop;
+    worker->start();
 }
 
 void MainWindow::copy(bool cut)

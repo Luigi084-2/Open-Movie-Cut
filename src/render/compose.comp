@@ -1,21 +1,38 @@
 #version 450
+#extension GL_GOOGLE_include_directive : require
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Blends one layer over the accumulated picture (premultiplied RGBA8).
+// Blends one layer, with its effects, over the accumulated picture.
 layout(local_size_x = 8, local_size_y = 8) in;
 layout(std430, binding = 0) readonly buffer Src { uint src[]; };
 layout(std430, binding = 1) buffer Dst { uint dst[]; };
+layout(std430, binding = 2) readonly buffer Params { float params[]; };
+layout(std430, binding = 3) readonly buffer Lut { float lut[]; };
 layout(push_constant) uniform Pc {
     vec4 m;          // output pixel -> source pixel, 2x2 part
     vec2 t;          // translation
     ivec2 srcSize;
     ivec2 dstSize;
     float opacity;
+    int base;        // first parameter, -1 without effects
+    int lutBase;
 } pc;
 
 vec4 texel(ivec2 p) {
     p = clamp(p, ivec2(0), pc.srcSize - 1);
     return unpackUnorm4x8(src[p.y * pc.srcSize.x + p.x]);
 }
+vec4 S(vec2 e) {
+    vec2 s = e - 0.5;
+    ivec2 i = ivec2(floor(s));
+    vec2 f = s - vec2(i);
+    return mix(mix(texel(i), texel(i + ivec2(1, 0)), f.x), mix(texel(i + ivec2(0, 1)), texel(i + ivec2(1, 1)), f.x), f.y);
+}
+vec4 sA(vec2 u) { return vec4(0); }
+vec4 sB(vec2 u) { return vec4(0); }
+vec2 halfPixel() { return vec2(0); }
+float P(int i) { return params[pc.base + i]; }
+vec3 lutAt(int r, int g, int b) { int n = int(P(23)); int k = pc.lutBase + (r + n * (g + n * b)) * 3; return vec3(lut[k], lut[k + 1], lut[k + 2]); }
+#include "effects.glsl"
 
 void main() {
     ivec2 o = ivec2(gl_GlobalInvocationID.xy);
@@ -26,11 +43,7 @@ void main() {
     vec2 d = min(e, vec2(pc.srcSize) - e) / vec2(length(pc.m.xy), length(pc.m.zw)) + 0.5;
     float cover = clamp(d.x, 0.0, 1.0) * clamp(d.y, 0.0, 1.0);
     if (cover <= 0.0) return;
-    vec2 s = e - 0.5;
-    ivec2 i = ivec2(floor(s));
-    vec2 f = s - vec2(i);
-    vec4 c = mix(mix(texel(i), texel(i + ivec2(1, 0)), f.x),
-                 mix(texel(i + ivec2(0, 1)), texel(i + ivec2(1, 1)), f.x), f.y) * (pc.opacity * cover);
+    vec4 c = (pc.base < 0 ? S(e) : shadeLayer(e, vec2(pc.srcSize))) * (pc.opacity * cover);
     uint k = uint(o.y * pc.dstSize.x + o.x);
     vec4 under = unpackUnorm4x8(dst[k]);
     dst[k] = packUnorm4x8(c + under * (1.0 - c.a));

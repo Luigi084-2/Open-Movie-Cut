@@ -1,0 +1,85 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Settings of the effects a clip can carry. Defaults mean "untouched".
+#pragma once
+#include <QJsonObject>
+#include <QString>
+#include <array>
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+namespace omc {
+
+using Rgb = std::array<double, 3>;
+
+struct Grade {
+    double exposure = 0;                       // stops
+    double contrast = 0, highlights = 0, shadows = 0, whites = 0, blacks = 0, temperature = 0, tint = 0; // -1..1
+    double saturation = 1, vibrance = 0, hue = 0; // hue in degrees
+    Rgb lift{0, 0, 0}, gamma{1, 1, 1}, gain{1, 1, 1};
+    double vignette = 0, sharpen = 0, grain = 0;
+    QString lut; double lutMix = 1;
+    bool operator==(const Grade &) const = default;
+    bool neutral() const { return *this == Grade(); }
+};
+
+struct Sound {
+    std::array<double, 5> eq{0, 0, 0, 0, 0};   // dB at kEqFreq
+    double lowCut = 0, highCut = 0;            // Hz, 0 = off
+    double gate = -90;                         // dB, -90 = off
+    double threshold = 0, ratio = 3, makeup = 0; // compressor, 0 dB = off
+    double reverb = 0, pan = 0;                // 0..1, -1..1
+    double gain = 0;                           // dB, set by loudness matching
+    bool operator==(const Sound &) const = default;
+    bool neutral() const { return *this == Sound(); }
+};
+inline constexpr double kEqFreq[5] = {80, 250, 1000, 4000, 12000};
+
+struct Transition {
+    QString type;                              // empty = none
+    int64_t length = 0;                        // frames
+    bool operator==(const Transition &) const = default;
+};
+
+// Motion of a tracked object, in fractions of the source picture.
+struct TrackPoint { double x = 0, y = 0, w = 0, h = 0, rotation = 0; bool operator==(const TrackPoint &) const = default; };
+struct Motion {
+    double fps = 25;
+    int64_t first = 0;                         // source frame of points[0]
+    std::vector<TrackPoint> points;
+    bool operator==(const Motion &) const = default;
+    TrackPoint at(double sourceSeconds) const; // interpolated, clamped to the ends
+};
+
+enum class Hide { None, Pixelate, Blur, Black };
+struct Tracker {
+    QString id, name;
+    std::shared_ptr<const Motion> motion;      // shared: copying a project stays cheap
+    Hide hide = Hide::None;
+    double amount = 0.5, grow = 1.15;
+    bool ellipse = false;
+    bool operator==(const Tracker &o) const
+    {
+        return id == o.id && name == o.name && hide == o.hide && amount == o.amount && grow == o.grow && ellipse == o.ellipse
+            && (motion == o.motion || (motion && o.motion && *motion == *o.motion));
+    }
+};
+
+QJsonObject toJson(const Grade &);  Grade gradeFromJson(const QJsonObject &);
+QJsonObject toJson(const Sound &);  Sound soundFromJson(const QJsonObject &);
+QJsonObject toJson(const Tracker &); Tracker trackerFromJson(const QJsonObject &);
+
+// ---- ready-made choices
+
+struct TransitionDef { const char *id, *name, *group; int shader; double dx, dy; };
+const std::vector<TransitionDef> &transitionDefs();
+const TransitionDef *findTransition(const QString &id);
+QString transitionName(const QString &id);     // translated
+
+struct Look { const char *id, *name; Grade grade; };
+const std::vector<Look> &looks();
+struct SoundPreset { const char *id, *name; Sound sound; };
+const std::vector<SoundPreset> &soundPresets();
+QString effectText(const char *source);        // translates a name of these tables
+
+} // namespace omc

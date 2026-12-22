@@ -1,39 +1,71 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include "core/Document.h"
-#include <QScrollArea>
+#include <QTabWidget>
 class QCheckBox;
+class QComboBox;
 class QDoubleSpinBox;
 class QFontComboBox;
+class QFormLayout;
 class QLabel;
+class QListWidget;
 class QPlainTextEdit;
 class QPushButton;
+class QVBoxLayout;
 
 namespace omc {
+class ColourWheel;
+class Scopes;
+class ValueSlider;
 
-class Inspector : public QScrollArea {
+class Inspector : public QTabWidget {
     Q_OBJECT
 public:
+    enum Page { Picture, Colour, SoundPage, Tracking };
     explicit Inspector(Document *, QWidget *parent = nullptr);
     void setSelection(const QStringList &ids);
     void focusText();
+    void setPicture(const QImage &);     // feeds the scopes
+    QString videoClip() const { return m_video; }
+signals:
+    void autoColourRequested(const QString &clip);
+    void loudnessRequested(const QStringList &clips, double lufs);
+    void trackRequested(const QString &clip);
+    void titleOnTrackerRequested(const QString &clip, const QString &tracker);
 private:
+    using ClipFn = std::function<void(Clip &, const Project &)>;
     void load();
-    void edit(const QString &name, const std::function<void(Clip &, const Project &)> &);
-    QDoubleSpinBox *spin(double lo, double hi, double step, int dec, const QString &suffix, const QString &name,
+    QVBoxLayout *page(const QString &title);
+    QWidget *group(QVBoxLayout *, const QString &title, QFormLayout *&form);
+    void change(const QString &name, bool audio, bool all, const ClipFn &); // merges with the previous identical change
+    QDoubleSpinBox *spin(bool audio, double lo, double hi, double step, int dec, const QString &suffix, const QString &name,
                          std::function<double(const Clip &, const Project &)> get, std::function<void(Clip &, const Project &, double)> set);
+    ValueSlider *slider(QFormLayout *, bool audio, const QString &name, double lo, double hi, double def, int dec, const QString &suffix,
+                        std::function<double(const Clip &)> get, std::function<void(Clip &, double)> set);
+    void buildPicture(); void buildColour(); void buildSound(); void buildTracking();
+    const Tracker *currentTracker() const;
+    void changeTracker(const QString &name, const std::function<void(Clip &, Tracker &)> &);
+
     Document *m_doc;
-    QStringList m_ids;
-    QString m_video, m_audio;       // clips edited by each group
+    QStringList m_ids, m_videos, m_audios;
+    QString m_video, m_audio;            // first clip of each kind, the one displayed
     bool m_loading = false;
     QLabel *m_name, *m_empty;
-    QWidget *m_titleGroup, *m_pictureGroup, *m_audioGroup, *m_fadeGroup, *m_content;
+    QWidget *m_titleGroup, *m_pictureGroup, *m_fadeGroup, *m_transitionGroup, *m_followGroup;
+    QWidget *m_colourContent, *m_soundContent, *m_trackContent, *m_trackerGroup;
     QPlainTextEdit *m_text;
     QFontComboBox *m_font;
-    QPushButton *m_color;
-    QCheckBox *m_bold, *m_shadow;
+    QPushButton *m_color, *m_lut, *m_lutClear;
+    QCheckBox *m_bold, *m_shadow, *m_followScale, *m_followRotation, *m_ellipse, *m_lock;
+    QComboBox *m_transition, *m_follow, *m_hide;
+    QDoubleSpinBox *m_transitionLength;
+    QListWidget *m_trackers;
+    ValueSlider *m_amount, *m_grow;
+    ColourWheel *m_wheels[3];
+    Scopes *m_scopes;
     struct Bound { QDoubleSpinBox *w; bool audio; std::function<double(const Clip &, const Project &)> get; };
+    struct BoundSlider { ValueSlider *w; bool audio; std::function<double(const Clip &)> get; };
     std::vector<Bound> m_bound;
-    bool m_buildingAudio = false;
+    std::vector<BoundSlider> m_sliders;
 };
 } // namespace omc

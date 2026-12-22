@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "TimelineWidget.h"
+#include "EffectsPanel.h"
 #include "Theme.h"
 #include "media/AssetCache.h"
 #include "media/Media.h"
@@ -93,7 +94,7 @@ void TimelineWidget::setPlayhead(qint64 f)
 
 void TimelineWidget::setTool(Tool t) { m_tool = t; m_razorX = -1; updateCursor(viewport()->mapFromGlobal(QCursor::pos())); viewport()->update(); }
 
-void TimelineWidget::select(const QStringList &ids) { m_selection = ids; viewport()->update(); emit selectionChanged(); }
+void TimelineWidget::select(const QStringList &ids) { m_selection = ids; m_transition = {}; viewport()->update(); emit selectionChanged(); }
 
 void TimelineWidget::zoomAt(double k, double x)
 {
@@ -145,8 +146,34 @@ TimelineWidget::Hit TimelineWidget::hitTest(const QPoint &pt) const
     return h;
 }
 
+QRectF TimelineWidget::transitionRect(int track, size_t i, edit::Edge e) const
+{
+    const auto &t = m_doc->project().tracks[size_t(track)];
+    const auto s = edit::transitionSpan(t, i, e);
+    if (!s.valid()) return {};
+    const double h = trackHeight(t), bh = std::min(24.0, h * 0.42), a = xOf(double(s.start)), w = std::max(10.0, double(s.length) * m_ppf);
+    return {a + (double(s.length) * m_ppf - w) / 2, trackTop(track) + 17 + (h - 17 - bh) / 2, w, bh};
+}
+
+bool TimelineWidget::hitTransition(const QPoint &pt, QString &clip, edit::Edge &edge, Mode &m) const
+{
+    const int t = pt.x() < kHeader || pt.y() < kRuler ? -1 : trackAt(pt.y());
+    if (t < 0) return false;
+    const auto &cs = m_doc->project().tracks[size_t(t)].clips;
+    for (size_t i = 0; i < cs.size(); ++i) for (auto e : {edit::Edge::Left, edit::Edge::Right}) {
+        const QRectF r = transitionRect(t, i, e);
+        if (r.isNull() || !r.adjusted(-3, 0, 3, 0).contains(pt)) continue;
+        clip = cs[i].id; edge = e;
+        const double g = std::min(6.0, r.width() / 4);
+        m = pt.x() < r.left() + g ? Mode::TransL : pt.x() > r.right() - g ? Mode::TransR : Mode::TransBody;
+        return true;
+    }
+    return false;
+}
+
 void TimelineWidget::updateCursor(const QPoint &pt)
 {
+    { QString c; edit::Edge e; Mode m; if (m_tool == Tool::Select && hitTransition(pt, c, e, m)) { viewport()->setCursor(m == Mode::TransBody ? Qt::PointingHandCursor : Qt::SizeHorCursor); return; } }
     Qt::CursorShape s = Qt::ArrowCursor;
     const Hit h = hitTest(pt);
     if (m_tool == Tool::Razor && h.clip) s = Qt::SplitHCursor;
@@ -174,7 +201,16 @@ void TimelineWidget::mousePressEvent(QMouseEvent *e)
     }
     if (pt.y() < kRuler) { m_mode = Mode::Scrub; emit seekRequested(m_pressFrame); return; }
     const Hit h = hitTest(pt);
-    if (h.clip && m_doc->project().tracks[size_t(h.track)].locked) return;
+    if (h.track >= 0 && m_doc->project().tracks[size_t(h.track)].locked) return;
+    if (QString c; m_tool == Tool::Select && hitTransition(pt, c, m_transition.edge, m_mode)) {
+        const auto edge = m_transition.edge;
+        const Mode mode = m_mode;
+        m_mode = Mode::None;
+        select({c});
+        m_transition = {c, edge};
+        m_mode = mode; m_dragId = c; m_base = m_doc->project();
+        return;
+    }
     if (!h.clip) {
         if (!(e->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier))) select({});
         m_mode = Mode::Rubber;
@@ -272,6 +308,18 @@ void TimelineWidget::mouseMoveEvent(QMouseEvent *e)
         m_doc->preview(std::move(p));
         break;
     }
+    case Mode::TransL: case Mode::TransR: {
+        int t = -1;
+        const Clip *c = m_base.findClip(m_dragId, &t);
+        const auto &cs = m_base.tracks[size_t(t)].clips;
+        const auto s = edit::transitionSpan(m_base.tracks[size_t(t)], size_t(c - cs.data()), m_transition.edge);
+        const int64_t d = m_mode == Mode::TransL ? s.start - f : f - s.start - s.length; // outwards = longer
+        const int64_t n = std::max<int64_t>(2, s.length + (s.cut ? 2 * d : d));
+        Project p = m_base;
+        edit::setTransition(p, m_dragId, m_transition.edge, m_transition.edge == edit::Edge::Left ? c->in_.type : c->out_.type, n);
+        m_doc->preview(std::move(p));
+        break;
+    }
     case Mode::Rubber: {
         m_rubber = QRect(m_press, pt).normalized();
         QStringList ids;
@@ -298,9 +346,9 @@ void TimelineWidget::endDrag(bool keep)
     m_mode = Mode::None;
     m_snapLine = -1;
     m_rubber = {};
-    if (m == Mode::Move || m == Mode::TrimL || m == Mode::TrimR || m == Mode::FadeL || m == Mode::FadeR) {
+    if (m == Mode::Move || m == Mode::TrimL || m == Mode::TrimR || m == Mode::FadeL || m == Mode::FadeR || m == Mode::TransL || m == Mode::TransR) {
         if (!keep || !m_moved) m_doc->cancelPreview();
-        else m_doc->commit(m == Mode::Move ? tr("Move") : m == Mode::TrimL || m == Mode::TrimR ? tr("Trim") : tr("Fade"), m_doc->project());
+        else m_doc->commit(m == Mode::Move ? tr("Move") : m == Mode::TrimL || m == Mode::TrimR ? tr("Trim") : m == Mode::FadeL || m == Mode::FadeR ? tr("Fade") : tr("Transition"), m_doc->project());
     }
     viewport()->update();
 }
@@ -350,6 +398,9 @@ void TimelineWidget::dragEnterEvent(QDragEnterEvent *e)
     const auto *m = e->mimeData();
     m_dropMedia.clear();
     m_dropFiles = false;
+    m_dropEffect = m->hasFormat(kEffectMime) ? QString::fromUtf8(m->data(kEffectMime)) : QString();
+    m_dropClip.clear();
+    if (!m_dropEffect.isEmpty()) { e->acceptProposedAction(); return; }
     if (m->hasFormat(kMediaMime)) m_dropMedia = QString::fromUtf8(m->data(kMediaMime)).split('\n', Qt::SkipEmptyParts);
     else for (auto &u : m->urls()) m_dropFiles |= u.isLocalFile();
     if (m_dropMedia.isEmpty() && !m_dropFiles) return;
@@ -361,6 +412,21 @@ void TimelineWidget::dragEnterEvent(QDragEnterEvent *e)
 void TimelineWidget::dragMoveEvent(QDragMoveEvent *e)
 {
     const QPoint pt = e->position().toPoint();
+    if (!m_dropEffect.isEmpty()) { // an effect looks for a clip, a transition for its nearest end
+        const Hit h = hitTest(pt);
+        const bool audioFx = m_dropEffect.startsWith("sound:");
+        const Clip *c = h.clip;
+        if (c && !m_dropEffect.startsWith("transition:") && m_doc->project().tracks[size_t(h.track)].video == audioFx) { // its other half
+            const auto group = edit::withLinked(m_doc->project(), {c->id});
+            c = nullptr;
+            for (auto &id : group) { int t = -1; const Clip *k = m_doc->project().findClip(id, &t); if (m_doc->project().tracks[size_t(t)].video != audioFx) c = k; }
+        }
+        m_dropClip = c ? c->id : QString();
+        m_dropRight = c && pt.x() > (xOf(double(c->start)) + xOf(double(c->end()))) / 2;
+        e->setAccepted(c);
+        viewport()->update();
+        return;
+    }
     int64_t f = frameAt(std::max(pt.x(), kHeader));
     m_snapLine = -1;
     bool hit = false;
@@ -387,6 +453,7 @@ void TimelineWidget::dragMoveEvent(QDragMoveEvent *e)
 
 void TimelineWidget::dragLeaveEvent(QDragLeaveEvent *)
 {
+    m_dropEffect.clear(); m_dropClip.clear();
     m_dropActive = false;
     m_snapLine = -1;
     m_doc->cancelPreview();
@@ -395,6 +462,13 @@ void TimelineWidget::dragLeaveEvent(QDragLeaveEvent *)
 
 void TimelineWidget::dropEvent(QDropEvent *e)
 {
+    if (!m_dropEffect.isEmpty()) {
+        const QString fx = m_dropEffect, c = m_dropClip;
+        m_dropEffect.clear(); m_dropClip.clear();
+        if (!c.isEmpty()) { e->acceptProposedAction(); emit effectDropped(fx, c, m_dropRight); }
+        viewport()->update();
+        return;
+    }
     m_dropActive = false;
     m_snapLine = -1;
     if (!m_dropMedia.isEmpty()) m_doc->commit(tr("Add to timeline"), m_doc->project());
@@ -483,7 +557,8 @@ void TimelineWidget::drawClip(QPainter &p, const Clip &c, const Track &t, const 
         const bool missing = c.kind == ClipKind::Media && !m;
         p.setPen(missing ? pink.lighter() : text);
         const double nx = std::max(r.left(), double(vis.left())) + 7;
-        const QString n = c.kind == ClipKind::Title ? tr("Title") : missing ? tr("Missing media") : m->name();
+        QString n = c.kind == ClipKind::Title ? tr("Title") : missing ? tr("Missing media") : m->name();
+        if (t.video ? !c.grade.neutral() || !c.trackers.empty() || !c.followId.isEmpty() : !c.sound.neutral()) n.prepend(QString::fromUtf8("★ ")); // carries effects
         p.drawText(QRectF(nx, r.top(), r.right() - nx - 4, nameH), Qt::AlignVCenter, p.fontMetrics().elidedText(n, Qt::ElideRight, int(r.right() - nx - 6)));
     }
     p.setRenderHint(QPainter::Antialiasing);
@@ -537,6 +612,22 @@ void TimelineWidget::paintEvent(QPaintEvent *)
         for (auto &c : t.clips) {
             const QRectF r(xOf(double(c.start)), lane.top(), std::max(2.0, double(c.length) * m_ppf), lane.height());
             if (r.right() >= kHeader && r.left() <= all.width()) drawClip(p, c, t, r, lanes);
+        }
+        for (size_t k = 0; k < t.clips.size(); ++k) for (auto e : {edit::Edge::Left, edit::Edge::Right}) {
+            const QRectF r = transitionRect(int(i), k, e);
+            if (r.isNull() || r.right() < kHeader || r.left() > all.width()) continue;
+            const bool sel = m_transition.clip == t.clips[k].id && m_transition.edge == e;
+            p.setRenderHint(QPainter::Antialiasing);
+            QLinearGradient g(r.topLeft(), r.topRight()); g.setColorAt(0, QColor(255, 138, 0, 225)); g.setColorAt(1, QColor(229, 46, 113, 225));
+            p.setPen(QPen(sel ? text : bg, sel ? 2 : 1)); p.setBrush(g); p.drawRoundedRect(r, 5, 5);
+            p.setPen(QPen(QColor(255, 255, 255, 170), 1.2)); p.drawLine(r.bottomLeft() + QPointF(4, -4), r.topRight() + QPointF(-4, 4));
+            p.setRenderHint(QPainter::Antialiasing, false);
+            if (r.width() > 60) { QFont f = font(); f.setPointSizeF(f.pointSizeF() * .8); p.setFont(f); p.setPen(Qt::white); p.drawText(r.adjusted(7, 0, -5, 0), Qt::AlignCenter, p.fontMetrics().elidedText(transitionName(e == edit::Edge::Left ? t.clips[k].in_.type : t.clips[k].out_.type), Qt::ElideRight, int(r.width() - 12))); }
+        }
+        if (!m_dropClip.isEmpty()) for (auto &c : t.clips) if (c.id == m_dropClip) {
+            QRectF r(xOf(double(c.start)), lane.top(), double(c.length) * m_ppf, lane.height());
+            if (m_dropEffect.startsWith("transition:")) { const double w = std::min(r.width() / 2, 46.0); r = QRectF(m_dropRight ? r.right() - w : r.left() - w, r.top(), w * 2, r.height()); if (m_dropRight) r.moveLeft(xOf(double(c.end())) - w); }
+            p.setPen(QPen(cyan, 2)); p.setBrush(QColor(0, 212, 245, 60)); p.drawRect(r);
         }
         if (t.locked) p.fillRect(lane, QBrush(QColor(255, 255, 255, 22), Qt::BDiagPattern));
         if (i + 1 < pr.tracks.size() && t.video && !pr.tracks[i + 1].video) p.fillRect(QRect(kHeader, lane.bottom() + 1, lane.width(), kGap), line);

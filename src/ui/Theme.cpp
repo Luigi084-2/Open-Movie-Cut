@@ -65,6 +65,11 @@ void apply(QApplication &app)
         QToolTip { background: %3; color: %6; border: 1px solid %4; padding: 5px; }
         QStatusBar { background: %1; color: %7; } QStatusBar::item { border: 0; }
         QScrollArea { border: 0; }
+        QTabWidget::pane { border: 0; }
+        QTabBar { background: %1; }
+        QTabBar::tab { background: %1; color: %7; padding: 7px 11px; border: 0; border-bottom: 2px solid transparent; }
+        QTabBar::tab:selected { background: %2; color: %6; border-bottom: 2px solid %5; }
+        QTabBar::tab:hover { color: %6; }
     )").arg(bg.name(), panel.name(), raised.name(), line.name(), accent.name(), text.name(), dim.name()));
 }
 

@@ -33,6 +33,12 @@ bool split(Project &, const QStringList &ids, int64_t frame);
 void remove(Project &, const QStringList &ids, bool ripple);
 void unlink(Project &, const QStringList &ids);
 void setFade(Project &, const QString &id, Edge, int64_t frames);
+// Puts a transition on a cut, or at an end of a lone clip. An empty type removes it.
+void setTransition(Project &, const QString &clipId, Edge, const QString &type, int64_t frames);
+struct Span { int64_t start = 0, length = 0; bool cut = false; bool valid() const { return length > 0; } };
+Span transitionSpan(const Track &, size_t clip, Edge); // where it really plays, once limited by the clips
+struct ActiveTransition { const Clip *from = nullptr, *to = nullptr; QString type; double progress = 0; Span span; };
+bool transitionAt(const Track &, int64_t frame, ActiveTransition &);
 void setFormat(Project &, int width, int height, Rational fps); // keeps timings
 // Nearest interesting frame (cut, 0, extra) within tolerance, or frame itself.
 int64_t snap(const Project &, int64_t frame, int64_t tolerance, const QStringList &ignore, int64_t extra, bool *hit = nullptr);

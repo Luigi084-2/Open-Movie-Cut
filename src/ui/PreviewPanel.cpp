@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "PreviewPanel.h"
 #include "Theme.h"
+#include "render/Layout.h"
 #include <QComboBox>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPainterPath>
 #include <QSettings>
 #include <QToolButton>
 #include <cmath>
@@ -15,6 +17,7 @@ namespace omc {
 PreviewCanvas::PreviewCanvas(Document *d, QWidget *parent) : QWidget(parent), m_doc(d)
 {
     setMinimumSize(240, 135);
+    setFocusPolicy(Qt::ClickFocus);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 }
 
@@ -44,6 +47,26 @@ void PreviewCanvas::paintEvent(QPaintEvent *)
     if (!m_image.isNull()) p.drawImage(r, m_image);
     p.setPen(theme::line);
     p.drawRect(r.adjusted(-1, -1, 1, 1));
+    if (const Clip *c = active(); c && !m_asking) // outlines of the followed objects
+        for (auto &t : c->trackers) {
+            if (!t.motion || m_doc->project().findMedia(c->mediaId) == nullptr) continue;
+            const QSizeF s = sourceSize(m_doc->project(), *c);
+            const auto k = t.motion->at(sourceSeconds(m_doc->project(), *c, m_frame));
+            QTransform box; box.translate(k.x * s.width(), k.y * s.height()); box.rotateRadians(k.rotation);
+            QTransform view; view.translate(r.left(), r.top()); view.scale(r.width() / m_doc->project().width, r.height() / m_doc->project().height);
+            const QSizeF b(k.w * s.width(), k.h * s.height());
+            p.setPen(QPen(theme::cyan, 1.5)); p.setBrush(Qt::NoBrush);
+            const auto poly = (box * placement(m_doc->project(), *c, s, {m_doc->project().width, m_doc->project().height}, m_frame) * view).map(QPolygonF(QRectF(-b.width() / 2, -b.height() / 2, b.width(), b.height())));
+            p.drawPolygon(poly);
+            p.drawText(poly.boundingRect().topLeft() + QPointF(2, -4), t.name);
+        }
+    if (m_asking) {
+        p.setPen(Qt::NoPen); p.setBrush(QColor(0, 0, 0, 110));
+        QPainterPath veil; veil.addRect(r); QPainterPath hole; hole.addRect(m_region); p.drawPath(veil.subtracted(hole));
+        p.setPen(QPen(theme::accent, 2)); p.setBrush(Qt::NoBrush); if (!m_region.isEmpty()) p.drawRect(m_region);
+        p.setPen(Qt::white); QFont f = font(); f.setBold(true); p.setFont(f);
+        if (m_region.isEmpty()) p.drawText(r, Qt::AlignCenter, tr("Draw a frame around the object to follow\n(Esc to cancel)"));
+    }
     if (const Clip *c = active(); c && m_dragging) { // centre guides while dragging
         p.setPen(QPen(theme::cyan, 1, Qt::DashLine));
         if (std::abs(c->x) < 1e-6) p.drawLine(QPointF(r.center().x(), r.top()), QPointF(r.center().x(), r.bottom()));
@@ -51,8 +74,13 @@ void PreviewCanvas::paintEvent(QPaintEvent *)
     }
 }
 
+void PreviewCanvas::askRegion(bool on) { m_asking = on; m_region = {}; setCursor(on ? Qt::CrossCursor : Qt::ArrowCursor); if (on) setFocus(); update(); }
+
+void PreviewCanvas::keyPressEvent(QKeyEvent *e) { if (m_asking && e->key() == Qt::Key_Escape) askRegion(false); else e->ignore(); }
+
 void PreviewCanvas::mousePressEvent(QMouseEvent *e)
 {
+    if (m_asking) { m_press = e->position(); m_region = {}; return; }
     if (e->button() != Qt::LeftButton || !active()) return;
     m_base = m_doc->project();
     m_press = e->position();
@@ -62,6 +90,7 @@ void PreviewCanvas::mousePressEvent(QMouseEvent *e)
 
 void PreviewCanvas::mouseMoveEvent(QMouseEvent *e)
 {
+    if (m_asking) { if (e->buttons() & Qt::LeftButton) { m_region = QRectF(m_press, e->position()).normalized().intersected(target()); update(); } return; }
     if (!m_dragging) { setCursor(active() ? Qt::OpenHandCursor : Qt::ArrowCursor); return; }
     const QRectF r = target();
     Project p = m_base;
@@ -76,6 +105,13 @@ void PreviewCanvas::mouseMoveEvent(QMouseEvent *e)
 
 void PreviewCanvas::mouseReleaseEvent(QMouseEvent *)
 {
+    if (m_asking) {
+        const QRectF r = target(), g = m_region;
+        if (g.width() < 6 || g.height() < 6) return;
+        askRegion(false);
+        emit regionDrawn({(g.left() - r.left()) / r.width(), (g.top() - r.top()) / r.height(), g.width() / r.width(), g.height() / r.height()});
+        return;
+    }
     if (!m_dragging) return;
     m_dragging = false;
     unsetCursor();

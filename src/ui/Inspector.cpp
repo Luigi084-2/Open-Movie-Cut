@@ -1,140 +1,352 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "Inspector.h"
 #include "Theme.h"
+#include "Widgets.h"
 #include "core/Edit.h"
+#include "render/Layout.h"
 #include <QCheckBox>
 #include <QColorDialog>
+#include <QComboBox>
 #include <QDoubleSpinBox>
+#include <QFileDialog>
 #include <QFontComboBox>
 #include <QFormLayout>
 #include <QLabel>
+#include <QListWidget>
+#include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QScrollArea>
+#include <QSettings>
 #include <cmath>
 
 namespace omc {
 
-static QWidget *group(const QString &title, QFormLayout *&form)
+QVBoxLayout *Inspector::page(const QString &title)
+{
+    auto *a = new QScrollArea;
+    a->setWidgetResizable(true);
+    a->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    auto *w = new QWidget;
+    auto *v = new QVBoxLayout(w);
+    v->setContentsMargins(12, 10, 12, 10);
+    a->setWidget(w);
+    addTab(a, title);
+    return v;
+}
+
+QWidget *Inspector::group(QVBoxLayout *v, const QString &title, QFormLayout *&form)
 {
     auto *w = new QWidget;
     form = new QFormLayout(w);
-    form->setContentsMargins(0, 6, 0, 10);
+    form->setContentsMargins(0, 4, 0, 8);
+    form->setVerticalSpacing(5);
     form->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    form->setHorizontalSpacing(8);
+    form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     auto *l = new QLabel(title);
     l->setStyleSheet(QString("color:%1;font-weight:600;").arg(theme::accent.name()));
     form->addRow(l);
+    v->addWidget(w);
     return w;
 }
 
-QDoubleSpinBox *Inspector::spin(double lo, double hi, double step, int dec, const QString &suffix, const QString &name,
+void Inspector::change(const QString &name, bool audio, bool all, const ClipFn &fn)
+{
+    if (m_loading) return;
+    const QStringList ids = all ? (audio ? m_audios : m_videos) : QStringList{audio ? m_audio : m_video};
+    m_doc->apply(name, [&](Project &p) { for (auto &id : ids) if (auto *c = p.findClip(id)) fn(*c, p); }, name + ids.join(','));
+}
+
+QDoubleSpinBox *Inspector::spin(bool audio, double lo, double hi, double step, int dec, const QString &suffix, const QString &name,
                                 std::function<double(const Clip &, const Project &)> get, std::function<void(Clip &, const Project &, double)> set)
 {
     auto *s = new QDoubleSpinBox;
     s->setRange(lo, hi); s->setSingleStep(step); s->setDecimals(dec); s->setSuffix(suffix);
     s->setKeyboardTracking(false);
-    const bool a = m_buildingAudio;
-    connect(s, &QDoubleSpinBox::valueChanged, this, [this, a, name, set](double v) {
-        if (m_loading) return;
-        const QString id = a ? m_audio : m_video;
-        m_doc->apply(name, [&](Project &p) { if (auto *c = p.findClip(id)) set(*c, p, v); }, name + id);
-    });
-    m_bound.push_back({s, a, std::move(get)});
+    connect(s, &QDoubleSpinBox::valueChanged, this, [this, audio, name, set](double v) { change(name, audio, false, [&](Clip &c, const Project &p) { set(c, p, v); }); });
+    m_bound.push_back({s, audio, std::move(get)});
     return s;
 }
 
-Inspector::Inspector(Document *d, QWidget *parent) : QScrollArea(parent), m_doc(d)
+ValueSlider *Inspector::slider(QFormLayout *f, bool audio, const QString &name, double lo, double hi, double def, int dec, const QString &suffix,
+                               std::function<double(const Clip &)> get, std::function<void(Clip &, double)> set)
 {
-    setWidgetResizable(true);
-    setMinimumWidth(250);
-    m_content = new QWidget;
-    auto *v = new QVBoxLayout(m_content);
-    v->setContentsMargins(14, 10, 14, 10);
-    m_name = new QLabel;
-    m_name->setStyleSheet("font-weight:600;");
-    m_empty = new QLabel(tr("Select a clip in the timeline to change its settings."));
-    m_empty->setWordWrap(true);
-    m_empty->setStyleSheet(QString("color:%1;").arg(theme::dim.name()));
-    v->addWidget(m_name);
-    v->addWidget(m_empty);
+    auto *s = new ValueSlider(lo, hi, def, dec, suffix);
+    f->addRow(name, s);
+    connect(s, &ValueSlider::changed, this, [this, audio, name, set](double v) { change(name, audio, true, [&](Clip &c, const Project &) { set(c, v); }); });
+    m_sliders.push_back({s, audio, std::move(get)});
+    return s;
+}
 
+Inspector::Inspector(Document *d, QWidget *parent) : QTabWidget(parent), m_doc(d)
+{
+    setDocumentMode(true);
+    setMinimumWidth(286);
+    buildPicture(); buildColour(); buildSound(); buildTracking();
+    connect(d, &Document::changed, this, &Inspector::load);
+    load();
+}
+
+void Inspector::buildPicture()
+{
+    auto *v = page(tr("Picture"));
+    m_name = new QLabel; m_name->setStyleSheet("font-weight:600;");
+    m_empty = new QLabel(tr("Select a clip in the timeline to change its settings."));
+    m_empty->setWordWrap(true); m_empty->setStyleSheet(QString("color:%1;").arg(theme::dim.name()));
+    v->addWidget(m_name); v->addWidget(m_empty);
     QFormLayout *f;
-    m_titleGroup = group(tr("Text"), f);
+    m_titleGroup = group(v, tr("Text"), f);
     m_text = new QPlainTextEdit; m_text->setFixedHeight(76); m_text->setTabChangesFocus(true);
     m_font = new QFontComboBox; m_font->setMinimumWidth(80);
     m_color = new QPushButton;
     m_bold = new QCheckBox(tr("Bold")); m_shadow = new QCheckBox(tr("Shadow"));
     f->addRow(m_text);
     f->addRow(tr("Font"), m_font);
-    f->addRow(tr("Size"), spin(1, 100, 0.5, 1, " %", tr("Text size"), [](auto &c, auto &) { return c.textSize * 100; }, [](Clip &c, auto &, double x) { c.textSize = x / 100; }));
+    f->addRow(tr("Size"), spin(false, 1, 100, 0.5, 1, " %", tr("Text size"), [](auto &c, auto &) { return c.textSize * 100; }, [](Clip &c, auto &, double x) { c.textSize = x / 100; }));
     f->addRow(tr("Colour"), m_color);
     f->addRow(m_bold, m_shadow);
-    auto change = [this](const QString &n, auto fn) { if (!m_loading) m_doc->apply(n, [&](Project &p) { if (auto *c = p.findClip(m_video)) fn(*c); }, n + m_video); };
-    connect(m_text, &QPlainTextEdit::textChanged, this, [this, change] { change(tr("Edit text"), [&](Clip &c) { c.text = m_text->toPlainText(); }); });
-    connect(m_font, &QFontComboBox::currentFontChanged, this, [change](const QFont &x) { change(tr("Font"), [&](Clip &c) { c.font = x.family(); }); });
-    connect(m_bold, &QCheckBox::toggled, this, [change](bool b) { change(tr("Bold"), [&](Clip &c) { c.bold = b; }); });
-    connect(m_shadow, &QCheckBox::toggled, this, [change](bool b) { change(tr("Shadow"), [&](Clip &c) { c.shadow = b; }); });
-    connect(m_color, &QPushButton::clicked, this, [this, change] {
+    connect(m_text, &QPlainTextEdit::textChanged, this, [this] { change(tr("Edit text"), false, false, [&](Clip &c, auto &) { if (c.kind == ClipKind::Title) c.text = m_text->toPlainText(); }); });
+    connect(m_font, &QFontComboBox::currentFontChanged, this, [this](const QFont &x) { change(tr("Font"), false, false, [&](Clip &c, auto &) { c.font = x.family(); }); });
+    connect(m_bold, &QCheckBox::toggled, this, [this](bool b) { change(tr("Bold"), false, false, [&](Clip &c, auto &) { c.bold = b; }); });
+    connect(m_shadow, &QCheckBox::toggled, this, [this](bool b) { change(tr("Shadow"), false, false, [&](Clip &c, auto &) { c.shadow = b; }); });
+    connect(m_color, &QPushButton::clicked, this, [this] {
         const Clip *c = m_doc->project().findClip(m_video);
         if (!c) return;
         const QColor x = QColorDialog::getColor(c->color, this, tr("Text colour"), QColorDialog::ShowAlphaChannel);
-        if (x.isValid()) change(tr("Colour"), [&](Clip &k) { k.color = x; });
+        if (x.isValid()) change(tr("Colour"), false, false, [&](Clip &k, auto &) { k.color = x; });
     });
 
-    m_pictureGroup = group(tr("Picture"), f);
-    f->addRow(tr("Opacity"), spin(0, 100, 5, 0, " %", tr("Opacity"), [](auto &c, auto &) { return c.opacity * 100; }, [](Clip &c, auto &, double x) { c.opacity = x / 100; }));
-    f->addRow(tr("Scale"), spin(1, 2000, 5, 1, " %", tr("Scale"), [](auto &c, auto &) { return c.scale * 100; }, [](Clip &c, auto &, double x) { c.scale = x / 100; }));
-    f->addRow(tr("Position X"), spin(-20000, 20000, 10, 0, " px", tr("Position X"), [](auto &c, auto &p) { return c.x * p.width; }, [](Clip &c, auto &p, double x) { c.x = x / p.width; }));
-    f->addRow(tr("Position Y"), spin(-20000, 20000, 10, 0, " px", tr("Position Y"), [](auto &c, auto &p) { return c.y * p.height; }, [](Clip &c, auto &p, double x) { c.y = x / p.height; }));
-    f->addRow(tr("Rotation"), spin(-3600, 3600, 1, 1, " °", tr("Rotation"), [](auto &c, auto &) { return c.rotation; }, [](Clip &c, auto &, double x) { c.rotation = x; }));
+    m_pictureGroup = group(v, tr("Picture"), f);
+    f->addRow(tr("Opacity"), spin(false, 0, 100, 5, 0, " %", tr("Opacity"), [](auto &c, auto &) { return c.opacity * 100; }, [](Clip &c, auto &, double x) { c.opacity = x / 100; }));
+    f->addRow(tr("Scale"), spin(false, 1, 2000, 5, 1, " %", tr("Scale"), [](auto &c, auto &) { return c.scale * 100; }, [](Clip &c, auto &, double x) { c.scale = x / 100; }));
+    f->addRow(tr("Position X"), spin(false, -20000, 20000, 10, 0, " px", tr("Position X"), [](auto &c, auto &p) { return c.x * p.width; }, [](Clip &c, auto &p, double x) { c.x = x / p.width; }));
+    f->addRow(tr("Position Y"), spin(false, -20000, 20000, 10, 0, " px", tr("Position Y"), [](auto &c, auto &p) { return c.y * p.height; }, [](Clip &c, auto &p, double x) { c.y = x / p.height; }));
+    f->addRow(tr("Rotation"), spin(false, -3600, 3600, 1, 1, " °", tr("Rotation"), [](auto &c, auto &) { return c.rotation; }, [](Clip &c, auto &, double x) { c.rotation = x; }));
     auto *reset = new QPushButton(tr("Reset picture"));
     f->addRow(reset);
-    connect(reset, &QPushButton::clicked, this, [this] {
-        m_doc->apply(tr("Reset picture"), [this](Project &p) { if (auto *c = p.findClip(m_video)) { c->x = c->y = c->rotation = 0; c->scale = c->opacity = 1; } });
-    });
+    connect(reset, &QPushButton::clicked, this, [this] { change(tr("Reset picture"), false, true, [](Clip &c, auto &) { c.x = c.y = c.rotation = 0; c.scale = c.opacity = 1; }); });
 
-    m_fadeGroup = group(tr("Fades"), f);
-    auto fades = [&](QFormLayout *form) {
-        form->addRow(tr("Fade in"), spin(0, 3600, 0.1, 2, " s", tr("Fade in"), [](auto &c, auto &p) { return p.toSeconds(c.fadeIn); },
-            [](Clip &c, auto &p, double x) { c.fadeIn = std::clamp<int64_t>(std::llround(x * p.fps.value()), 0, c.length - c.fadeOut); }));
-        form->addRow(tr("Fade out"), spin(0, 3600, 0.1, 2, " s", tr("Fade out"), [](auto &c, auto &p) { return p.toSeconds(c.fadeOut); },
-            [](Clip &c, auto &p, double x) { c.fadeOut = std::clamp<int64_t>(std::llround(x * p.fps.value()), 0, c.length - c.fadeIn); }));
-    };
-    fades(f);
+    m_followGroup = group(v, tr("Attached to an object"), f);
+    m_follow = new QComboBox;
+    m_followScale = new QCheckBox(tr("Follow its size")); m_followRotation = new QCheckBox(tr("Follow its rotation"));
+    f->addRow(m_follow); f->addRow(m_followScale); f->addRow(m_followRotation);
+    connect(m_follow, &QComboBox::activated, this, [this] { change(tr("Attach to an object"), false, false, [&](Clip &c, auto &) { c.followId = m_follow->currentData().toString(); }); });
+    connect(m_followScale, &QCheckBox::toggled, this, [this](bool b) { change(tr("Follow its size"), false, false, [&](Clip &c, auto &) { c.followScale = b; }); });
+    connect(m_followRotation, &QCheckBox::toggled, this, [this](bool b) { change(tr("Follow its rotation"), false, false, [&](Clip &c, auto &) { c.followRotation = b; }); });
 
-    m_buildingAudio = true;
-    m_audioGroup = group(tr("Sound"), f);
-    f->addRow(tr("Volume"), spin(-60, 12, 1, 1, " dB", tr("Volume"), [](auto &c, auto &) { return c.volume <= 0.001 ? -60.0 : 20 * std::log10(c.volume); },
-        [](Clip &c, auto &, double x) { c.volume = x <= -60 ? 0 : std::min(4.0, std::pow(10, x / 20)); }));
-    fades(f);
-    m_buildingAudio = false;
+    m_transitionGroup = group(v, tr("Transition at the start"), f);
+    m_transition = new QComboBox;
+    m_transition->addItem(tr("None"), "");
+    for (auto &d : transitionDefs()) m_transition->addItem(effectText(d.group) + " · " + effectText(d.name), d.id);
+    m_transition->setMinimumContentsLength(12); m_transition->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    m_transitionLength = new QDoubleSpinBox;
+    m_transitionLength->setRange(0.1, 20); m_transitionLength->setSingleStep(0.1); m_transitionLength->setSuffix(" s"); m_transitionLength->setKeyboardTracking(false);
+    f->addRow(m_transition); f->addRow(tr("Duration"), m_transitionLength);
+    auto apply = [this] { if (!m_loading) m_doc->apply(tr("Transition"), [&](Project &p) { edit::setTransition(p, m_video, edit::Edge::Left, m_transition->currentData().toString(), p.toFrames(m_transitionLength->value())); }, "transition" + m_video); };
+    connect(m_transition, &QComboBox::activated, this, apply);
+    connect(m_transitionLength, &QDoubleSpinBox::valueChanged, this, apply);
 
-    for (auto *w : {m_titleGroup, m_pictureGroup, m_fadeGroup, m_audioGroup}) v->addWidget(w);
+    m_fadeGroup = group(v, tr("Fades"), f);
+    f->addRow(tr("Fade in"), spin(false, 0, 3600, 0.1, 2, " s", tr("Fade in"), [](auto &c, auto &p) { return p.toSeconds(c.fadeIn); }, [](Clip &c, auto &p, double x) { c.fadeIn = std::clamp<int64_t>(std::llround(x * p.fps.value()), 0, c.length - c.fadeOut); }));
+    f->addRow(tr("Fade out"), spin(false, 0, 3600, 0.1, 2, " s", tr("Fade out"), [](auto &c, auto &p) { return p.toSeconds(c.fadeOut); }, [](Clip &c, auto &p, double x) { c.fadeOut = std::clamp<int64_t>(std::llround(x * p.fps.value()), 0, c.length - c.fadeIn); }));
     v->addStretch();
-    setWidget(m_content);
-    connect(d, &Document::changed, this, &Inspector::load);
-    load();
+}
+
+void Inspector::buildColour()
+{
+    auto *outer = page(tr("Colours"));
+    m_scopes = new Scopes;
+    outer->addWidget(m_scopes);
+    m_colourContent = new QWidget;
+    auto *v = new QVBoxLayout(m_colourContent);
+    v->setContentsMargins(0, 0, 0, 0);
+    outer->addWidget(m_colourContent);
+    outer->addStretch();
+
+    auto *row = new QHBoxLayout;
+    auto *autoB = new QPushButton(tr("Auto")), *copy = new QPushButton(tr("Copy")), *paste = new QPushButton(tr("Paste")), *reset = new QPushButton(tr("Reset"));
+    autoB->setToolTip(tr("Balance white, light and contrast from the current picture"));
+    for (auto *b : {autoB, copy, paste, reset}) { b->setStyleSheet("padding:5px 4px;"); row->addWidget(b); }
+    v->addLayout(row);
+    auto clip = std::make_shared<Grade>();
+    connect(autoB, &QPushButton::clicked, this, [this] { if (!m_video.isEmpty()) emit autoColourRequested(m_video); });
+    connect(copy, &QPushButton::clicked, this, [this, clip] { if (auto *c = m_doc->project().findClip(m_video)) *clip = c->grade; });
+    connect(paste, &QPushButton::clicked, this, [this, clip] { change(tr("Paste the colours"), false, true, [&](Clip &c, auto &) { c.grade = *clip; }); });
+    connect(reset, &QPushButton::clicked, this, [this] { change(tr("Reset the colours"), false, true, [](Clip &c, auto &) { c.grade = {}; }); });
+
+    auto *wheels = new QHBoxLayout;
+    wheels->setSpacing(4);
+    const QString names[3] = {tr("Shadows"), tr("Midtones"), tr("Highlights")};
+    for (int i = 0; i < 3; ++i) {
+        m_wheels[i] = new ColourWheel(names[i]);
+        wheels->addWidget(m_wheels[i]);
+        connect(m_wheels[i], &ColourWheel::changed, this, [this, i, n = names[i]](double x, double y, double l) {
+            Rgb o; ColourWheel::toOffset(x, y, o);
+            change(n, false, true, [&](Clip &c, auto &) {
+                for (size_t k = 0; k < 3; ++k) {
+                    if (i == 0) c.grade.lift[k] = std::clamp(o[k] * 0.22 + l * 0.3, -1.0, 1.0);
+                    else if (i == 1) c.grade.gamma[k] = std::exp(o[k] * 0.45 + l * 0.9);
+                    else c.grade.gain[k] = std::exp(o[k] * 0.35 + l * 0.7);
+                }
+            });
+        });
+    }
+    v->addLayout(wheels);
+    QFormLayout *f;
+    group(v, tr("Light"), f);
+#define G(field) [](const Clip &c) { return c.grade.field * 100; }, [](Clip &c, double x) { c.grade.field = x / 100; }
+    slider(f, false, tr("Exposure"), -4, 4, 0, 2, "", [](const Clip &c) { return c.grade.exposure; }, [](Clip &c, double x) { c.grade.exposure = x; });
+    slider(f, false, tr("Contrast"), -100, 100, 0, 0, "", G(contrast));
+    slider(f, false, tr("Highlights"), -100, 100, 0, 0, "", G(highlights));
+    slider(f, false, tr("Shadows"), -100, 100, 0, 0, "", G(shadows));
+    slider(f, false, tr("Whites"), -100, 100, 0, 0, "", G(whites));
+    slider(f, false, tr("Blacks"), -100, 100, 0, 0, "", G(blacks));
+    group(v, tr("Colour"), f);
+    slider(f, false, tr("Temperature"), -100, 100, 0, 0, "", G(temperature));
+    slider(f, false, tr("Tint"), -100, 100, 0, 0, "", G(tint));
+    slider(f, false, tr("Saturation"), 0, 200, 100, 0, " %", G(saturation));
+    slider(f, false, tr("Vibrance"), -100, 100, 0, 0, "", G(vibrance));
+    slider(f, false, tr("Hue"), -180, 180, 0, 0, " °", [](const Clip &c) { return c.grade.hue; }, [](Clip &c, double x) { c.grade.hue = x; });
+    group(v, tr("Finish"), f);
+    slider(f, false, tr("Sharpness"), -100, 100, 0, 0, "", G(sharpen));
+    slider(f, false, tr("Vignette"), -100, 100, 0, 0, "", G(vignette));
+    slider(f, false, tr("Film grain"), 0, 100, 0, 0, "", G(grain));
+    group(v, tr("Colour table (LUT)"), f);
+    m_lut = new QPushButton(tr("Load a .cube file…")); m_lutClear = new QPushButton(tr("Remove"));
+    auto *lr = new QHBoxLayout; lr->addWidget(m_lut, 1); lr->addWidget(m_lutClear);
+    f->addRow(lr);
+    slider(f, false, tr("Strength"), 0, 100, 100, 0, " %", G(lutMix));
+#undef G
+    connect(m_lut, &QPushButton::clicked, this, [this] {
+        const QString s = QFileDialog::getOpenFileName(this, tr("Load a colour table"), QSettings().value("lutDir").toString(), "LUT (*.cube)");
+        if (s.isEmpty()) return;
+        QSettings().setValue("lutDir", QFileInfo(s).absolutePath());
+        QString e;
+        if (!loadLut(s, &e)) { QMessageBox::warning(this, tr("Colour table (LUT)"), e); return; }
+        change(tr("Colour table (LUT)"), false, true, [&](Clip &c, auto &) { c.grade.lut = s; });
+    });
+    connect(m_lutClear, &QPushButton::clicked, this, [this] { change(tr("Colour table (LUT)"), false, true, [](Clip &c, auto &) { c.grade.lut.clear(); }); });
+}
+
+void Inspector::buildSound()
+{
+    auto *outer = page(tr("Sound"));
+    m_soundContent = new QWidget;
+    auto *v = new QVBoxLayout(m_soundContent);
+    v->setContentsMargins(0, 0, 0, 0);
+    outer->addWidget(m_soundContent);
+    outer->addStretch();
+    QFormLayout *f;
+    group(v, tr("Level"), f);
+    slider(f, true, tr("Volume"), -60, 12, 0, 1, " dB", [](const Clip &c) { return c.volume <= 0.001 ? -60.0 : 20 * std::log10(c.volume); }, [](Clip &c, double x) { c.volume = x <= -60 ? 0 : std::min(4.0, std::pow(10, x / 20)); });
+    slider(f, true, tr("Balance"), -100, 100, 0, 0, "", [](const Clip &c) { return c.sound.pan * 100; }, [](Clip &c, double x) { c.sound.pan = x / 100; });
+    auto *target = new QComboBox;
+    target->addItem(tr("Web, YouTube (-14 LUFS)"), -14.0); target->addItem(tr("Podcast (-16 LUFS)"), -16.0); target->addItem(tr("Television (-23 LUFS)"), -23.0);
+    target->setMinimumContentsLength(8); target->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    auto *norm = new QPushButton(tr("Match")); norm->setStyleSheet("padding:5px 8px;");
+    norm->setToolTip(tr("Measures the loudness and brings it to the chosen level"));
+    auto *nr = new QHBoxLayout; nr->addWidget(target, 1); nr->addWidget(norm);
+    f->addRow(tr("Loudness"), nr);
+    slider(f, true, tr("Gain"), -40, 40, 0, 1, " dB", [](const Clip &c) { return c.sound.gain; }, [](Clip &c, double x) { c.sound.gain = x; });
+    connect(norm, &QPushButton::clicked, this, [this, target] { if (!m_audios.isEmpty()) emit loudnessRequested(m_audios, target->currentData().toDouble()); });
+    f->addRow(tr("Fade in"), spin(true, 0, 3600, 0.1, 2, " s", tr("Fade in"), [](auto &c, auto &p) { return p.toSeconds(c.fadeIn); }, [](Clip &c, auto &p, double x) { c.fadeIn = std::clamp<int64_t>(std::llround(x * p.fps.value()), 0, c.length - c.fadeOut); }));
+    f->addRow(tr("Fade out"), spin(true, 0, 3600, 0.1, 2, " s", tr("Fade out"), [](auto &c, auto &p) { return p.toSeconds(c.fadeOut); }, [](Clip &c, auto &p, double x) { c.fadeOut = std::clamp<int64_t>(std::llround(x * p.fps.value()), 0, c.length - c.fadeIn); }));
+    group(v, tr("Equaliser"), f);
+    const QString bands[5] = {tr("Bass 80 Hz"), "250 Hz", "1 kHz", "4 kHz", tr("Treble 12 kHz")};
+    for (size_t i = 0; i < 5; ++i) slider(f, true, bands[i], -18, 18, 0, 1, " dB", [i](const Clip &c) { return c.sound.eq[i]; }, [i](Clip &c, double x) { c.sound.eq[i] = x; });
+    slider(f, true, tr("Low cut"), 0, 1000, 0, 0, " Hz", [](const Clip &c) { return c.sound.lowCut; }, [](Clip &c, double x) { c.sound.lowCut = x < 15 ? 0 : x; });
+    slider(f, true, tr("High cut"), 0, 20000, 0, 0, " Hz", [](const Clip &c) { return c.sound.highCut; }, [](Clip &c, double x) { c.sound.highCut = x < 200 ? 0 : x; });
+    group(v, tr("Dynamics"), f);
+    slider(f, true, tr("Noise gate"), -90, -10, -90, 0, " dB", [](const Clip &c) { return c.sound.gate; }, [](Clip &c, double x) { c.sound.gate = x; });
+    slider(f, true, tr("Compressor"), -60, 0, 0, 0, " dB", [](const Clip &c) { return c.sound.threshold; }, [](Clip &c, double x) { c.sound.threshold = x; });
+    slider(f, true, tr("Ratio"), 1, 20, 3, 1, " : 1", [](const Clip &c) { return c.sound.ratio; }, [](Clip &c, double x) { c.sound.ratio = x; });
+    slider(f, true, tr("Make-up gain"), 0, 24, 0, 1, " dB", [](const Clip &c) { return c.sound.makeup; }, [](Clip &c, double x) { c.sound.makeup = x; });
+    group(v, tr("Space"), f);
+    slider(f, true, tr("Reverb"), 0, 100, 0, 0, " %", [](const Clip &c) { return c.sound.reverb * 100; }, [](Clip &c, double x) { c.sound.reverb = x / 100; });
+    auto *reset = new QPushButton(tr("Reset the sound"));
+    v->addWidget(reset);
+    connect(reset, &QPushButton::clicked, this, [this] { change(tr("Reset the sound"), true, true, [](Clip &c, auto &) { c.sound = {}; }); });
+}
+
+void Inspector::buildTracking()
+{
+    auto *outer = page(tr("Tracking"));
+    m_trackContent = new QWidget;
+    auto *v = new QVBoxLayout(m_trackContent);
+    v->setContentsMargins(0, 0, 0, 0);
+    outer->addWidget(m_trackContent);
+    outer->addStretch();
+    auto *help = new QLabel(tr("Follow a face, a car, a number plate… then hide it, attach a title to it or keep it still."));
+    help->setWordWrap(true); help->setStyleSheet(QString("color:%1;").arg(theme::dim.name()));
+    auto *go = new QPushButton(tr("Follow an object…"));
+    m_trackers = new QListWidget; m_trackers->setMaximumHeight(110);
+    v->addWidget(help); v->addWidget(go); v->addWidget(m_trackers);
+    connect(go, &QPushButton::clicked, this, [this] { if (!m_video.isEmpty()) emit trackRequested(m_video); });
+    connect(m_trackers, &QListWidget::currentRowChanged, this, [this] { if (!m_loading) load(); });
+    connect(m_trackers, &QListWidget::itemChanged, this, [this](QListWidgetItem *i) { changeTracker(tr("Rename"), [&](Clip &, Tracker &t) { t.name = i->text(); }); });
+    QFormLayout *f;
+    m_trackerGroup = group(v, tr("Followed object"), f);
+    m_hide = new QComboBox;
+    m_hide->addItem(tr("Visible")); m_hide->addItem(tr("Pixelated")); m_hide->addItem(tr("Blurred")); m_hide->addItem(tr("Black"));
+    m_amount = new ValueSlider(0, 100, 50, 0, " %"); m_grow = new ValueSlider(50, 250, 115, 0, " %");
+    m_ellipse = new QCheckBox(tr("Rounded area (faces)"));
+    m_lock = new QCheckBox(tr("Keep this object still (stabilise)"));
+    auto *title = new QPushButton(tr("Add a title that follows it")), *del = new QPushButton(tr("Delete the tracking"));
+    f->addRow(tr("Object"), m_hide); f->addRow(tr("Strength"), m_amount); f->addRow(tr("Area"), m_grow);
+    f->addRow(m_ellipse); f->addRow(m_lock); f->addRow(title); f->addRow(del);
+    connect(m_hide, &QComboBox::activated, this, [this](int i) { changeTracker(tr("Hide the object"), [&](Clip &, Tracker &t) { t.hide = Hide(i); }); });
+    connect(m_amount, &ValueSlider::changed, this, [this](double x) { changeTracker(tr("Strength"), [&](Clip &, Tracker &t) { t.amount = x / 100; }); });
+    connect(m_grow, &ValueSlider::changed, this, [this](double x) { changeTracker(tr("Area"), [&](Clip &, Tracker &t) { t.grow = x / 100; }); });
+    connect(m_ellipse, &QCheckBox::toggled, this, [this](bool b) { changeTracker(tr("Area"), [&](Clip &, Tracker &t) { t.ellipse = b; }); });
+    connect(m_lock, &QCheckBox::toggled, this, [this](bool b) { changeTracker(tr("Stabilise"), [&](Clip &c, Tracker &t) { c.lockId = b ? t.id : QString(); }); });
+    connect(title, &QPushButton::clicked, this, [this] { if (auto *t = currentTracker()) emit titleOnTrackerRequested(m_video, t->id); });
+    connect(del, &QPushButton::clicked, this, [this] {
+        const auto *t = currentTracker();
+        if (!t) return;
+        const QString id = t->id;
+        m_doc->apply(tr("Delete the tracking"), [&](Project &p) {
+            for (auto &tr : p.tracks) for (auto &c : tr.clips) { std::erase_if(c.trackers, [&](auto &k) { return k.id == id; }); if (c.followId == id) c.followId.clear(); if (c.lockId == id) c.lockId.clear(); }
+        });
+    });
+}
+
+const Tracker *Inspector::currentTracker() const
+{
+    const Clip *c = m_doc->project().findClip(m_video);
+    const int r = m_trackers->currentRow();
+    return c && r >= 0 && r < int(c->trackers.size()) ? &c->trackers[size_t(r)] : nullptr;
+}
+
+void Inspector::changeTracker(const QString &name, const std::function<void(Clip &, Tracker &)> &fn)
+{
+    const auto *t = currentTracker();
+    if (m_loading || !t) return;
+    const QString id = t->id; // both halves of a cut clip share the tracker
+    m_doc->apply(name, [&](Project &p) { for (auto &tr : p.tracks) for (auto &c : tr.clips) for (auto &k : c.trackers) if (k.id == id) fn(c, k); }, name + id);
 }
 
 void Inspector::setSelection(const QStringList &ids) { m_ids = ids; load(); }
-void Inspector::focusText() { m_text->setFocus(); m_text->selectAll(); }
+void Inspector::focusText() { setCurrentIndex(Picture); m_text->setFocus(); m_text->selectAll(); }
+void Inspector::setPicture(const QImage &i) { m_scopes->setPicture(i); }
 
 void Inspector::load()
 {
+    if (m_loading) return;
     m_loading = true;
     const auto &p = m_doc->project();
-    m_video.clear(); m_audio.clear();
-    for (auto &id : m_ids) {
-        int t = -1;
-        if (!p.findClip(id, &t)) continue;
-        auto &slot = p.tracks[size_t(t)].video ? m_video : m_audio;
-        if (slot.isEmpty()) slot = id;
-    }
-    const Clip *vc = p.findClip(m_video), *ac = p.findClip(m_audio), *any = vc ? vc : ac;
+    m_videos.clear(); m_audios.clear();
+    for (auto &id : m_ids) { int t = -1; if (p.findClip(id, &t)) (p.tracks[size_t(t)].video ? m_videos : m_audios) << id; }
+    m_video = m_videos.value(0); m_audio = m_audios.value(0);
+    int track = -1;
+    const Clip *vc = m_video.isEmpty() ? nullptr : p.findClip(m_video, &track), *ac = m_audio.isEmpty() ? nullptr : p.findClip(m_audio), *any = vc ? vc : ac;
     const bool title = vc && vc->kind == ClipKind::Title;
-    m_empty->setVisible(!any);
-    m_name->setVisible(any);
+    m_empty->setVisible(!any); m_name->setVisible(any);
     m_titleGroup->setVisible(title);
-    m_pictureGroup->setVisible(vc); m_fadeGroup->setVisible(vc); m_audioGroup->setVisible(ac);
+    m_pictureGroup->setVisible(vc); m_fadeGroup->setVisible(vc); m_transitionGroup->setVisible(vc);
+    m_colourContent->setEnabled(vc); m_soundContent->setEnabled(ac);
+    const auto *vm = vc ? p.findMedia(vc->mediaId) : nullptr;
+    m_trackContent->setEnabled(vm && vm->kind == MediaKind::Video);
     if (any) {
         const auto *m = p.findMedia(any->mediaId);
         const QString n = title ? tr("Title") : m ? m->name() : tr("Missing media");
@@ -142,6 +354,18 @@ void Inspector::load()
         m_name->setToolTip(m ? m->path + (m->hasAudio ? "\n" + m->soundInfo() : QString()) : QString());
     }
     for (auto &b : m_bound) if (const Clip *c = b.audio ? ac : vc) if (!b.w->hasFocus() || std::abs(b.w->value() - b.get(*c, p)) > 1e-3) b.w->setValue(b.get(*c, p));
+    static const Clip blank;
+    for (auto &b : m_sliders) b.w->setValue(b.get(b.audio ? (ac ? *ac : blank) : (vc ? *vc : blank)));
+    const Grade g = vc ? vc->grade : Grade();
+    for (int i = 0; i < 3; ++i) {
+        Rgb o; const double k[3] = {0.22, 0.45, 0.35}, lv[3] = {0.3, 0.9, 0.7};
+        for (size_t c = 0; c < 3; ++c) o[c] = i == 0 ? g.lift[c] : std::log(std::max(1e-3, i == 1 ? g.gamma[c] : g.gain[c]));
+        const double mean = (o[0] + o[1] + o[2]) / 3;
+        for (auto &c : o) c /= k[i];
+        double x, y; ColourWheel::fromOffset(o, x, y);
+        m_wheels[i]->set(x, y, std::clamp(mean / lv[i], -1.0, 1.0));
+    }
+    m_lut->setText(g.lut.isEmpty() ? tr("Load a .cube file…") : QFileInfo(g.lut).completeBaseName()); m_lutClear->setEnabled(!g.lut.isEmpty());
     if (title) {
         if (m_text->toPlainText() != vc->text) m_text->setPlainText(vc->text);
         m_font->setCurrentFont(QFont(vc->font.isEmpty() ? "Sans Serif" : vc->font));
@@ -149,6 +373,24 @@ void Inspector::load()
         QPixmap px(40, 16); px.fill(vc->color);
         m_color->setIcon(px); m_color->setIconSize(px.size());
     }
+    if (vc) {
+        m_transition->setCurrentIndex(std::max(0, m_transition->findData(vc->in_.type)));
+        m_transitionLength->setValue(vc->in_.length > 0 ? p.toSeconds(vc->in_.length) : QSettings().value("transitionSeconds", 1.0).toDouble());
+    }
+    // Objects this clip could be attached to: those of the other clips.
+    m_follow->clear(); m_follow->addItem(tr("Nothing"), "");
+    QSet<QString> seen;
+    for (auto &t : p.tracks) for (auto &c : t.clips) for (auto &k : c.trackers) if (&c != vc && !seen.contains(k.id)) { seen << k.id; m_follow->addItem(k.name, k.id); }
+    m_followGroup->setVisible(vc && m_follow->count() > 1);
+    if (vc) { m_follow->setCurrentIndex(std::max(0, m_follow->findData(vc->followId))); m_followScale->setChecked(vc->followScale); m_followRotation->setChecked(vc->followRotation); m_followScale->setEnabled(!vc->followId.isEmpty()); m_followRotation->setEnabled(!vc->followId.isEmpty()); }
+    const int row = m_trackers->currentRow();
+    m_trackers->clear();
+    if (vc) for (auto &t : vc->trackers) { auto *i = new QListWidgetItem(t.name, m_trackers); i->setFlags(i->flags() | Qt::ItemIsEditable); }
+    m_trackers->setVisible(m_trackers->count()); 
+    if (m_trackers->count()) m_trackers->setCurrentRow(row < 0 || row >= m_trackers->count() ? m_trackers->count() - 1 : row);
+    const auto *t = currentTracker();
+    m_trackerGroup->setVisible(t);
+    if (t) { m_hide->setCurrentIndex(int(t->hide)); m_amount->setValue(t->amount * 100); m_grow->setValue(t->grow * 100); m_ellipse->setChecked(t->ellipse); m_lock->setChecked(vc->lockId == t->id); }
     m_loading = false;
 }
 

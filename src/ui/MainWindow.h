@@ -7,10 +7,14 @@
 #include "ui/TimelineWidget.h"
 #include "update/Updater.h"
 #include <QMainWindow>
+#include <QPointer>
+#include <QThread>
+#include <atomic>
 #include <optional>
 class QLabel;
 
 namespace omc {
+class EffectsPanel;
 class Inspector;
 class MediaBin;
 class PreviewPanel;
@@ -45,6 +49,11 @@ private:
     void showProjectSettings();
     void removeMedia();
     void setLanguage(const QString &);
+    void applyEffect(const QString &effect, QString clip = {}, bool rightEdge = false);
+    void autoColour(const QString &clip);
+    void matchLoudness(const QStringList &clips, double lufs);
+    void startTracking(const QRectF &output);
+    void deleteSelection(bool ripple);
     void onUpdate(const QString &version, const QString &notes, const QUrl &);
     static QString autosavePath();
 
@@ -55,6 +64,7 @@ private:
     Updater m_updater;
     TimelineWidget *m_timeline;
     MediaBin *m_bin;
+    EffectsPanel *m_effects;
     Inspector *m_inspector;
     PreviewPanel *m_preview;
     QMenu *m_recent = nullptr, *m_clipMenu = nullptr;
@@ -62,5 +72,8 @@ private:
     QList<QAction *> m_needSelection;
     std::vector<std::pair<Clip, std::pair<bool, int>>> m_clipboard; // clip, (video, nth track)
     QTimer m_autosave;
+    QString m_trackClip;
+    QPointer<QThread> m_trackThread;
+    std::shared_ptr<std::atomic<bool>> m_trackStop;
 };
 } // namespace omc

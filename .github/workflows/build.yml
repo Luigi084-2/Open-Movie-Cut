@@ -154,4 +154,8 @@ jobs:
             echo "::warning::No UPDATE_SIGNING_KEY secret: automatic installation of updates is off for this release."
             rm dist/update.json
           fi
+          # Fixed names, for the download buttons of the README.
+          cp dist/*-setup.exe dist/Open-Movie-Cut-Windows.exe
+          cp dist/*_amd64.deb dist/Open-Movie-Cut-Ubuntu-Debian.deb
+          cp dist/*.x86_64.rpm dist/Open-Movie-Cut-Fedora.rpm
           gh release create "$GITHUB_REF_NAME" dist/* --title "Open-Movie-Cut $ver beta" --notes-file CHANGELOG.md

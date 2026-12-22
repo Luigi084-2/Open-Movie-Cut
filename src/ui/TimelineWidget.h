@@ -15,6 +15,9 @@ class TimelineWidget : public QAbstractScrollArea {
 public:
     enum class Tool { Select, Razor };
     TimelineWidget(Document *, AssetCache *, QWidget *parent = nullptr);
+    struct SelectedTransition { QString clip; edit::Edge edge = edit::Edge::Left; };
+    SelectedTransition selectedTransition() const { return m_transition; }
+    void selectTransition(const QString &clip, edit::Edge e) { m_transition = {clip, e}; viewport()->update(); }
     QStringList selection() const { return m_selection; }
     void select(const QStringList &ids);
     int64_t playhead() const { return m_playhead; }
@@ -30,6 +33,7 @@ signals:
     void seekRequested(qint64 frame);
     void selectionChanged();
     void filesDropped(const QStringList &paths, qint64 frame, int nthTrack);
+    void effectDropped(const QString &effect, const QString &clip, bool rightEdge);
     void contextMenuRequested(const QPoint &global);
 protected:
     void paintEvent(QPaintEvent *) override;
@@ -47,7 +51,7 @@ protected:
     void dragLeaveEvent(QDragLeaveEvent *) override;
     void dropEvent(QDropEvent *) override;
 private:
-    enum class Mode { None, Scrub, Move, TrimL, TrimR, FadeL, FadeR, Rubber, Pan };
+    enum class Mode { None, Scrub, Move, TrimL, TrimR, FadeL, FadeR, TransL, TransR, TransBody, Rubber, Pan };
     struct Hit { const Clip *clip = nullptr; int track = -1; Mode zone = Mode::None; };
     static constexpr int kHeader = 138, kRuler = 30, kGap = 3;
     int trackHeight(const Track &t) const { return int((t.video ? 62 : 52) * m_vscale); }
@@ -63,6 +67,8 @@ private:
     void drawClip(QPainter &, const Clip &, const Track &, const QRectF &, const QRect &visible);
     void drawRuler(QPainter &);
     void drawHeader(QPainter &, int track, const QRect &);
+    bool hitTransition(const QPoint &, QString &clip, edit::Edge &, Mode &) const;
+    QRectF transitionRect(int track, size_t clip, edit::Edge) const;
     void updateCursor(const QPoint &);
     void endDrag(bool keep);
     QRect headerButton(int track, int n) const;
@@ -84,6 +90,8 @@ private:
     int m_dragNth = 0;
     QRect m_rubber;
     int m_razorX = -1;
+    SelectedTransition m_transition;
+    QString m_dropEffect, m_dropClip; bool m_dropRight = false;
     bool m_dropActive = false;       // external or library drag above us
     Project m_dropBase;
     QStringList m_dropMedia;

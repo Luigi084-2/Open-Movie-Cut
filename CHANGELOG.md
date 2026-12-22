@@ -1,3 +1,11 @@
+## 0.2.0 beta
+
+- 91 transitions prêtes à l'emploi (fondus, volets, formes, mouvements, zooms, 3D, lumière, artistiques), avec fondu enchaîné du son
+- Colorimétrie : roues, curseurs, 20 styles, LUT .cube, réglage automatique, histogramme et forme d'onde
+- Suivi d'objet : flouter, pixeliser, attacher un titre, stabiliser
+- Retouche du son : égaliseur, filtres, porte de bruit, compresseur, réverbération, volume perçu (LUFS), 15 styles
+- Limiteur : le son ne sature plus quand plusieurs pistes s'additionnent
+
 ## 0.1.0 beta
 
 Première version / First version.

@@ -17,12 +17,17 @@ public:
     void setImage(const QImage &i) { m_image = i; update(); }
     void setClip(const QString &id) { m_clip = id; update(); }
     void setFrame(int64_t f) { m_frame = f; }
+    void askRegion(bool on);     // the next drag draws a frame around an object
+signals:
+    void regionDrawn(const QRectF &output); // fractions of the picture
+public:
 protected:
     void paintEvent(QPaintEvent *) override;
     void mousePressEvent(QMouseEvent *) override;
     void mouseMoveEvent(QMouseEvent *) override;
     void mouseReleaseEvent(QMouseEvent *) override;
     void wheelEvent(QWheelEvent *) override;
+    void keyPressEvent(QKeyEvent *) override;
 private:
     QRectF target() const;
     const Clip *active() const; // selected, visible at the current frame
@@ -30,7 +35,8 @@ private:
     QImage m_image;
     QString m_clip;
     int64_t m_frame = 0;
-    bool m_dragging = false;
+    bool m_dragging = false, m_asking = false;
+    QRectF m_region;
     QPointF m_press;
     Project m_base;
 };
