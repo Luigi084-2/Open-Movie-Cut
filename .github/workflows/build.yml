@@ -64,10 +64,26 @@ jobs:
           cmake --build build
       - name: Test
         shell: pwsh
-        env: { QT_QPA_PLATFORM: offscreen }
         run: |
           $env:PATH = "$PWD\ff\bin;$env:PATH"
-          ctest --test-dir build --output-on-failure --timeout 400
+          # Real Windows platform for the engine (Qt's offscreen one has no fonts there),
+          # offscreen for the interface (keyboard focus does not depend on the runner).
+          $bad = @()
+          foreach ($t in 'omc-tests', 'omc-ui-tests') {
+            $env:QT_QPA_PLATFORM = if ($t -eq 'omc-ui-tests') { 'offscreen' } else { 'windows' }
+            & cmd /c "build\$t.exe -o $t.txt,txt 2>&1" | Out-Null
+            $code = $LASTEXITCODE
+            if (Test-Path "$t.txt") { Get-Content "$t.txt" }
+            if ($code) {
+              $why = if (Test-Path "$t.txt") { (Select-String -Path "$t.txt" -Pattern '^(FAIL!|QFATAL|Totals)' -Context 0,3 | Out-String) } else { 'no output' }
+              $bad += "$t (exit $code)`n$why"
+            }
+          }
+          if ($bad) { # readable from the summary page, without opening the log
+            $m = ($bad -join "`n").Trim().Replace('%', '%25').Replace("`r", '').Replace("`n", '%0A')
+            Write-Host "::error title=Windows tests::$m"
+            exit 1
+          }
       - name: Package
         shell: pwsh
         run: |
