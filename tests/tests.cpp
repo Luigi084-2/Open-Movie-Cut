@@ -801,6 +801,7 @@ private slots:
 #ifndef Q_OS_WIN
         QCOMPARE(int(f.permissions() & (QFile::ReadGroup | QFile::ReadOther)), 0);
 #endif
+        f.close(); // Windows does not replace a file that is still open
         QVERIFY(KeyStore::save("Test", "")); QVERIFY(KeyStore::load("Test").isEmpty());
         QStandardPaths::setTestModeEnabled(false);
     }
