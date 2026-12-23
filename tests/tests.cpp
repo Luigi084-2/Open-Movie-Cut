@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include "core/Curves.h"
 #include "core/Document.h"
 #include "core/Edit.h"
 #include "core/Subtitles.h"
@@ -12,6 +13,7 @@
 #include "media/SoundFx.h"
 #include "render/ColourSpace.h"
 #include "render/FrameRenderer.h"
+#include "render/ParticleRenderer.h"
 #include "render/Layout.h"
 #include "render/FrameGen.h"
 #include "track/ObjectTracker.h"
@@ -395,6 +397,132 @@ private slots:
         b.mix(p, 48000 * 4, 960, y.data());
         double err = 0, peak = 0; for (size_t i = 0; i < x.size(); ++i) { err = std::max(err, std::abs(x[i] - y[i])); peak = std::max(peak, std::abs(x[i])); }
         QVERIFY(peak > 0.01); QVERIFY2(err < peak * 0.05, qPrintable(QString("%1 / %2").arg(err).arg(peak)));
+    }
+
+    void animatedSettings()
+    {
+        { // every entry of the table reads what it writes, and nothing else moves
+            QSet<QString> seen;
+            Clip c; c.particles.set({});
+            for (auto &p : params()) {
+                QVERIFY2(!seen.contains(p.id), p.id); seen << p.id;
+                Clip k = c; const double v = p.lo + (p.hi - p.lo) * .37;
+                p.set(k, v); QVERIFY2(std::abs(p.get(k) - v) < 1e-9, p.id); QVERIFY2(!(k == c), p.id);
+                p.set(k, p.get(c)); QVERIFY2(k == c, p.id);
+            }
+        }
+        QImage(320, 180, QImage::Format_RGB32).save(file("w.png")); { QImage w(320, 180, QImage::Format_RGB32); w.fill(Qt::white); w.save(file("w.png")); }
+        Project p = Project::createDefault(); p.width = 320; p.height = 180;
+        p.media.push_back(probe(file("w.png")));
+        const QString id = edit::addMedia(p, p.media[0].id, 10)[0];
+        Clip *c = p.findClip(id); c->length = 100; c->scale = .2;
+        toggleKey(*c, "x", 10); QVERIFY(hasKey(*c, "x", 10));
+        editAt(*c, 60, [](Clip &k) { k.x = .4; k.y = .1; }); // x is animated: a key; y is not: simply changed
+        QCOMPARE(c->curves.size(), size_t(1)); QCOMPARE(c->curves["x"].size(), size_t(2)); QCOMPARE(c->y, .1); QCOMPARE(c->x, 0.0);
+        QCOMPARE(clipAt(*c, 10).x, 0.0); QCOMPARE(clipAt(*c, 60).x, .4); QCOMPARE(clipAt(*c, 35).x, .2); QCOMPARE(clipAt(*c, 109).x, .4); QVERIFY(clipAt(*c, 20).x < .08); // smooth start
+        editAt(*c, 60, [](Clip &k) { k.y = .2; }); QCOMPARE(c->curves["x"].size(), size_t(2)); // untouched: no new key
+        QCOMPARE(neighbourKey(*c, 10, true), 60); QCOMPARE(neighbourKey(*c, 60, false), 10); QCOMPARE(neighbourKey(*c, 60, true), -1);
+        // On the picture: the white square is where the curve says, on both renderers.
+        FrameRenderer cpu(Compositor::createCpu()); std::unique_ptr<FrameRenderer> gpu; if (auto g = Compositor::createVulkan()) gpu = std::make_unique<FrameRenderer>(std::move(g));
+        auto centre = [&](const Project &q, int64_t f) { const QImage i = cpu.render(q, f, {320, 180}); double x = 0, n = 0; for (int k = 0; k < 320; ++k) { const double v = qGray(i.pixel(k, 126)); x += v * (k + .5); n += v; } return n > 0 ? x / n / 320 - .5 : -9; };
+        for (int f : {10, 23, 35, 60, 90}) { QVERIFY2(std::abs(centre(p, f) - clipAt(*p.findClip(id), f).x) < .004, qPrintable(QString("%1: %2").arg(f).arg(centre(p, f)))); if (gpu) QVERIFY(difference(gpu->render(p, f, {320, 180}), cpu.render(p, f, {320, 180})) < 1.5); }
+        // Cutting, slowing down, another rhythm, saving: the movement stays the same.
+        Project q = p; QVERIFY(edit::split(q, {}, 40));
+        for (int f : {20, 39, 40, 41, 70}) QVERIFY(std::abs(centre(q, f) - centre(p, f)) < 1e-6);
+        q = p; edit::trim(q, id, edit::Edge::Left, 0); QVERIFY(std::abs(centre(q, 35) - centre(p, 35)) < 1e-6);
+        q = p; edit::setFormat(q, 320, 180, {50, 1}); QVERIFY(std::abs(centre(q, 70) - centre(p, 35)) < .004);
+        Project back; QString e; QVERIFY(Project::fromJson(p.toJson(), back, &e)); QVERIFY(back.tracks == p.tracks);
+        c = p.findClip(id); clearCurve(*c, "x", 60); QVERIFY(c->curves.empty()); QCOMPARE(c->x, .4);
+        toggleKey(*c, "x", 30); toggleKey(*c, "x", 30); QVERIFY(c->curves.empty()); QCOMPARE(c->x, .4);
+        // Titles too, without trembling: an animated size is drawn large, then reduced.
+        const QString title = edit::addTitle(p, "TEXT", 0, 50); c = p.findClip(title);
+        c->curves["scale"] = {{0, 1, Ease::Linear}, {40, 3, Ease::Linear}};
+        double last = 0;
+        for (int f = 0; f <= 40; f += 5) { const auto l = cpu.gather(p, f, {320, 180}); const double w = l.back().a.toOutput.mapRect(QRectF(l.back().a.image.rect())).width(); QVERIFY(w > last); last = w; }
+        // Sound: the volume glides, an equaliser band too, and jumping there gives the same sound.
+        QCOMPARE(QProcess::execute("ffmpeg", {"-v", "error", "-y", "-f", "lavfi", "-i", "sine=1000:r=48000:d=4", "-c:a", "pcm_s16le", file("tone.wav")}), 0);
+        Project a = Project::createDefault(); a.media.push_back(probe(file("tone.wav")));
+        const QString s = edit::addMedia(a, a.media[0].id, 0)[0];
+        a.findClip(s)->curves["volume"] = {{0, 0, Ease::Linear}, {100, 1, Ease::Linear}};
+        auto level = [](const Project &p, double from) { AudioMixer m; std::vector<double> v(4800 * 2); m.mix(p, int64_t(from * 48000), 4800, v.data()); double x = 0; for (double k : v) x = std::max(x, std::abs(k)); return x; };
+        const double full = 1.0 / 8;
+        for (double t : {1.0, 2.0, 3.0}) QVERIFY2(std::abs(level(a, t) / full - (t + .1) / 4) < .02, qPrintable(QString::number(level(a, t) / full)));
+        a.findClip(s)->curves = {{"eq2", {{0, 0, Ease::Linear}, {100, -18, Ease::Linear}}}};
+        QVERIFY(level(a, 0.1) > full * .85); QVERIFY(level(a, 3.7) < full * .2);
+        std::vector<double> one(48000 * 2 * 2), two(9600 * 2); AudioMixer m1, m2; m1.mix(a, 0, 96000, one.data()); m2.mix(a, 48000, 9600, two.data());
+        double jump = 0, off = 0; for (size_t i = 2; i < 96000 * 2; ++i) jump = std::max(jump, std::abs(one[i] - one[i - 2])); for (size_t i = 0; i < two.size(); ++i) off = std::max(off, std::abs(two[i] - one[96000 + i]));
+        QVERIFY2(jump < full * .14 && off < full * .01, qPrintable(QString("%1 %2").arg(jump).arg(off)));
+    }
+
+    void effectLayers()
+    {
+        { QImage i(320, 180, QImage::Format_RGB32); i.fill(QColor(200, 40, 40)); i.save(file("red.png")); i.fill(QColor(40, 40, 200)); i.save(file("blue.png")); }
+        Project p = Project::createDefault(); p.width = 320; p.height = 180;
+        p.media.push_back(probe(file("red.png"))); p.media.push_back(probe(file("blue.png")));
+        edit::addMedia(p, p.media[0].id, 0); p.tracks[1].clips[0].length = 60;
+        const QString layer = edit::addAdjust(p, 10, 40, 1);
+        const QString top = edit::addMedia(p, p.media[1].id, 0, 2)[0]; p.findClip(top)->length = 60; p.findClip(top)->scale = .25; p.findClip(top)->x = .3;
+        p.findClip(layer)->grade.saturation = 0;
+        std::vector<std::unique_ptr<FrameRenderer>> all; all.push_back(std::make_unique<FrameRenderer>(Compositor::createCpu())); if (auto g = Compositor::createVulkan()) all.push_back(std::make_unique<FrameRenderer>(std::move(g)));
+        for (auto &r : all) {
+            Project q = p;
+            const QSize s(320, 180);
+            auto at = [&](int64_t f, int x = 60) { return QColor(r->render(q, f, s).pixel(x, 90)); };
+            auto grey = [](QColor c) { return std::max({c.red(), c.green(), c.blue()}) - std::min({c.red(), c.green(), c.blue()}); };
+            QVERIFY(grey(at(5)) > 150); QVERIFY(grey(at(55)) > 150); // before and after the layer
+            QVERIFY(grey(at(30)) < 4); QVERIFY(grey(at(30, 256)) > 150); // below it, not above
+            q.findClip(layer)->opacity = .5; QVERIFY(std::abs(grey(at(30)) - 80) < 6);
+            q.findClip(layer)->opacity = 1; q.findClip(layer)->fadeIn = 20; QVERIFY(grey(at(20)) > 40 && grey(at(20)) < 120); q.findClip(layer)->fadeIn = 0;
+            q.findClip(layer)->mask.shape = MaskShape::Rectangle; q.findClip(layer)->mask.w = .2; q.findClip(layer)->mask.feather = 0; q.findClip(layer)->mask.colourOnly = true;
+            QVERIFY(grey(at(30, 160)) < 4 && grey(at(30, 60)) > 150);
+            q.findClip(layer)->mask = {}; q.findClip(layer)->scale = 2; q.findClip(layer)->grade = {}; // zooms on everything below
+            QVERIFY(difference(r->render(q, 30, s), r->render(q, 5, s)) < 1.5);
+        }
+        if (all.size() > 1) for (auto &x : fxPresets()) { Project q = p; q.findClip(layer)->fx = x.fx; QVERIFY2(difference(all[0]->render(q, 30, {320, 180}), all[1]->render(q, 30, {320, 180})) < 1.5, x.id); }
+        // A blur keeps the amount of light, and only softens.
+        FrameRenderer &r = *all[0];
+        auto wide = [&](double blur) { Project q = p; q.findClip(layer)->grade = {}; q.findClip(layer)->fx.blur = blur; q.tracks.erase(q.tracks.begin()); QImage half(320, 180, QImage::Format_RGB32); half.fill(Qt::black); { QPainter g(&half); g.fillRect(160, 0, 160, 180, Qt::white); } half.save(file("half.png")); q.media.push_back(probe(file("half.png"))); for (auto &t : q.tracks) for (auto &c : t.clips) if (c.kind == ClipKind::Media) c.mediaId = q.media.back().id; const QImage i = r.render(q, 30, {320, 180}); int n = 0; double sum = 0; for (int x = 0; x < 320; ++x) { const int v = qGray(i.pixel(x, 90)); n += v > 12 && v < 243; sum += v; } if (std::abs(sum / 320 - 127.5) > 2) return -1; return n; };
+        const int a = wide(0), b = wide(.2), c = wide(.6), d = wide(1); QVERIFY2(a <= 1 && b > a && c > b * 2 && d > c, qPrintable(QString("%1 %2 %3 %4").arg(a).arg(b).arg(c).arg(d)));
+        // Glow spills around a title.
+        Project t = Project::createDefault(); t.width = 320; t.height = 180; const QString id = edit::addTitle(t, "I", 0, 20); t.findClip(id)->textSize = .5;
+        auto around = [&] { const QImage i = r.render(t, 5, {320, 180}); double s = 0; for (int y = 0; y < 180; ++y) for (int x = 0; x < 320; ++x) s += qGray(i.pixel(x, y)); return s; };
+        const double plain = around(); t.findClip(id)->fx.glow = 1; QVERIFY(around() > plain * 1.2);
+        // It goes through a file and a real export.
+        Project back; QString e; QVERIFY(Project::fromJson(p.toJson(), back, &e)); QVERIFY(back.tracks == p.tracks);
+        ExportSettings s; s.path = file("layer.mp4"); s.width = 320; s.height = 180; Exporter x; QVERIFY2(x.run(p, s, &e), qPrintable(e));
+        VideoDecoder dec(s.path); const QColor k = dec.frameAt(30.5 / 25, {320, 180}).pixelColor(60, 90); QVERIFY(std::abs(k.red() - k.blue()) < 12);
+    }
+
+    void particlesAreExact()
+    {
+        Project p = Project::createDefault(); p.width = 320; p.height = 180;
+        FrameRenderer r(Compositor::createCpu()), other(Compositor::createCpu());
+        auto light = [](const QImage &i) { double s = 0; for (int y = 0; y < i.height(); ++y) for (int x = 0; x < i.width(); ++x) s += qGray(i.pixel(x, y)); return s; };
+        for (auto &k : particlePresets()) {
+            Project q = p; const QString id = edit::addParticles(q, k.id, 0, 200); QVERIFY(!id.isEmpty());
+            const QImage i = r.render(q, 60, {320, 180});
+            QVERIFY2(light(i) > 2000, k.id);
+            for (int f : {61, 3, 150}) r.render(q, f, {320, 180});
+            QVERIFY2(r.render(q, 60, {320, 180}) == i, k.id); QVERIFY(other.render(q, 60, {320, 180}) == i); // wherever one comes from
+            if (k.p.warm) QVERIFY2(light(r.render(q, 0, {320, 180})) > 2000, k.id); // already there at the first frame
+            Project cut = q; QVERIFY(edit::split(cut, {}, 40)); QVERIFY2(r.render(cut, 60, {320, 180}) == i, k.id); // a cut changes nothing
+            Project back; QString e; QVERIFY(Project::fromJson(q.toJson(), back, &e)); QVERIFY2(back.tracks == q.tracks, k.id);
+        }
+        // Quantity: what was asked, also when it changes with time.
+        const QString id = edit::addParticles(p, "sparks", 0, 200); Clip *c = p.findClip(id);
+        c->particles.edit([](Particles &k) { k.rate = 100; k.life = 50; k.lifeVar = 0; });
+        const size_t n = particlesAt(p, *c, 100, {320, 180}).size(); QVERIFY2(n >= 400 && n <= 401, qPrintable(QString::number(n)));
+        c->curves["pRate"] = {{0, 0, Ease::Linear}, {100, 200, Ease::Linear}}; const size_t m = particlesAt(p, *c, 100, {320, 180}).size(); QVERIFY2(m > 380 && m < 420, qPrintable(QString::number(m)));
+        c->curves.clear();
+        // A moving emitter leaves a trail: the oldest ones stay behind.
+        c->particles.edit([](Particles &k) { k.speed = 0; k.gravity = 0; k.life = 1; k.spread = 0; k.turbulence = 0; });
+        c->curves["x"] = {{0, -.4, Ease::Linear}, {100, .4, Ease::Linear}};
+        const auto v = particlesAt(p, *c, 60, {320, 180}); double lo = 1e9, hi = 0; for (auto &k : v) { lo = std::min(lo, k.x); hi = std::max(hi, k.x); }
+        QVERIFY2(std::abs(hi - (.5 + .08) * 320) < 4 && std::abs(lo - (.5 + .08 - .2) * 320) < 5, qPrintable(QString("%1 %2").arg(lo).arg(hi)));
+        // Light adds up, matter covers.
+        Project s = Project::createDefault(); s.width = 320; s.height = 180; const QString f = edit::addParticles(s, "fog", 0, 200); QImage grey(320, 180, QImage::Format_RGB32); grey.fill(QColor(250, 250, 250)); grey.save(file("g.png")); s.media.push_back(probe(file("g.png"))); edit::addMedia(s, s.media[0].id, 0); for (auto &t : s.tracks) for (auto &k : t.clips) k.length = 200;
+        const double before = 250.0 * 320 * 180; QVERIFY(light(r.render(s, 100, {320, 180})) < before * .995); s.findClip(f)->particles.edit([](Particles &k) { k.additive = 1; }); QVERIFY(light(r.render(s, 100, {320, 180})) >= before);
+        if (auto g = Compositor::createVulkan()) { FrameRenderer h(std::move(g)); QVERIFY(difference(h.render(s, 100, {320, 180}), r.render(s, 100, {320, 180})) < 1.5); }
     }
 
     void speedOfClips()

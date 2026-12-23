@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "Inspector.h"
+#include "CurvesPanel.h"
+#include "core/Curves.h"
 #include "ObjectPanel.h"
 #include "Theme.h"
 #include "render/FrameGen.h"
@@ -61,7 +63,68 @@ void Inspector::change(const QString &name, bool audio, bool all, const ClipFn &
 {
     if (m_loading) return;
     const QStringList ids = all ? (audio ? m_audios : m_videos) : QStringList{audio ? m_audio : m_video};
-    m_doc->apply(name, [&](Project &p) { for (auto &id : ids) if (auto *c = p.findClip(id)) fn(*c, p); }, name + ids.join(','));
+    m_doc->apply(name, [&](Project &p) { for (auto &id : ids) if (auto *c = p.findClip(id)) editAt(*c, std::clamp(m_frame, c->start, c->end() - 1), [&](Clip &k) { fn(k, p); }); }, name + (m_animated ? QString::number(m_frame) : QString()) + ids.join(','));
+}
+
+static void dropCurves(Clip &c, const char *group) { for (auto &p : params()) if (!qstrcmp(p.group, group) && qstrcmp(p.id, "volume")) c.curves.erase(p.id); }
+
+QWidget *Inspector::keyed(QWidget *w, const QString &names, bool audio)
+{
+    auto *box = new QWidget;
+    auto *h = new QHBoxLayout(box);
+    h->setContentsMargins(0, 0, 0, 0); h->setSpacing(4);
+    auto *b = new KeyButton(names.split(','), audio);
+    h->addWidget(w, 1); h->addWidget(b);
+    bind(b);
+    return box;
+}
+
+void Inspector::bind(KeyButton *b)
+{
+    m_keys.push_back(b);
+    auto ids = [this, b] { return b->audio ? m_audios : m_videos; };
+    auto edit = [this, ids](const QString &name, const std::function<void(Clip &, int64_t)> &fn) {
+        const auto list = ids();
+        m_doc->apply(name, [&](Project &p) { for (auto &id : list) if (auto *c = p.findClip(id)) fn(*c, std::clamp(m_frame, c->start, c->end() - 1)); });
+    };
+    connect(b, &KeyButton::toggled, this, [b, edit] {
+        const bool remove = b->state() == KeyButton::Key; // several clips: all the same way
+        edit(tr("Key"), [&](Clip &c, int64_t f) { for (auto &n : b->params) if (hasKey(c, n, f) == remove) toggleKey(c, n, f); });
+    });
+    connect(b, &KeyButton::menuRequested, this, [this, b, edit](const QPoint &at) {
+        const Clip *c = m_doc->project().findClip(b->audio ? m_audio : m_video);
+        const auto i = c ? c->curves.find(b->params.first()) : std::map<QString, Curve>::const_iterator();
+        if (!c || i == c->curves.end()) return;
+        const int64_t f = std::clamp(m_frame, c->start, c->end() - 1), t = localFrame(*c, f);
+        const Curve &k = i->second;
+        QMenu m;
+        auto go = [&](const QString &name, bool forward) {
+            int64_t to = INT64_MIN;
+            for (auto &x : k) if (forward ? x.frame > t && (to == INT64_MIN || x.frame < to) : x.frame < t && x.frame > to) to = x.frame;
+            auto *a = m.addAction(name, this, [this, to, c0 = c->start, in = c->in] { emit seekRequested(c0 + to - in); });
+            a->setEnabled(to != INT64_MIN);
+        };
+        go(tr("Previous key"), false); go(tr("Next key"), true);
+        m.addSeparator();
+        Ease now = k.front().ease;
+        for (auto &x : k) if (x.frame <= t) now = x.ease;
+        addEaseMenu(m, now, [&](Ease e) {
+            edit(tr("Movement of the key"), [&](Clip &q, int64_t g) {
+                for (auto &n : b->params) if (auto j = q.curves.find(n); j != q.curves.end()) { CurveKey *last = &j->second.front(); for (auto &x : j->second) if (x.frame <= localFrame(q, g)) last = &x; last->ease = e; }
+            });
+        });
+        m.addSeparator();
+        m.addAction(tr("Stop animating this setting"), this, [&] { edit(tr("Stop animating this setting"), [&](Clip &q, int64_t g) { for (auto &n : b->params) clearCurve(q, n, g); }); });
+        m.exec(at);
+    });
+}
+
+void Inspector::setFrame(qint64 f)
+{
+    if (f == m_frame) return;
+    m_frame = f;
+    if (!m_animated) return;
+    if (!m_refresh.isActive()) m_refresh.start();
 }
 
 QDoubleSpinBox *Inspector::spin(bool audio, double lo, double hi, double step, int dec, const QString &suffix, const QString &name,
@@ -76,10 +139,10 @@ QDoubleSpinBox *Inspector::spin(bool audio, double lo, double hi, double step, i
 }
 
 ValueSlider *Inspector::slider(QFormLayout *f, bool audio, const QString &name, double lo, double hi, double def, int dec, const QString &suffix,
-                               std::function<double(const Clip &)> get, std::function<void(Clip &, double)> set)
+                               std::function<double(const Clip &)> get, std::function<void(Clip &, double)> set, const char *param)
 {
     auto *s = new ValueSlider(lo, hi, def, dec, suffix);
-    f->addRow(name, s);
+    f->addRow(name, param ? keyed(s, param, audio) : s);
     connect(s, &ValueSlider::changed, this, [this, audio, name, set](double v) { change(name, audio, true, [&](Clip &c, const Project &) { set(c, v); }); });
     m_sliders.push_back({s, audio, std::move(get)});
     return s;
@@ -95,6 +158,8 @@ Inspector::Inspector(Document *d, QWidget *parent) : QTabWidget(parent), m_doc(d
     v->addWidget(m_object); v->addStretch();
     setTabVisible(Object, false);
     connect(d, &Document::changed, this, &Inspector::load);
+    m_refresh.setSingleShot(true); m_refresh.setInterval(60);
+    connect(&m_refresh, &QTimer::timeout, this, &Inspector::load);
     load();
 }
 
@@ -113,7 +178,7 @@ void Inspector::buildPicture()
     m_bold = new QCheckBox(tr("Bold")); m_shadow = new QCheckBox(tr("Shadow"));
     f->addRow(m_text);
     f->addRow(tr("Font"), m_font);
-    f->addRow(tr("Size"), spin(false, 1, 100, 0.5, 1, " %", tr("Text size"), [](auto &c, auto &) { return c.textSize * 100; }, [](Clip &c, auto &, double x) { c.textSize = x / 100; }));
+    f->addRow(tr("Size"), keyed(spin(false, 1, 100, 0.5, 1, " %", tr("Text size"), [](auto &c, auto &) { return c.textSize * 100; }, [](Clip &c, auto &, double x) { c.textSize = x / 100; }), "textSize"));
     f->addRow(tr("Colour"), m_color);
     f->addRow(m_bold, m_shadow);
     connect(m_text, &QPlainTextEdit::textChanged, this, [this] { change(tr("Edit text"), false, false, [&](Clip &c, auto &) { if (c.kind == ClipKind::Title) c.text = m_text->toPlainText(); }); });
@@ -129,14 +194,68 @@ void Inspector::buildPicture()
 
     m_pictureGroup = group(v, tr("Picture"), f);
     m_pictureForm = f;
-    f->addRow(tr("Opacity"), spin(false, 0, 100, 5, 0, " %", tr("Opacity"), [](auto &c, auto &) { return c.opacity * 100; }, [](Clip &c, auto &, double x) { c.opacity = x / 100; }));
-    f->addRow(tr("Scale"), spin(false, 1, 2000, 5, 1, " %", tr("Scale"), [](auto &c, auto &) { return c.scale * 100; }, [](Clip &c, auto &, double x) { c.scale = x / 100; }));
-    f->addRow(tr("Position X"), spin(false, -20000, 20000, 10, 0, " px", tr("Position X"), [](auto &c, auto &p) { return c.x * p.width; }, [](Clip &c, auto &p, double x) { c.x = x / p.width; }));
-    f->addRow(tr("Position Y"), spin(false, -20000, 20000, 10, 0, " px", tr("Position Y"), [](auto &c, auto &p) { return c.y * p.height; }, [](Clip &c, auto &p, double x) { c.y = x / p.height; }));
-    f->addRow(tr("Rotation"), spin(false, -3600, 3600, 1, 1, " °", tr("Rotation"), [](auto &c, auto &) { return c.rotation; }, [](Clip &c, auto &, double x) { c.rotation = x; }));
+    f->addRow(tr("Opacity"), keyed(spin(false, 0, 100, 5, 0, " %", tr("Opacity"), [](auto &c, auto &) { return c.opacity * 100; }, [](Clip &c, auto &, double x) { c.opacity = x / 100; }), "opacity"));
+    f->addRow(tr("Scale"), keyed(spin(false, 1, 2000, 5, 1, " %", tr("Scale"), [](auto &c, auto &) { return c.scale * 100; }, [](Clip &c, auto &, double x) { c.scale = x / 100; }), "scale"));
+    f->addRow(tr("Position X"), keyed(spin(false, -20000, 20000, 10, 0, " px", tr("Position X"), [](auto &c, auto &p) { return c.x * p.width; }, [](Clip &c, auto &p, double x) { c.x = x / p.width; }), "x"));
+    f->addRow(tr("Position Y"), keyed(spin(false, -20000, 20000, 10, 0, " px", tr("Position Y"), [](auto &c, auto &p) { return c.y * p.height; }, [](Clip &c, auto &p, double x) { c.y = x / p.height; }), "y"));
+    f->addRow(tr("Rotation"), keyed(spin(false, -3600, 3600, 1, 1, " °", tr("Rotation"), [](auto &c, auto &) { return c.rotation; }, [](Clip &c, auto &, double x) { c.rotation = x; }), "rotation"));
     auto *reset = new QPushButton(tr("Reset picture"));
     f->addRow(reset);
-    connect(reset, &QPushButton::clicked, this, [this] { change(tr("Reset picture"), false, true, [](Clip &c, auto &) { c.x = c.y = c.rotation = 0; c.scale = c.opacity = 1; }); });
+    connect(reset, &QPushButton::clicked, this, [this] { change(tr("Reset picture"), false, true, [](Clip &c, auto &) { for (auto *k : {"x", "y", "rotation", "scale", "opacity"}) c.curves.erase(k); c.x = c.y = c.rotation = 0; c.scale = c.opacity = 1; }); });
+
+    m_particleGroup = group(v, tr("Particles"), f);
+    m_particleKind = new QComboBox;
+    for (auto &k : particlePresets()) m_particleKind->addItem(effectText(k.name), k.id);
+    f->addRow(tr("Kind"), m_particleKind);
+    connect(m_particleKind, &QComboBox::activated, this, [this](int i) {
+        change(tr("Particles"), false, true, [&](Clip &c, auto &) { if (!c.particles) return; dropCurves(c, "Particles"); const auto &k = particlePresets()[size_t(i)]; c.particles.set(k.p); if (c.followId.isEmpty() && !c.curves.count("x") && !c.curves.count("y")) { c.x = k.x; c.y = k.y; } });
+    });
+#define K(field, k) [](const Clip &c) { return (c.particles ? c.particles->field : Particles().field) * k; }, [](Clip &c, double x) { if (c.particles) c.particles.edit([&](Particles &p) { p.field = x / k; }); }
+    slider(f, false, tr("Quantity"), 0, 1000, 60, 0, "", K(rate, 1.0), "pRate");
+    slider(f, false, tr("Size"), 0.1, 100, 2, 1, " %", K(size, 100.0), "pSize");
+    slider(f, false, tr("Lifetime"), 0.1, 20, 2, 1, " s", K(life, 1.0), "pLife");
+    slider(f, false, tr("Speed"), 0, 300, 30, 0, " %", K(speed, 100.0), "pSpeed");
+    slider(f, false, tr("Direction"), -360, 360, 90, 0, " °", K(angle, 1.0), "pAngle");
+    slider(f, false, tr("Spread"), 0, 360, 40, 0, " °", K(spread, 1.0), "pSpread");
+    slider(f, false, tr("Gravity"), -200, 200, 0, 0, " %", K(gravity, 100.0), "pGravity");
+    slider(f, false, tr("Wind"), -200, 200, 0, 0, " %", K(wind, 100.0), "pWind");
+    slider(f, false, tr("Turbulence"), 0, 100, 0, 0, " %", K(turbulence, 100.0), "pTurbulence");
+    slider(f, false, tr("Emitter width"), 0, 200, 0, 0, " %", K(w, 100.0), "pW");
+    slider(f, false, tr("Emitter height"), 0, 200, 0, 0, " %", K(h, 100.0), "pH");
+    slider(f, false, tr("Opacity"), 0, 100, 100, 0, " %", K(opacity, 100.0), "pOpacity");
+    slider(f, false, tr("Light"), 0, 100, 0, 0, " %", K(additive, 100.0));
+    slider(f, false, tr("Varied colours"), 0, 100, 0, 0, " %", K(colourVar, 100.0));
+#undef K
+    auto *cr = new QHBoxLayout;
+    for (int i = 0; i < 3; ++i) {
+        auto *b = m_particleColour[i] = new QPushButton; b->setStyleSheet("padding:4px;");
+        b->setToolTip(i == 0 ? tr("Colour at birth") : i == 1 ? tr("Colour half way") : tr("Colour at the end"));
+        cr->addWidget(b);
+        connect(b, &QPushButton::clicked, this, [this, i] {
+            const Clip *c = m_doc->project().findClip(m_video);
+            if (!c || !c->particles) return;
+            const QColor x = QColorDialog::getColor(QColor(QRgb(c->particles->colours[size_t(i)])), this, tr("Colour"));
+            if (x.isValid()) change(tr("Colour"), false, true, [&](Clip &k, auto &) { if (k.particles) k.particles.edit([&](Particles &p) { p.colours[size_t(i)] = int(x.rgb() & 0xffffff); }); });
+        });
+    }
+    f->addRow(tr("Colours"), cr);
+    m_particleWarm = new QCheckBox(tr("Already there at the start"));
+    auto *again = new QPushButton(tr("Another draw"));
+    f->addRow(m_particleWarm); f->addRow(again);
+    connect(m_particleWarm, &QCheckBox::toggled, this, [this](bool b) { change(tr("Particles"), false, true, [&](Clip &c, auto &) { if (c.particles) c.particles.edit([&](Particles &p) { p.warm = b; }); }); });
+    connect(again, &QPushButton::clicked, this, [this] { change(tr("Another draw"), false, true, [&](Clip &c, auto &) { if (c.particles) c.particles.edit([](Particles &p) { ++p.seed; }); }); });
+
+    v->removeWidget(m_particleGroup); v->insertWidget(v->indexOf(m_pictureGroup), m_particleGroup);
+
+    m_fxGroup = group(v, tr("Effects"), f);
+#define X(field) [](const Clip &c) { return c.fx.field * 100; }, [](Clip &c, double x) { c.fx.field = x / 100; }, #field
+    slider(f, false, tr("Blur"), 0, 100, 0, 0, " %", X(blur));
+    slider(f, false, tr("Glow"), 0, 100, 0, 0, " %", X(glow));
+    slider(f, false, tr("Colour fringes"), 0, 100, 0, 0, " %", X(aberration));
+    slider(f, false, tr("Pixels"), 0, 100, 0, 0, " %", X(pixels));
+    slider(f, false, tr("Glitch"), 0, 100, 0, 0, " %", X(glitch));
+    slider(f, false, tr("Waves"), 0, 100, 0, 0, " %", X(wave));
+#undef X
 
     m_speedGroup = group(v, tr("Speed"), f);
     m_speed = new QDoubleSpinBox;
@@ -218,13 +337,16 @@ void Inspector::buildColour()
     connect(autoB, &QPushButton::clicked, this, [this] { if (!m_video.isEmpty()) emit autoColourRequested(m_video); });
     connect(copy, &QPushButton::clicked, this, [this, clip] { if (auto *c = m_doc->project().findClip(m_video)) *clip = c->grade; });
     connect(paste, &QPushButton::clicked, this, [this, clip] { change(tr("Paste the colours"), false, true, [&](Clip &c, auto &) { c.grade = *clip; }); });
-    connect(reset, &QPushButton::clicked, this, [this] { change(tr("Reset the colours"), false, true, [](Clip &c, auto &) { c.grade = {}; }); });
+    connect(reset, &QPushButton::clicked, this, [this] { change(tr("Reset the colours"), false, true, [](Clip &c, auto &) { dropCurves(c, "Colours"); c.grade = {}; }); });
 
     auto *wheels = new QHBoxLayout;
     wheels->setSpacing(4);
     const QString names[3] = {tr("Shadows"), tr("Midtones"), tr("Highlights")};
     for (int i = 0; i < 3; ++i) {
         m_wheels[i] = new ColourWheel(names[i]);
+        static const char *ids[3] = {"liftR,liftG,liftB", "gammaR,gammaG,gammaB", "gainR,gainG,gainB"};
+        auto *key = new KeyButton(QString(ids[i]).split(','), false, m_wheels[i]);
+        key->move(2, 0); bind(key);
         wheels->addWidget(m_wheels[i]);
         connect(m_wheels[i], &ColourWheel::changed, this, [this, i, n = names[i]](double x, double y, double l) {
             Rgb o; ColourWheel::toOffset(x, y, o);
@@ -239,8 +361,8 @@ void Inspector::buildColour()
     }
     v->addLayout(wheels);
     group(v, tr("Light"), f);
-#define G(field) [](const Clip &c) { return c.grade.field * 100; }, [](Clip &c, double x) { c.grade.field = x / 100; }
-    slider(f, false, tr("Exposure"), -4, 4, 0, 2, "", [](const Clip &c) { return c.grade.exposure; }, [](Clip &c, double x) { c.grade.exposure = x; });
+#define G(field) [](const Clip &c) { return c.grade.field * 100; }, [](Clip &c, double x) { c.grade.field = x / 100; }, #field
+    slider(f, false, tr("Exposure"), -4, 4, 0, 2, "", [](const Clip &c) { return c.grade.exposure; }, [](Clip &c, double x) { c.grade.exposure = x; }, "exposure");
     slider(f, false, tr("Contrast"), -100, 100, 0, 0, "", G(contrast));
     slider(f, false, tr("Highlights"), -100, 100, 0, 0, "", G(highlights));
     slider(f, false, tr("Shadows"), -100, 100, 0, 0, "", G(shadows));
@@ -251,7 +373,7 @@ void Inspector::buildColour()
     slider(f, false, tr("Tint"), -100, 100, 0, 0, "", G(tint));
     slider(f, false, tr("Saturation"), 0, 200, 100, 0, " %", G(saturation));
     slider(f, false, tr("Vibrance"), -100, 100, 0, 0, "", G(vibrance));
-    slider(f, false, tr("Hue"), -180, 180, 0, 0, " °", [](const Clip &c) { return c.grade.hue; }, [](Clip &c, double x) { c.grade.hue = x; });
+    slider(f, false, tr("Hue"), -180, 180, 0, 0, " °", [](const Clip &c) { return c.grade.hue; }, [](Clip &c, double x) { c.grade.hue = x; }, "hue");
     group(v, tr("Finish"), f);
     slider(f, false, tr("Noise reduction"), 0, 100, 0, 0, "", G(denoise));
     slider(f, false, tr("Sharpness"), -100, 100, 0, 0, "", G(sharpen));
@@ -266,8 +388,9 @@ void Inspector::buildColour()
     m_maskInvert = new QCheckBox(tr("Invert"));
     m_maskCurved = new QCheckBox(tr("Curved outline"));
     connect(m_maskCurved, &QCheckBox::toggled, this, [this](bool b) { change(tr("Mask"), false, true, [&](Clip &c, auto &) { c.mask.curved = b; }); });
-    f->addRow(tr("Shape"), m_maskShape); f->addRow(tr("Effect"), m_maskMode);
-    slider(f, false, tr("Soft edge"), 0, 100, 15, 0, " %", [](const Clip &c) { return c.mask.feather * 100; }, [](Clip &c, double x) { c.mask.feather = x / 100; });
+    auto *place = keyed(m_maskShape, "maskX,maskY,maskW,maskH,maskRotation");
+    f->addRow(tr("Shape"), place); f->addRow(tr("Effect"), m_maskMode);
+    slider(f, false, tr("Soft edge"), 0, 100, 15, 0, " %", [](const Clip &c) { return c.mask.feather * 100; }, [](Clip &c, double x) { c.mask.feather = x / 100; }, "maskFeather");
     f->addRow(tr("Follows"), m_maskFollow); f->addRow(m_maskInvert); f->addRow(m_maskCurved);
     connect(m_maskShape, &QComboBox::activated, this, [this](int i) {
         if (i == int(MaskShape::Free)) { load(); emit drawMaskRequested(); return; }
@@ -279,9 +402,9 @@ void Inspector::buildColour()
     group(v, tr("Green screen"), f);
     m_key = new QCheckBox(tr("Remove the background")); m_keyColour = new QPushButton;
     f->addRow(m_key); f->addRow(tr("Background colour"), m_keyColour);
-    slider(f, false, tr("Strength"), 0, 100, 18, 0, " %", [](const Clip &c) { return c.key.tolerance * 100; }, [](Clip &c, double x) { c.key.tolerance = x / 100; });
-    slider(f, false, tr("Soft edge"), 0, 100, 8, 0, " %", [](const Clip &c) { return c.key.softness * 100; }, [](Clip &c, double x) { c.key.softness = x / 100; });
-    slider(f, false, tr("Colour cast"), 0, 100, 70, 0, " %", [](const Clip &c) { return c.key.spill * 100; }, [](Clip &c, double x) { c.key.spill = x / 100; });
+    slider(f, false, tr("Strength"), 0, 100, 18, 0, " %", [](const Clip &c) { return c.key.tolerance * 100; }, [](Clip &c, double x) { c.key.tolerance = x / 100; }, "keyTolerance");
+    slider(f, false, tr("Soft edge"), 0, 100, 8, 0, " %", [](const Clip &c) { return c.key.softness * 100; }, [](Clip &c, double x) { c.key.softness = x / 100; }, "keySoftness");
+    slider(f, false, tr("Colour cast"), 0, 100, 70, 0, " %", [](const Clip &c) { return c.key.spill * 100; }, [](Clip &c, double x) { c.key.spill = x / 100; }, "keySpill");
     connect(m_key, &QCheckBox::toggled, this, [this](bool b) { change(tr("Green screen"), false, false, [&](Clip &c, auto &) { c.key.on = b; }); });
     connect(m_keyColour, &QPushButton::clicked, this, [this] {
         const Clip *c = m_doc->project().findClip(m_video);
@@ -316,8 +439,8 @@ void Inspector::buildSound()
     outer->addStretch();
     QFormLayout *f;
     group(v, tr("Level"), f);
-    slider(f, true, tr("Volume"), -60, 12, 0, 1, " dB", [](const Clip &c) { return c.volume <= 0.001 ? -60.0 : 20 * std::log10(c.volume); }, [](Clip &c, double x) { c.volume = x <= -60 ? 0 : std::min(4.0, std::pow(10, x / 20)); });
-    slider(f, true, tr("Balance"), -100, 100, 0, 0, "", [](const Clip &c) { return c.sound.pan * 100; }, [](Clip &c, double x) { c.sound.pan = x / 100; });
+    slider(f, true, tr("Volume"), -60, 12, 0, 1, " dB", [](const Clip &c) { return c.volume <= 0.001 ? -60.0 : 20 * std::log10(c.volume); }, [](Clip &c, double x) { c.volume = x <= -60 ? 0 : std::min(4.0, std::pow(10, x / 20)); }, "volume");
+    slider(f, true, tr("Balance"), -100, 100, 0, 0, "", [](const Clip &c) { return c.sound.pan * 100; }, [](Clip &c, double x) { c.sound.pan = x / 100; }, "pan");
     auto *target = new QComboBox;
     target->addItem(tr("Web, YouTube (-14 LUFS)"), -14.0); target->addItem(tr("Podcast (-16 LUFS)"), -16.0); target->addItem(tr("Television (-23 LUFS)"), -23.0);
     target->setMinimumContentsLength(8); target->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
@@ -325,25 +448,26 @@ void Inspector::buildSound()
     norm->setToolTip(tr("Measures the loudness and brings it to the chosen level"));
     auto *nr = new QHBoxLayout; nr->addWidget(target, 1); nr->addWidget(norm);
     f->addRow(tr("Loudness"), nr);
-    slider(f, true, tr("Gain"), -40, 40, 0, 1, " dB", [](const Clip &c) { return c.sound.gain; }, [](Clip &c, double x) { c.sound.gain = x; });
+    slider(f, true, tr("Gain"), -40, 40, 0, 1, " dB", [](const Clip &c) { return c.sound.gain; }, [](Clip &c, double x) { c.sound.gain = x; }, "gain");
     connect(norm, &QPushButton::clicked, this, [this, target] { if (!m_audios.isEmpty()) emit loudnessRequested(m_audios, target->currentData().toDouble()); });
     f->addRow(tr("Fade in"), spin(true, 0, 3600, 0.1, 2, " s", tr("Fade in"), [](auto &c, auto &p) { return p.toSeconds(c.fadeIn); }, [](Clip &c, auto &p, double x) { c.fadeIn = std::clamp<int64_t>(std::llround(x * p.fps.value()), 0, c.length - c.fadeOut); }));
     f->addRow(tr("Fade out"), spin(true, 0, 3600, 0.1, 2, " s", tr("Fade out"), [](auto &c, auto &p) { return p.toSeconds(c.fadeOut); }, [](Clip &c, auto &p, double x) { c.fadeOut = std::clamp<int64_t>(std::llround(x * p.fps.value()), 0, c.length - c.fadeIn); }));
     group(v, tr("Equaliser"), f);
     const QString bands[5] = {tr("Bass 80 Hz"), "250 Hz", "1 kHz", "4 kHz", tr("Treble 12 kHz")};
-    for (size_t i = 0; i < 5; ++i) slider(f, true, bands[i], -18, 18, 0, 1, " dB", [i](const Clip &c) { return c.sound.eq[i]; }, [i](Clip &c, double x) { c.sound.eq[i] = x; });
-    slider(f, true, tr("Low cut"), 0, 1000, 0, 0, " Hz", [](const Clip &c) { return c.sound.lowCut; }, [](Clip &c, double x) { c.sound.lowCut = x < 15 ? 0 : x; });
-    slider(f, true, tr("High cut"), 0, 20000, 0, 0, " Hz", [](const Clip &c) { return c.sound.highCut; }, [](Clip &c, double x) { c.sound.highCut = x < 200 ? 0 : x; });
+    static const char *bandIds[5] = {"eq0", "eq1", "eq2", "eq3", "eq4"};
+    for (size_t i = 0; i < 5; ++i) slider(f, true, bands[i], -18, 18, 0, 1, " dB", [i](const Clip &c) { return c.sound.eq[i]; }, [i](Clip &c, double x) { c.sound.eq[i] = x; }, bandIds[i]);
+    slider(f, true, tr("Low cut"), 0, 1000, 0, 0, " Hz", [](const Clip &c) { return c.sound.lowCut; }, [](Clip &c, double x) { c.sound.lowCut = x < 15 ? 0 : x; }, "lowCut");
+    slider(f, true, tr("High cut"), 0, 20000, 0, 0, " Hz", [](const Clip &c) { return c.sound.highCut; }, [](Clip &c, double x) { c.sound.highCut = x < 200 ? 0 : x; }, "highCut");
     group(v, tr("Dynamics"), f);
-    slider(f, true, tr("Noise gate"), -90, -10, -90, 0, " dB", [](const Clip &c) { return c.sound.gate; }, [](Clip &c, double x) { c.sound.gate = x; });
-    slider(f, true, tr("Compressor"), -60, 0, 0, 0, " dB", [](const Clip &c) { return c.sound.threshold; }, [](Clip &c, double x) { c.sound.threshold = x; });
-    slider(f, true, tr("Ratio"), 1, 20, 3, 1, " : 1", [](const Clip &c) { return c.sound.ratio; }, [](Clip &c, double x) { c.sound.ratio = x; });
-    slider(f, true, tr("Make-up gain"), 0, 24, 0, 1, " dB", [](const Clip &c) { return c.sound.makeup; }, [](Clip &c, double x) { c.sound.makeup = x; });
+    slider(f, true, tr("Noise gate"), -90, -10, -90, 0, " dB", [](const Clip &c) { return c.sound.gate; }, [](Clip &c, double x) { c.sound.gate = x; }, "gate");
+    slider(f, true, tr("Compressor"), -60, 0, 0, 0, " dB", [](const Clip &c) { return c.sound.threshold; }, [](Clip &c, double x) { c.sound.threshold = x; }, "threshold");
+    slider(f, true, tr("Ratio"), 1, 20, 3, 1, " : 1", [](const Clip &c) { return c.sound.ratio; }, [](Clip &c, double x) { c.sound.ratio = x; }, "ratio");
+    slider(f, true, tr("Make-up gain"), 0, 24, 0, 1, " dB", [](const Clip &c) { return c.sound.makeup; }, [](Clip &c, double x) { c.sound.makeup = x; }, "makeup");
     group(v, tr("Space"), f);
-    slider(f, true, tr("Reverb"), 0, 100, 0, 0, " %", [](const Clip &c) { return c.sound.reverb * 100; }, [](Clip &c, double x) { c.sound.reverb = x / 100; });
+    slider(f, true, tr("Reverb"), 0, 100, 0, 0, " %", [](const Clip &c) { return c.sound.reverb * 100; }, [](Clip &c, double x) { c.sound.reverb = x / 100; }, "reverb");
     auto *reset = new QPushButton(tr("Reset the sound"));
     v->addWidget(reset);
-    connect(reset, &QPushButton::clicked, this, [this] { change(tr("Reset the sound"), true, true, [](Clip &c, auto &) { c.sound = {}; }); });
+    connect(reset, &QPushButton::clicked, this, [this] { change(tr("Reset the sound"), true, true, [](Clip &c, auto &) { dropCurves(c, "Sound"); c.sound = {}; }); });
 }
 
 void Inspector::buildTracking()
@@ -454,6 +578,24 @@ void Inspector::load()
     m_video = m_videos.value(0); m_audio = m_audios.value(0);
     int track = -1;
     const Clip *vc = m_video.isEmpty() ? nullptr : p.findClip(m_video, &track), *ac = m_audio.isEmpty() ? nullptr : p.findClip(m_audio), *any = vc ? vc : ac;
+    // Animated settings show their value at the playhead.
+    Clip live[2];
+    for (int i = 0; i < 2; ++i) if (const Clip *&c = i ? ac : vc; c && !c->curves.empty()) { live[i] = clipAt(*c, double(std::clamp(m_frame, c->start, c->end() - 1))); live[i].curves = c->curves; if (any == c) any = &live[i]; c = &live[i]; }
+    m_animated = (vc && !vc->curves.empty()) || (ac && !ac->curves.empty());
+    for (auto *b : m_keys) {
+        const Clip *c = b->audio ? ac : vc;
+        const int64_t f = c ? std::clamp(m_frame, c->start, c->end() - 1) : 0;
+        const bool on = c && c->curves.count(b->params.first());
+        b->setState(!on ? KeyButton::Off : hasKey(*c, b->params.first(), f) ? KeyButton::Key : KeyButton::Animated);
+        b->setEnabled(c);
+    }
+    const bool layer = vc && vc->kind == ClipKind::Adjust, dots = vc && vc->particles;
+    m_particleGroup->setVisible(dots); m_fxGroup->setVisible(vc);
+    if (dots) {
+        m_particleKind->setCurrentIndex(std::max(0, m_particleKind->findData(vc->particles->preset)));
+        m_particleWarm->setChecked(vc->particles->warm);
+        for (int i = 0; i < 3; ++i) { QPixmap px(40, 14); px.fill(QColor(QRgb(vc->particles->colours[size_t(i)]))); m_particleColour[i]->setIcon(px); m_particleColour[i]->setIconSize(px.size()); }
+    }
     const bool title = vc && vc->kind == ClipKind::Title;
     m_empty->setVisible(!any); m_name->setVisible(any);
     m_titleGroup->setVisible(title);
@@ -468,7 +610,7 @@ void Inspector::load()
     m_trackContent->setEnabled(vm && vm->kind == MediaKind::Video);
     if (any) {
         const auto *m = p.findMedia(any->mediaId);
-        const QString n = title ? tr("Title") : m ? m->name() : tr("Missing media");
+        const QString n = title ? tr("Title") : layer ? tr("Effect layer: applies to everything below") : dots ? tr("Particles") : m ? m->name() : tr("Missing media");
         m_name->setText(m_name->fontMetrics().elidedText(n, Qt::ElideMiddle, 240));
         m_name->setToolTip(m ? m->path + (m->width ? QString("\n%1 × %2 · %3 bit").arg(m->width).arg(m->height).arg(m->depth) : QString()) + (m->hasAudio ? "\n" + m->soundInfo() : QString()) : QString());
     }
@@ -519,7 +661,7 @@ void Inspector::load()
     // Objects this clip could be attached to: those of the other clips.
     m_follow->clear(); m_follow->addItem(tr("Nothing"), "");
     QSet<QString> seen;
-    for (auto &t : p.tracks) for (auto &c : t.clips) for (auto &k : c.trackers) if (&c != vc && !seen.contains(k.id)) { seen << k.id; m_follow->addItem(k.name, k.id); }
+    for (auto &t : p.tracks) for (auto &c : t.clips) for (auto &k : c.trackers) if (c.id != m_video && !seen.contains(k.id)) { seen << k.id; m_follow->addItem(k.name, k.id); }
     m_followGroup->setVisible(vc && m_follow->count() > 1);
     if (vc) { m_follow->setCurrentIndex(std::max(0, m_follow->findData(vc->followId))); m_followScale->setChecked(vc->followScale); m_followRotation->setChecked(vc->followRotation); m_followScale->setEnabled(!vc->followId.isEmpty()); m_followRotation->setEnabled(!vc->followId.isEmpty()); }
     const int row = m_trackers->currentRow();

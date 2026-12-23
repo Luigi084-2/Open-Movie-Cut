@@ -110,7 +110,7 @@ endif()
 add_library(omcui STATIC
   src/ui/Theme.cpp src/ui/Theme.h src/ui/MainWindow.cpp src/ui/MainWindow.h
   src/ui/TimelineWidget.cpp src/ui/TimelineWidget.h src/ui/MediaBin.cpp src/ui/MediaBin.h
-  src/ui/Inspector.cpp src/ui/Inspector.h src/ui/StudioWindow.cpp src/ui/StudioWindow.h src/ui/StudioCanvas.cpp src/ui/StudioCanvas.h src/ui/UpdateDialog.cpp src/ui/UpdateDialog.h src/ui/ObjectPanel.cpp src/ui/ObjectPanel.h src/ui/ObjectHandles.cpp src/ui/ObjectHandles.h src/ui/Widgets.cpp src/ui/Widgets.h src/ui/AnglesPanel.cpp src/ui/AnglesPanel.h src/ui/EffectsPanel.cpp src/ui/EffectsPanel.h src/ui/PreviewPanel.cpp src/ui/PreviewPanel.h
+  src/ui/Inspector.cpp src/ui/Inspector.h src/ui/StudioWindow.cpp src/ui/StudioWindow.h src/ui/StudioCanvas.cpp src/ui/StudioCanvas.h src/ui/UpdateDialog.cpp src/ui/UpdateDialog.h src/ui/ObjectPanel.cpp src/ui/ObjectPanel.h src/ui/ObjectHandles.cpp src/ui/ObjectHandles.h src/ui/Widgets.cpp src/ui/Widgets.h src/ui/AnglesPanel.cpp src/ui/CurvesPanel.cpp src/ui/AnglesPanel.h src/ui/EffectsPanel.cpp src/ui/EffectsPanel.h src/ui/PreviewPanel.cpp src/ui/PreviewPanel.h
   src/ui/ExportDialog.cpp src/ui/ExportDialog.h src/ui/ProjectDialog.cpp src/ui/ProjectDialog.h)
 target_link_libraries(omcui PUBLIC omccore Qt6::Svg)
 qt_add_executable(open-movie-cut WIN32 src/ui/main.cpp)

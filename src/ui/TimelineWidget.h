@@ -33,6 +33,7 @@ signals:
     void seekRequested(qint64 frame);
     void selectionChanged();
     void filesDropped(const QStringList &paths, qint64 frame, int nthTrack);
+    void layerDropped(const QString &effect, qint64 frame, int nthTrack); // not on a clip
     void effectDropped(const QString &effect, const QString &clip, bool rightEdge);
     void contextMenuRequested(const QPoint &global);
 protected:
@@ -91,7 +92,7 @@ private:
     QRect m_rubber;
     int m_razorX = -1;
     SelectedTransition m_transition;
-    QString m_dropEffect, m_dropClip; bool m_dropRight = false;
+    QString m_dropEffect, m_dropClip; bool m_dropRight = false, m_dropFree = false;
     bool m_dropActive = false;       // external or library drag above us
     Project m_dropBase;
     QStringList m_dropMedia;

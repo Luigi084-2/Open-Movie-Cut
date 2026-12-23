@@ -2,6 +2,7 @@
 #pragma once
 #include "core/Document.h"
 #include <QTabWidget>
+#include <QTimer>
 class QCheckBox;
 class QComboBox;
 class QDoubleSpinBox;
@@ -15,6 +16,7 @@ class QVBoxLayout;
 
 namespace omc {
 class ColourWheel;
+class KeyButton;
 class ObjectPanel;
 class Scopes;
 class ValueSlider;
@@ -25,6 +27,7 @@ public:
     enum Page { Picture, Colour, SoundPage, Tracking, Object };
     explicit Inspector(Document *, QWidget *parent = nullptr);
     void setSelection(const QStringList &ids);
+    void setFrame(qint64);               // animated settings show their value there
     void focusText();
     void setPicture(const QImage &);     // feeds the scopes
     ObjectPanel *objectPanel() { return m_object; }
@@ -32,6 +35,7 @@ public:
     MaskShape trackShape() const;        // chosen for the next object to follow
     QString videoClip() const { return m_video; }
 signals:
+    void seekRequested(qint64 frame);
     void drawMaskRequested();
     void autoColourRequested(const QString &clip);
     void loudnessRequested(const QStringList &clips, double lufs);
@@ -48,7 +52,9 @@ private:
     QDoubleSpinBox *spin(bool audio, double lo, double hi, double step, int dec, const QString &suffix, const QString &name,
                          std::function<double(const Clip &, const Project &)> get, std::function<void(Clip &, const Project &, double)> set);
     ValueSlider *slider(QFormLayout *, bool audio, const QString &name, double lo, double hi, double def, int dec, const QString &suffix,
-                        std::function<double(const Clip &)> get, std::function<void(Clip &, double)> set);
+                        std::function<double(const Clip &)> get, std::function<void(Clip &, double)> set, const char *param = nullptr);
+    QWidget *keyed(QWidget *, const QString &params, bool audio = false); // with its diamond
+    void bind(KeyButton *);
     void buildPicture(); void buildColour(); void buildSound(); void buildTracking();
     const Tracker *currentTracker() const;
     void changeTracker(const QString &name, const std::function<void(Clip &, Tracker &)> &);
@@ -78,6 +84,9 @@ private:
     Scopes *m_scopes;
     struct Bound { QDoubleSpinBox *w; bool audio; std::function<double(const Clip &, const Project &)> get; };
     struct BoundSlider { ValueSlider *w; bool audio; std::function<double(const Clip &)> get; };
+    std::vector<KeyButton *> m_keys;
+    int64_t m_frame = 0; bool m_animated = false; QTimer m_refresh;
+    QWidget *m_particleGroup, *m_fxGroup; QComboBox *m_particleKind; QPushButton *m_particleColour[3]; QCheckBox *m_particleWarm;
     std::vector<Bound> m_bound;
     std::vector<BoundSlider> m_sliders;
 };

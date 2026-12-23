@@ -5,6 +5,8 @@
 #include "render/Layout.h"
 #include "ui/EffectsPanel.h"
 #include "ui/AnglesPanel.h"
+#include "ui/CurvesPanel.h"
+#include "ui/EffectsPanel.h"
 #include "ui/ExportDialog.h"
 #include "ui/Inspector.h"
 #include "ui/MainWindow.h"
@@ -293,7 +295,7 @@ private slots:
         const double off = k.motion->points.back().x * 1280 - (300 + 4.0 * double(c.in + c.length - 1));
         QVERIFY2(std::abs(off) < 8, qPrintable(QString::number(off)));
         emit w->findChild<Inspector *>()->titleOnTrackerRequested(c.id, k.id);
-        QCOMPARE(track("V2").clips.back().followId, k.id);
+        { bool on = false; for (auto &t : doc->project().tracks) for (auto &q : t.clips) on |= q.followId == k.id; QVERIFY(on); }
         doc->apply("x", [&](Project &p) { for (auto &t : p.tracks) for (auto &q : t.clips) if (q.followId == k.id) q.text = "Suivi !"; });
         tl->select({c.id});
         QTest::qWait(700);
@@ -337,6 +339,79 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(doc->project().findClip(c.id)->trackers.size(), size_t(2), 60000);
         QCOMPARE(int(doc->project().findClip(c.id)->trackers[1].shape), int(MaskShape::Free));
         QCOMPARE(int64_t(doc->project().findClip(c.id)->trackers[1].motion->points.size()), c.length);
+        while (doc->undoStack()->index() > steps) doc->undoStack()->undo();
+    }
+
+    void keysLayersAndParticles()
+    {
+        auto *in = w->findChild<Inspector *>();
+        auto *curves = w->findChild<CurvesPanel *>();
+        QVERIFY(curves);
+        const int steps = doc->undoStack()->index();
+        auto *canvas = w->findChild<PreviewCanvas *>();
+        auto at = [&](double px, double py) { // project pixels -> widget
+            const QSizeF s = QSizeF(1280, 720).scaled(QSizeF(canvas->size()) - QSizeF(16, 16), Qt::KeepAspectRatio);
+            return QPoint(int((canvas->width() - s.width()) / 2 + px / 1280 * s.width()), int((canvas->height() - s.height()) / 2 + py / 720 * s.height()));
+        };
+        const Clip c = track("V1").clips[0];
+        auto go = [&](int64_t f) { QTest::mouseClick(vp, Qt::LeftButton, {}, {x(f), 10}); QCOMPARE(tl->playhead(), f); };
+        auto button = [&](const char *param) { for (auto *b : in->findChildren<KeyButton *>()) if (b->params.contains(param)) return b; return static_cast<KeyButton *>(nullptr); };
+        tl->select({c.id}); in->setCurrentIndex(Inspector::Picture);
+        go(c.start + 5);
+        QCOMPARE(int(button("scale")->state()), int(KeyButton::Off));
+        QTest::mouseClick(button("scale"), Qt::LeftButton);
+        QTest::mouseClick(button("x"), Qt::LeftButton);
+        QCOMPARE(int(button("scale")->state()), int(KeyButton::Key));
+        go(c.start + 40);
+        QTRY_COMPARE(int(button("scale")->state()), int(KeyButton::Animated));
+        // Turning the wheel and pulling the picture now writes keys.
+        QWheelEvent wheel(QPointF(at(640, 360)), canvas->mapToGlobal(QPointF(at(640, 360))), {}, {0, 480}, Qt::NoButton, {}, Qt::NoScrollPhase, false);
+        QApplication::sendEvent(canvas, &wheel);
+        auto drag = [&](QPoint q) { QMouseEvent m(QEvent::MouseMove, q, canvas->mapToGlobal(q), Qt::NoButton, Qt::LeftButton, {}); QApplication::sendEvent(canvas, &m); };
+        QTest::mousePress(canvas, Qt::LeftButton, {}, at(640, 360)); drag(at(700, 380)); drag(at(840, 420)); QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(840, 420));
+        const Clip *k = doc->project().findClip(c.id);
+        QCOMPARE(k->curves.size(), size_t(2)); QCOMPARE(k->curves.at("scale").size(), size_t(2)); QCOMPARE(k->curves.at("x").size(), size_t(2));
+        QVERIFY(std::abs(k->curves.at("x").back().value - 200 / 1280.) < .01); QCOMPARE(k->x, c.x); QVERIFY(std::abs(k->y - 60 / 720.) < .01);
+        QVERIFY(clipAt(*k, double(c.start + 20)).scale > c.scale && clipAt(*k, double(c.start + 20)).scale < k->curves.at("scale").back().value);
+        // The curves: a key is pulled, one is added, and removed with the keyboard.
+        auto *dock = qobject_cast<QDockWidget *>(curves->parentWidget()); dock->raise(); QTest::qWait(300);
+        const QPointF from = curves->pointOf("x", 1); QVERIFY(!from.isNull());
+        auto *area = curves->viewport();
+        QTest::mousePress(area, Qt::LeftButton, {}, from.toPoint());
+        { QMouseEvent m(QEvent::MouseMove, from + QPointF(-30, 12), area->mapToGlobal(from + QPointF(-30, 12)), Qt::NoButton, Qt::LeftButton, {}); QApplication::sendEvent(area, &m); }
+        QTest::mouseRelease(area, Qt::LeftButton, {}, (from + QPointF(-30, 12)).toPoint());
+        k = doc->project().findClip(c.id);
+        QVERIFY(k->curves.at("x").back().frame < c.in + 40); QVERIFY(k->curves.at("x").back().value < 200 / 1280. - .005);
+        const QPointF a = curves->pointOf("x", 0), b = curves->pointOf("x", 1);
+        QTest::mouseDClick(area, Qt::LeftButton, {}, QPoint(int((a.x() + b.x()) / 2), int(a.y()) - 18));
+        QCOMPARE(doc->project().findClip(c.id)->curves.at("x").size(), size_t(3));
+        QTest::mouseClick(area, Qt::LeftButton, {}, curves->pointOf("x", 1).toPoint()); QTest::keyClick(curves, Qt::Key_Delete);
+        QCOMPARE(doc->project().findClip(c.id)->curves.at("x").size(), size_t(2));
+        go(c.start + 25); tl->select({c.id});
+        QTest::qWait(800);
+        shot("keys");
+        while (doc->undoStack()->index() > steps) doc->undoStack()->undo();
+        // An effect without any clip selected becomes a layer above the film; with one, it goes on it.
+        auto *fx = w->findChild<EffectsPanel *>();
+        qobject_cast<QDockWidget *>(fx->parentWidget())->raise(); fx->setCurrentIndex(3);
+        tl->select({}); go(30);
+        emit fx->applyRequested("fx:dream");
+        const Clip *layer = nullptr; for (auto &t : doc->project().tracks) for (auto &q : t.clips) if (q.kind == ClipKind::Adjust) layer = &q;
+        QVERIFY(layer); QCOMPARE(layer->start, 30); QVERIFY(layer->fx.glow > .5); QCOMPARE(tl->selection(), QStringList{layer->id});
+        QTest::qWait(5000);
+        shot("layer");
+        tl->select({c.id}); emit fx->applyRequested("fx:glitch"); QVERIFY(doc->project().findClip(c.id)->fx.glitch > 0);
+        while (doc->undoStack()->index() > steps) doc->undoStack()->undo();
+        fx->setCurrentIndex(4); go(40);
+        emit fx->applyRequested("particles:fireworks");
+        const Clip *dots = nullptr; for (auto &t : doc->project().tracks) for (auto &q : t.clips) if (q.particles) dots = &q;
+        QVERIFY(dots); QCOMPARE(dots->start, 40); QCOMPARE(int(track("V2").clips.size()), 1); // the title is still there
+        go(65); tl->select({dots->id});
+        const QString id = dots->id;
+        QTest::mousePress(canvas, Qt::LeftButton, {}, at(640, 360)); drag(at(600, 380)); drag(at(440, 330)); QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(440, 330)); // the emitter is placed by hand
+        QVERIFY(doc->project().findClip(id)->x < -.1);
+        QTest::qWait(3500);
+        shot("particles");
         while (doc->undoStack()->index() > steps) doc->undoStack()->undo();
     }
 

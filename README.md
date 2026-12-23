@@ -10,6 +10,8 @@
 <br><a href="../../releases">Toutes les versions / All versions</a>
 </p>
 
+![Des particules posées dans la vidéo / Particles in the video](docs/particles.png)
+
 ![Le studio direct / The live studio](docs/studio.png)
 
 ![Ralenti fluide : les images manquantes sont générées / Smooth slow motion: the missing pictures are generated](docs/slow-motion.png)
@@ -25,6 +27,8 @@
 <table>
 <tr><td width="50%"><img src="docs/3d-path.png" alt="Chemin d'un objet 3D"><br>Le chemin de l'objet, dessiné dans l'image<br><i>The path of the object, drawn in the picture</i></td>
 <td width="50%"><img src="docs/3d-rotate.png" alt="Rotation d'un objet 3D"><br>Rotation sur les trois axes<br><i>Rotation on the three axes</i></td></tr>
+<tr><td><img src="docs/keys.png" alt="Images clés et courbes"><br>Images clés et courbes sur les réglages<br><i>Keyframes and curves on the settings</i></td>
+<td><img src="docs/layer.png" alt="Calque d'effets"><br>Calque d'effets, sur tout ce qui est dessous<br><i>Effect layer, over everything below</i></td></tr>
 <tr><td colspan="2"><img src="docs/transitions.png" alt="Transitions"><br>91 transitions<br><i>91 transitions</i></td></tr>
 <tr><td width="50%"><img src="docs/colours.png" alt="Colorimétrie"><br>Colorimétrie : roues, histogramme, styles, LUT<br><i>Colour grading: wheels, histogram, styles, LUTs</i></td>
 <td width="50%"><img src="docs/tracking.png" alt="Suivi d'objet"><br>Suivi d'objet, avec un titre accroché<br><i>Object tracking, with an attached title</i></td></tr>
@@ -42,11 +46,14 @@
 
 ![Les transitions / All the transitions](docs/transitions-all.png)
 
-> **Bêta 0.5.2** : utilisable, mais encore jeune. / **Beta 0.5.2**: usable, still young.
+> **Bêta 0.6.0** : utilisable, mais encore jeune. / **Beta 0.6.0**: usable, still young.
 
 ## Français
 
-**Ce que fait la 0.5.2**
+**Ce que fait la 0.6.0**
+- **Images clés** sur presque tous les réglages (image, couleurs, masque, effets, son), avec un panneau **Courbes** pour les déplacer et choisir leur mouvement
+- **Calques d'effets** : un seul réglage pour tout ce qui est dessous ; flou, halo lumineux, franges de couleur, glitch, pixels, vagues, vieille cassette
+- **Particules** : 16 modèles (neige, pluie, feu, fumée, étincelles, feu d'artifice, confettis…), tous réglables, qui peuvent suivre un objet
 - **Images générées** : de 30 à 60 ou 120 i/s, et ralentis fluides ; un réseau de neurones (RIFE, en Vulkan) suit chaque mouvement et dessine les images qui manquent, sur votre ordinateur
 - **Vitesse** de chaque clip, de 5 à 2000 %, en gardant la hauteur du son ou comme une bande magnétique
 - **Multicaméra** : les caméras se calent par leur son, et les touches 1 à 9 changent d'angle pendant la lecture
@@ -77,17 +84,16 @@
 - Ubuntu 24.04+, Debian 13+ : `sudo apt install ./open-movie-cut_*.deb`
 - Fedora : `sudo dnf install ./open-movie-cut-*.rpm`
 
-**Raccourcis** : Espace lecture · S couper · C ciseaux · V sélection · T titre · Suppr / Maj+Suppr supprimer / refermer le trou · K suivre un objet · Ctrl+T fondu enchaîné · Ctrl+Maj+R moitié de la vitesse · Ctrl+R vitesse normale · N aimant · Ctrl+molette zoom · Alt+molette hauteur des pistes · Alt+clic un seul clip d'une paire image + son
+**Raccourcis** : Espace lecture · S couper · C ciseaux · V sélection · T titre · L calque d'effets · Alt+← / Alt+→ image clé précédente / suivante · Suppr / Maj+Suppr supprimer / refermer le trou · K suivre un objet · Ctrl+T fondu enchaîné · Ctrl+Maj+R moitié de la vitesse · Ctrl+R vitesse normale · N aimant · Ctrl+molette zoom · Alt+molette hauteur des pistes · Alt+clic un seul clip d'une paire image + son
 
 **Prévu**
-- 0.6, effets : images clés sur tous les réglages, calques d'effets, particules
 - 0.7, 3D animée : personnages et scènes glTF ou FBX, caméra virtuelle, plusieurs objets ensemble
 
 ## English
 
-**What 0.5.2 does**: **generated pictures** (30 to 60 or 120 fps, smooth slow motion, with the RIFE network on Vulkan, on your own computer); clip speed from 5 to 2000 % with the pitch kept; **multicam** lined up by sound, cut live with keys 1 to 9; **cinema picture** (10 and 12 bit throughout, SDR or HDR projects, LOG cameras, EXR, DPX and image sequences, HLG, HDR10, ProRes and DNxHR export); masks, hand-drawn ones included, noise reduction, subtitles; **live studio** (scenes, screen, window and camera capture, green screen, sound mixer, streaming to several RTMP, RTMPS or SRT servers while recording); **3D objects** (STEP, IGES, BREP, STL, OBJ, PLY) ray traced into the video with 28 realistic materials, painting by click, handles on every axis, keyframes, ready-made animations and paths drawn in the picture; drag and drop import, multi-track editing (razor, trim, magnet, fades, unlimited undo), **91 transitions**, **colour grading** (wheels, LUTs, 20 styles, scopes), **object tracking** (areas of any shape; hide a number plate, attach a title or a 3D object, stabilise), **sound tools** (equaliser, compressor, gate, reverb, loudness), titles, direct manipulation in the preview, **Vulkan** rendering with CPU fallback, H.264 / H.265 / AV1 export through **NVENC, AMF, Quick Sync, VAAPI** or the CPU, projects up to **8K** and **120 fps** with automatic proxies, **compressed or lossless sound** (AAC, MP3, Opus, FLAC, ALAC, WAV, up to 32 bit / 384 kHz, bit-perfect 64-bit mixing), sound-only export, autosave and crash recovery.
+**What 0.6.0 does**: **keyframes** on nearly every setting with a curve editor, **effect layers** (blur, glow, colour fringes, glitch, pixels, waves, old tape), **particles** (16 presets, all adjustable, able to follow an object); **generated pictures** (30 to 60 or 120 fps, smooth slow motion, with the RIFE network on Vulkan, on your own computer); clip speed from 5 to 2000 % with the pitch kept; **multicam** lined up by sound, cut live with keys 1 to 9; **cinema picture** (10 and 12 bit throughout, SDR or HDR projects, LOG cameras, EXR, DPX and image sequences, HLG, HDR10, ProRes and DNxHR export); masks, hand-drawn ones included, noise reduction, subtitles; **live studio** (scenes, screen, window and camera capture, green screen, sound mixer, streaming to several RTMP, RTMPS or SRT servers while recording); **3D objects** (STEP, IGES, BREP, STL, OBJ, PLY) ray traced into the video with 28 realistic materials, painting by click, handles on every axis, keyframes, ready-made animations and paths drawn in the picture; drag and drop import, multi-track editing (razor, trim, magnet, fades, unlimited undo), **91 transitions**, **colour grading** (wheels, LUTs, 20 styles, scopes), **object tracking** (areas of any shape; hide a number plate, attach a title or a 3D object, stabilise), **sound tools** (equaliser, compressor, gate, reverb, loudness), titles, direct manipulation in the preview, **Vulkan** rendering with CPU fallback, H.264 / H.265 / AV1 export through **NVENC, AMF, Quick Sync, VAAPI** or the CPU, projects up to **8K** and **120 fps** with automatic proxies, **compressed or lossless sound** (AAC, MP3, Opus, FLAC, ALAC, WAV, up to 32 bit / 384 kHz, bit-perfect 64-bit mixing), sound-only export, autosave and crash recovery.
 
-**Planned**: keyframes everywhere, effect layers, particles (0.6); animated 3D scenes and characters (0.7).
+**Planned**: animated 3D scenes and characters (0.7).
 
 ## Compiler / Build
 

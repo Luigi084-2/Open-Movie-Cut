@@ -18,7 +18,7 @@ public:
     PreviewCanvas(Document *, QWidget *parent = nullptr);
     void setImage(const QImage &i) { m_image = i; update(); }
     void setClip(const QString &id) { if (id != m_clip) m_drawing = false; m_clip = id; placeTools(); update(); }
-    void setFrame(int64_t f) { m_frame = f; if (m_tools->isVisible() != bool(object())) placeTools(); if (object()) update(); }
+    void setFrame(int64_t f) { m_frame = f; if (m_tools->isVisible() != bool(object())) placeTools(); if (const Clip *c = active(); object() || (c && (c->particles || !c->curves.empty()))) update(); }
     void setTool(omc::Tool3D);
     void setPlaying(bool on) { m_playing = on; update(); }
     void drawMask();             // the next clicks place the points of a mask

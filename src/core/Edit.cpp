@@ -199,11 +199,22 @@ QString addObjectOn(Project &p, const QString &clip, const QString &tracker, con
     return n->id;
 }
 
+// First track, from this one up, with nothing on [at, at + length): a new title never erases another one.
+static int freeRoom(Project &p, int nth, int64_t at, int64_t length)
+{
+    for (;; ++nth) {
+        const int t = freeTrack(p, true, nth);
+        nth = nthOfTrack(p, t);
+        const auto &c = p.tracks[size_t(t)].clips;
+        if (std::none_of(c.begin(), c.end(), [&](auto &k) { return k.start < at + length && k.end() > at; })) return t;
+    }
+}
+
 QString addAdjust(Project &p, int64_t at, int64_t length, int nth)
 {
     Clip c;
     c.id = newId(); c.kind = ClipKind::Adjust; c.start = at; c.length = std::max<int64_t>(1, length);
-    place(p, freeTrack(p, true, nth), c);
+    place(p, freeRoom(p, nth, c.start, c.length), c);
     return c.id;
 }
 
@@ -214,7 +225,7 @@ QString addParticles(Project &p, const QString &preset, int64_t at, int64_t leng
         Clip c;
         c.id = newId(); c.kind = ClipKind::Particles; c.start = at; c.length = std::max<int64_t>(1, length);
         c.particles.set(k.p); c.x = k.x; c.y = k.y;
-        place(p, freeTrack(p, true, nth), c);
+        place(p, freeRoom(p, nth, c.start, c.length), c);
         return c.id;
     }
     return {};
@@ -225,7 +236,7 @@ QString addTitle(Project &p, const QString &text, int64_t at, int64_t length, in
     Clip c;
     c.id = newId(); c.kind = ClipKind::Title; c.text = text;
     c.start = at; c.length = std::max<int64_t>(1, length);
-    place(p, freeTrack(p, true, nth), c);
+    place(p, freeRoom(p, nth, c.start, c.length), c);
     return c.id;
 }
 
@@ -554,7 +565,7 @@ bool angleAvailable(const Project &p, const Clip &c, const Angle &a, int64_t f)
 
 static void copyLook(Clip &to, const Clip &from)
 {
-    to.grade = from.grade; to.key = from.key; to.mask = from.mask; to.trackers = from.trackers; to.lockId = from.lockId;
+    to.grade = from.grade; to.fx = from.fx; to.key = from.key; to.mask = from.mask; to.trackers = from.trackers; to.lockId = from.lockId;
     to.x = from.x; to.y = from.y; to.scale = from.scale; to.rotation = from.rotation; to.opacity = from.opacity;
 }
 
@@ -587,6 +598,7 @@ bool setAngle(Project &p, const QString &clipId, const QString &mediaId, int64_t
     if (file->kind == MediaKind::Audio || begin >= end) return false;
     Clip n = *c;
     n.in = angleIn(p, *c, *a, begin);
+    shiftCurves(n, n.in - localFrame(*c, begin)); // the animation belongs to the film, not to the camera
     n.id = begin == c->start ? c->id : newId();
     n.mediaId = mediaId; n.start = begin; n.length = end - begin;
     if (begin != c->start) { n.fadeIn = 0; n.in_ = {}; }

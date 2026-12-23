@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "PreviewPanel.h"
+#include "core/Curves.h"
 #include "Theme.h"
 #include "render/Layout.h"
 #include "media/Mesh.h"
@@ -148,7 +149,7 @@ void PreviewCanvas::finishMask(bool keep)
     m.x = b.center().x() / s.width(); m.y = b.center().y() / s.height(); m.w = b.width() / s.width(); m.h = b.height() / s.height();
     m.points.clear();
     for (auto &q : poly) m.points.push_back({(q.x() - b.center().x()) * 2 / b.width(), (q.y() - b.center().y()) * 2 / b.height()});
-    m_doc->apply(tr("Mask"), [&](Project &p) { p.findClip(m_clip)->mask = maskFromFrame(m_doc->project(), *c, m_frame, m); });
+    m_doc->apply(tr("Mask"), [&](Project &p) { const Mask k = maskFromFrame(m_doc->project(), *c, m_frame, m); editAt(*p.findClip(m_clip), m_frame, [&](Clip &x) { x.mask = k; }); });
 }
 
 void PreviewCanvas::mouseDoubleClickEvent(QMouseEvent *e)
@@ -213,7 +214,8 @@ void PreviewCanvas::dragMask(QPointF at)
         if (const double k = std::round(m.rotation / 45) * 45; std::abs(m.rotation - k) < 3) m.rotation = k;
     }
     Project p = m_base;
-    p.findClip(m_clip)->mask = maskFromFrame(m_base, *c, m_frame, m);
+    const Mask k = maskFromFrame(m_base, *c, m_frame, m);
+    editAt(*p.findClip(m_clip), m_frame, [&](Clip &x) { x.mask = k; });
     m_doc->preview(std::move(p));
 }
 
@@ -271,6 +273,20 @@ void PreviewCanvas::paintEvent(QPaintEvent *)
         } else for (Grip g : {Grip::Centre, Grip::Width, Grip::Height, Grip::Turn}) p.drawEllipse(gripAt(*c, m, g), 6, 6);
         p.setBrush(Qt::NoBrush);
     }
+    if (const Clip *c = active(); c && c->particles && !m_asking && !m_playing) { // where they come from
+        const auto &pr = m_doc->project();
+        const Clip k = clipAt(*c, double(m_frame));
+        const QSizeF s(pr.width, pr.height);
+        QTransform view; view.translate(r.left(), r.top()); view.scale(r.width() / pr.width, r.height() / pr.height);
+        const QTransform t = placement(pr, *c, s, s.toSize(), m_frame) * view;
+        const QPointF mid = t.map(QPointF(s.width() / 2, s.height() / 2));
+        const QSizeF e(k.particles->w * s.width(), k.particles->h * s.height());
+        p.save(); p.setClipRect(r.adjusted(-8, -8, 8, 8));
+        p.setPen(QPen(theme::accent, 1.4, Qt::DashLine)); p.setBrush(Qt::NoBrush);
+        p.drawPolygon(t.map(QPolygonF(QRectF(QPointF((s.width() - e.width()) / 2, (s.height() - e.height()) / 2), e))));
+        p.setPen(QPen(theme::accent, 1.6)); p.drawEllipse(mid, 7, 7); p.drawLine(mid - QPointF(12, 0), mid + QPointF(12, 0)); p.drawLine(mid - QPointF(0, 12), mid + QPointF(0, 12));
+        p.restore();
+    }
     if (const Clip *c = object(); c && !m_asking && !m_playing) { p.save(); p.setClipRect(r); m_handles.draw(p, *c->object, context(*c)); p.restore(); }
     if (m_drawing) {
         p.setPen(QPen(QColor(0, 0, 0, 150), 3)); QPolygonF line; for (auto &q : m_drawn) line << q;
@@ -293,7 +309,8 @@ void PreviewCanvas::paintEvent(QPaintEvent *)
         p.setPen(Qt::white); QFont f = font(); f.setBold(true); p.setFont(f);
         if (m_region.isEmpty()) p.drawText(r, Qt::AlignCenter, m_askShape == MaskShape::Free ? tr("Hold the button and go round the object to follow\n(Esc to cancel)") : tr("Draw a frame around the object to follow\n(Esc to cancel)"));
     }
-    if (const Clip *c = active(); c && m_dragging && m_grip == Grip::None && !c->object) { // centre guides while dragging
+    if (const Clip *q = active(); q && m_dragging && m_grip == Grip::None && !q->object) { // centre guides while dragging
+        const Clip k = clipAt(*q, double(m_frame)), *c = &k;
         p.setPen(QPen(theme::cyan, 1, Qt::DashLine));
         if (std::abs(c->x) < 1e-6) p.drawLine(QPointF(r.center().x(), r.top()), QPointF(r.center().x(), r.bottom()));
         if (std::abs(c->y) < 1e-6) p.drawLine(QPointF(r.left(), r.center().y()), QPointF(r.right(), r.center().y()));
@@ -372,6 +389,7 @@ void PreviewCanvas::mousePressEvent(QMouseEvent *e)
     m_press = e->position();
     m_dragging = true;
     m_grip = gripUnder(m_press);
+    if (m_grip == Grip::None && active()->kind == ClipKind::Adjust) { m_dragging = false; return; } // it would move the whole film
     m_point = pointUnder(m_press);
     setCursor(m_grip == Grip::None ? Qt::SizeAllCursor : Qt::ClosedHandCursor);
 }
@@ -398,15 +416,17 @@ void PreviewCanvas::mouseMoveEvent(QMouseEvent *e)
         m_doc->preview(std::move(p));
         return;
     }
-    if (!m_dragging) { setCursor(gripUnder(e->position()) != Grip::None ? Qt::PointingHandCursor : active() ? Qt::OpenHandCursor : Qt::ArrowCursor); return; }
+    if (!m_dragging) { setCursor(gripUnder(e->position()) != Grip::None ? Qt::PointingHandCursor : active() && active()->kind != ClipKind::Adjust ? Qt::OpenHandCursor : Qt::ArrowCursor); return; }
     if (m_grip != Grip::None) { dragMask(e->position()); return; }
     const QRectF r = target();
     Project p = m_base;
     if (Clip *c = p.findClip(m_clip)) {
         const QPointF d = e->position() - m_press;
-        c->x += d.x() / r.width(); c->y += d.y() / r.height();
-        if (std::abs(c->x) * r.width() < 7) c->x = 0;
-        if (std::abs(c->y) * r.height() < 7) c->y = 0;
+        editAt(*c, m_frame, [&](Clip &k) {
+            k.x += d.x() / r.width(); k.y += d.y() / r.height();
+            if (std::abs(k.x) * r.width() < 7) k.x = 0;
+            if (std::abs(k.y) * r.height() < 7) k.y = 0;
+        });
         m_doc->preview(std::move(p));
     }
 }
@@ -441,14 +461,14 @@ void PreviewCanvas::mouseReleaseEvent(QMouseEvent *)
 
 void PreviewCanvas::wheelEvent(QWheelEvent *e)
 {
-    if (!active() || m_dragging) return e->ignore();
+    if (!active() || m_dragging || active()->kind == ClipKind::Adjust) return e->ignore();
     const double k = std::pow(1.0008, e->angleDelta().y());
     if (const Clip *o = object()) {
         const double t = double(o->in + m_frame - o->start);
         m_doc->apply(tr("Size of the object"), [&](Project &p) { p.findClip(m_clip)->object.edit([&](Object3D &x) { Pose q = x.poseAt(t); q.scale = std::clamp(q.scale * k, 0.01, 50.0); x.setPose(t, q); }); }, "wheel3d" + m_clip + QString::number(t));
         return;
     }
-    m_doc->apply(tr("Resize picture"), [&](Project &p) { auto *c = p.findClip(m_clip); c->scale = std::clamp(c->scale * k, 0.01, 20.0); }, "wheel" + m_clip);
+    m_doc->apply(tr("Resize picture"), [&](Project &p) { editAt(*p.findClip(m_clip), m_frame, [&](Clip &c) { c.scale = std::clamp(c.scale * k, 0.01, 20.0); }); }, "wheel" + m_clip + (active()->curves.empty() ? QString() : QString::number(m_frame)));
 }
 
 void LevelMeter::paintEvent(QPaintEvent *)

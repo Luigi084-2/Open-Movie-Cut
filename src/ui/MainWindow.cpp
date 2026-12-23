@@ -8,6 +8,8 @@
 #include "MediaBin.h"
 #include "PreviewPanel.h"
 #include "ProjectDialog.h"
+#include "CurvesPanel.h"
+#include "core/Curves.h"
 #include "Theme.h"
 #include "StudioWindow.h"
 #include "UpdateDialog.h"
@@ -74,6 +76,9 @@ MainWindow::MainWindow() : m_play([this] { return m_doc.snapshot(); })
     m_anglesDock = dock(tr("Angles"), "angles", m_angles, Qt::LeftDockWidgetArea);
     tabifyDockWidget(d1, d4);
     tabifyDockWidget(d4, m_anglesDock);
+    m_curves = new CurvesPanel(&m_doc);
+    m_curvesDock = dock(tr("Curves"), "curves", m_curves, Qt::LeftDockWidgetArea);
+    tabifyDockWidget(m_anglesDock, m_curvesDock);
     d1->raise();
     setTabPosition(Qt::LeftDockWidgetArea, QTabWidget::North);
     auto *d2 = dock(tr("Settings of the clip"), "inspector", m_inspector, Qt::RightDockWidgetArea);
@@ -88,7 +93,7 @@ MainWindow::MainWindow() : m_play([this] { return m_doc.snapshot(); })
     buildActions();
     auto *view = menuBar()->actions().at(3)->menu();
     view->addSeparator();
-    for (auto *d : {d1, d4, m_anglesDock, d2, d3}) view->addAction(d->toggleViewAction());
+    for (auto *d : {d1, d4, m_anglesDock, m_curvesDock, d2, d3}) view->addAction(d->toggleViewAction());
     auto *bar = new QToolBar; // timeline toolbar
     bar->setMovable(false); bar->setIconSize({20, 20});
     for (auto *a : findChildren<QAction *>()) if (a->property("bar").isValid()) a->setIconVisibleInMenu(true);
@@ -112,6 +117,7 @@ MainWindow::MainWindow() : m_play([this] { return m_doc.snapshot(); })
     connect(m_timeline, &TimelineWidget::selectionChanged, this, [this] {
         const auto s = m_timeline->selection();
         m_inspector->setSelection(s);
+        m_curves->setSelection(s);
         QString v;
         for (auto &id : s) { int t = -1; if (m_doc.project().findClip(id, &t) && m_doc.project().tracks[size_t(t)].video) { v = id; break; } }
         m_preview->canvas()->setClip(v);
@@ -146,6 +152,11 @@ MainWindow::MainWindow() : m_play([this] { return m_doc.snapshot(); })
     connect(m_preview, &PreviewPanel::stepRequested, this, [this](int n) { m_play.pause(); m_play.seek(m_play.position() + n); });
     connect(m_effects, &EffectsPanel::applyRequested, this, [this](const QString &e) { applyEffect(e); });
     connect(m_timeline, &TimelineWidget::effectDropped, this, &MainWindow::applyEffect);
+    connect(m_timeline, &TimelineWidget::layerDropped, this, &MainWindow::addLayer);
+    connect(&m_play, &Playback::positionChanged, m_inspector, &Inspector::setFrame);
+    connect(&m_play, &Playback::positionChanged, m_curves, &CurvesPanel::setFrame);
+    connect(m_inspector, &Inspector::seekRequested, this, [this](qint64 f) { m_play.pause(); m_play.seek(f); });
+    connect(m_curves, &CurvesPanel::seekRequested, this, [this](qint64 f) { m_play.pause(); m_play.seek(f); });
     connect(&m_play, &Playback::frameReady, this, [this](const QImage &i, qint64) { m_inspector->setPicture(i); if (!m_play.playing()) m_effects->setPicture(i); });
     auto *object = m_inspector->objectPanel();
     connect(&m_play, &Playback::positionChanged, object, &ObjectPanel::setFrame);
@@ -287,6 +298,9 @@ void MainWindow::buildActions()
     }, 30);
     auto *title = add(tl, "title", tr("Add a title"), QKeySequence("T"), [this] { addTitle(); }, 1);
     Q_UNUSED(title);
+    add(tl, "layer", tr("Add an effect layer"), QKeySequence("L"), [this] { addLayer("fx:", m_timeline->playhead(), -1); }, 2);
+    auto *dots = tl->addMenu(theme::icon("particles"), tr("Add particles"));
+    for (auto &k : particlePresets()) add(dots, nullptr, effectText(k.name), {}, [this, id = QString("particles:") + k.id] { addLayer(id, m_timeline->playhead(), -1); });
     add(tl, nullptr, tr("Cross dissolve at the nearest cut"), QKeySequence("Ctrl+T"), [this] { applyEffect("transition:dissolve"); });
     add(tl, nullptr, tr("Follow an object…"), QKeySequence("K"), [this] { if (!m_inspector->videoClip().isEmpty()) emit m_inspector->trackRequested(m_inspector->videoClip(), m_inspector->trackShape()); else statusBar()->showMessage(tr("Select a video clip first."), 4000); });
     auto *unl = add(tl, nullptr, tr("Separate picture and sound"), QKeySequence("Ctrl+L"), [this] { const auto s = m_timeline->selection(); m_doc.apply(tr("Separate picture and sound"), [&](Project &p) { edit::unlink(p, s); }); });
@@ -312,6 +326,8 @@ void MainWindow::buildActions()
     add(tl, nullptr, tr("Play / pause"), QKeySequence(Qt::Key_Space), [this] { m_play.toggle(); });
     add(tl, nullptr, tr("Previous frame"), QKeySequence(Qt::Key_Left), [this] { m_play.pause(); m_play.seek(m_play.position() - 1); })->setAutoRepeat(true);
     add(tl, nullptr, tr("Next frame"), QKeySequence(Qt::Key_Right), [this] { m_play.pause(); m_play.seek(m_play.position() + 1); })->setAutoRepeat(true);
+    add(tl, nullptr, tr("Previous key"), QKeySequence("Alt+Left"), [this] { jumpToKey(false); });
+    add(tl, nullptr, tr("Next key"), QKeySequence("Alt+Right"), [this] { jumpToKey(true); });
     add(tl, nullptr, tr("Back one second"), QKeySequence("Shift+Left"), [this] { m_play.seek(m_play.position() - m_doc.project().toFrames(1)); });
     add(tl, nullptr, tr("Forward one second"), QKeySequence("Shift+Right"), [this] { m_play.seek(m_play.position() + m_doc.project().toFrames(1)); });
     add(tl, nullptr, tr("Previous cut"), QKeySequence(Qt::Key_Up), [this] { jumpToCut(-1); });
@@ -680,6 +696,39 @@ void MainWindow::addTitle()
     m_inspector->focusText();
 }
 
+void MainWindow::addLayer(const QString &effect, qint64 at, int nth)
+{
+    const QString kind = effect.section(':', 0, 0), id = effect.section(':', 1);
+    QString made;
+    const bool dots = kind == "particles";
+    m_doc.apply(dots ? tr("Add particles") : tr("Add an effect layer"), [&](Project &p) {
+        const int64_t length = p.toFrames(5);
+        if (nth < 0) { // over everything that is there
+            nth = 1;
+            for (size_t i = 0; i < p.tracks.size(); ++i) if (p.tracks[i].video) for (auto &c : p.tracks[i].clips) if (c.start < at + length && c.end() > at) nth = std::max(nth, edit::nthOfTrack(p, int(i)) + 1);
+        }
+        if (dots) { made = edit::addParticles(p, id, at, length, nth); return; }
+        // As long as what is under it, when that says something.
+        int64_t end = at + length;
+        for (auto &t : p.tracks) if (t.video) for (auto &c : t.clips) if (c.start <= at && c.end() > at) end = std::max(end, c.end());
+        made = edit::addAdjust(p, at, end - at, nth);
+        if (Clip *c = p.findClip(made)) for (auto &x : fxPresets()) if (id == x.id) c->fx = x.fx;
+    });
+    if (made.isEmpty()) return;
+    m_timeline->select({made});
+    m_inspector->setCurrentIndex(Inspector::Picture);
+    if (const Clip *c = m_doc.project().findClip(made); c && !m_play.playing() && (m_play.position() < c->start || m_play.position() >= c->end())) m_play.seek(c->start);
+}
+
+void MainWindow::jumpToKey(bool forward)
+{
+    int64_t best = -1;
+    const int64_t f = m_play.position();
+    for (auto &id : m_timeline->selection()) if (const Clip *c = m_doc.project().findClip(id)) if (const int64_t k = neighbourKey(*c, f, forward); k >= 0 && (best < 0 || (forward ? k < best : k > best))) best = k;
+    if (best < 0) return;
+    m_play.pause(); m_play.seek(best);
+}
+
 void MainWindow::deleteSelection(bool ripple)
 {
     if (const auto t = m_timeline->selectedTransition(); !t.clip.isEmpty()) {
@@ -695,6 +744,18 @@ void MainWindow::applyEffect(const QString &effect, QString clip, bool right)
 {
     const QString kind = effect.section(':', 0, 0), id = effect.section(':', 1);
     const auto sel = m_timeline->selection();
+    if (kind == "particles") { addLayer(effect, m_timeline->playhead(), -1); return; }
+    if (kind == "fx") {
+        const QStringList ids = clip.isEmpty() ? sel : sel.contains(clip) ? sel : QStringList{clip};
+        const bool any = std::any_of(ids.begin(), ids.end(), [&](auto &i) { int t = -1; return m_doc.project().findClip(i, &t) && m_doc.project().tracks[size_t(t)].video; });
+        if (!any) { addLayer(effect, m_timeline->playhead(), -1); return; } // no clip: over the whole picture
+        const int64_t f = m_play.position();
+        m_doc.apply(tr("Effect"), [&](Project &p) {
+            for (auto &i : ids) { int t = -1; Clip *c = p.findClip(i, &t); if (c && p.tracks[size_t(t)].video && !p.tracks[size_t(t)].locked) for (auto &x : fxPresets()) if (id == x.id) editAt(*c, std::clamp(f, c->start, c->end() - 1), [&](Clip &k) { k.fx = x.fx; }); }
+        });
+        if (sel.isEmpty()) m_timeline->select(ids);
+        return;
+    }
     if (kind != "transition") {
         const bool audio = kind == "sound";
         const QStringList ids = edit::withLinked(m_doc.project(), clip.isEmpty() ? sel : sel.contains(clip) ? sel : QStringList{clip});
@@ -703,8 +764,10 @@ void MainWindow::applyEffect(const QString &effect, QString clip, bool right)
             for (auto &i : ids) {
                 int t = -1; Clip *c = p.findClip(i, &t);
                 if (!c || p.tracks[size_t(t)].video == audio || p.tracks[size_t(t)].locked) continue;
+                editAt(*c, std::clamp(m_play.position(), c->start, c->end() - 1), [&](Clip &now) { Clip *c = &now;
                 if (audio) { for (auto &s : soundPresets()) if (id == s.id) { const double g = c->sound.gain, pan = c->sound.pan; c->sound = s.sound; c->sound.gain = g; c->sound.pan = pan; } }
                 else for (auto &l : looks()) if (id == l.id) { const auto lut = c->grade.lut; const double mix = c->grade.lutMix, clean = c->grade.denoise; c->grade = l.grade; c->grade.lut = lut; c->grade.lutMix = mix; c->grade.denoise = clean; }
+                });
             }
         });
         if (sel.isEmpty()) m_timeline->select(ids);
@@ -791,7 +854,7 @@ void MainWindow::autoColour(const QString &id)
         if (table) im = applyLut(im, *table);
         const QImage rgba = im.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
         QMetaObject::invokeMethod(this, [this, id, rgba] {
-            m_doc.apply(tr("Automatic colours"), [&](Project &q) { if (auto *k = q.findClip(id)) k->grade = automaticGrade(rgba, k->grade); });
+            m_doc.apply(tr("Automatic colours"), [&](Project &q) { if (auto *k = q.findClip(id)) editAt(*k, std::clamp(m_play.position(), k->start, k->end() - 1), [&](Clip &x) { x.grade = automaticGrade(rgba, x.grade); }); });
         }, Qt::QueuedConnection);
     });
 }

@@ -15,6 +15,7 @@
 class QLabel;
 
 namespace omc {
+class CurvesPanel;
 class AnglesPanel;
 class EffectsPanel;
 class Inspector;
@@ -58,6 +59,8 @@ private:
     void showProjectSettings();
     void removeMedia();
     void setLanguage(const QString &);
+    void addLayer(const QString &effect, qint64 at, int nthTrack); // "fx:id" (or "fx:" alone), "particles:id"; -1: above the rest
+    void jumpToKey(bool forward);
     void applyEffect(const QString &effect, QString clip = {}, bool rightEdge = false);
     void autoColour(const QString &clip);
     void matchLoudness(const QStringList &clips, double lufs);
@@ -79,7 +82,8 @@ private:
     MediaBin *m_bin;
     EffectsPanel *m_effects;
     AnglesPanel *m_angles;
-    QDockWidget *m_anglesDock;
+    QDockWidget *m_anglesDock, *m_curvesDock;
+    CurvesPanel *m_curves;
     QList<QAction *> m_angleKeys;
     Inspector *m_inspector;
     PreviewPanel *m_preview;

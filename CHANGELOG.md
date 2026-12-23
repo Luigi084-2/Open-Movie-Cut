@@ -1,3 +1,13 @@
+## 0.6.0 beta
+
+- Images clés sur presque tous les réglages : image, couleurs, masque, effets, particules, volume et retouche du son ; un losange à côté du réglage pose une clé
+- Panneau Courbes : les clés se déplacent à la souris, avec quatre mouvements au choix (doux, régulier, rebond, fixe) ; Alt+← et Alt+→ vont d'une clé à l'autre
+- Calques d'effets : un clip sans image, posé au-dessus du montage, qui règle tout ce qui est dessous (touche L)
+- Effets d'image : flou, halo lumineux, rêve, franges de couleur, glitch, pixels, vagues, vieille cassette, à glisser sur un clip ou sur une place vide
+- Particules : 16 modèles (neige, pluie, feu, fumée, étincelles, feu d'artifice, confettis…), entièrement réglables, à placer dans l'image, et qui peuvent suivre un objet de la vidéo
+- Ajouter un titre n'efface plus un autre titre placé au même moment : il va sur une piste libre
+- Un projet enregistré avec la 0.6 ne s'ouvre pas dans les versions précédentes
+
 ## 0.5.2 beta
 
 - Images générées : un film à 30 i/s sort à 60 ou 120, chaque mouvement étant suivi et dessiné entre deux images (réseau RIFE, sur la carte graphique en Vulkan, sinon sur le processeur)
