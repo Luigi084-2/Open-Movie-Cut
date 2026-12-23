@@ -31,6 +31,13 @@ QStringList withLinked(const Project &p, const QStringList &ids)
     return out;
 }
 
+QStringList picked(const Project &p, const QString &id)
+{
+    int t = -1;
+    const Clip *c = p.findClip(id, &t);
+    return c && !c->camId.isEmpty() && p.tracks[size_t(t)].video ? QStringList{id} : withLinked(p, {id});
+}
+
 // Right-hand part of a clip cut at frame.
 static Clip tail(const Clip &c, int64_t frame)
 {
@@ -128,8 +135,11 @@ static int freeTrack(Project &p, bool video, int nth) // skips locked tracks
     return t;
 }
 
+static QStringList placeMulticam(Project &, const Multicam &, int64_t at, int nth);
+
 QStringList addMedia(Project &p, const QString &mediaId, int64_t at, int nth)
 {
+    if (const Multicam *m = p.findMulticam(mediaId)) return placeMulticam(p, Multicam(*m), at, nth);
     const MediaItem *found = p.findMedia(mediaId);
     if (!found) return {};
     const MediaItem m = *found;
@@ -211,8 +221,25 @@ void trim(Project &p, const QString &id, Edge edge, int64_t frame)
     int track = -1;
     const Clip *ref = p.findClip(id, &track);
     if (!ref || p.tracks[size_t(track)].locked) return;
-    const auto ids = withLinked(p, {id});
-    int64_t delta = frame - (edge == Edge::Left ? ref->start : ref->end());
+    const int64_t was = edge == Edge::Left ? ref->start : ref->end();
+    // Between two angles of a multicam, the cut itself moves: no hole, no loss of sync.
+    if (!ref->camId.isEmpty()) {
+        const auto &t = p.tracks[size_t(track)];
+        for (size_t i = 1; i < t.clips.size(); ++i) {
+            const Clip &a = t.clips[i - 1], &b = t.clips[i];
+            if (b.start != was || a.end() != was || a.camId != ref->camId || b.camId != ref->camId || a.linkId != b.linkId || (a.id != id && b.id != id)) continue;
+            const QString left = a.id, right = b.id;
+            const int64_t room = p.sourceLength(a) - a.in;
+            const int64_t to = std::clamp(frame, std::max(a.start + 1, b.start - b.in), std::min(b.end() - 1, a.start + room));
+            Clip *l = p.findClip(left), *r = p.findClip(right);
+            l->length = to - l->start; r->in += to - r->start; r->length = r->end() - to; r->start = to;
+            fitFades(*l); fitFades(*r);
+            return;
+        }
+    }
+    QStringList ids; // the linked clips that begin (or end) together with this one
+    for (auto &k : withLinked(p, {id})) if (const Clip *c = p.findClip(k); (edge == Edge::Left ? c->start : c->end()) == was) ids << k;
+    int64_t delta = frame - was;
     for (auto &t : p.tracks) {
         if (t.locked) continue;
         for (size_t i = 0; i < t.clips.size(); ++i) {
@@ -264,12 +291,39 @@ bool split(Project &p, const QStringList &idsIn, int64_t f)
             break;
         }
     }
+    for (auto &t : p.tracks) // what comes after the cut goes with the right-hand part
+        for (auto &c : t.clips) if (!t.locked && c.start >= f && links.contains(c.linkId)) c.linkId = links[c.linkId];
     return any;
 }
 
 void remove(Project &p, const QStringList &idsIn, bool ripple)
 {
-    const auto ids = withLinked(p, idsIn);
+    // A piece of a multicam alone: only its picture goes; with ripple, that moment goes, picture and sound.
+    QStringList alone, others;
+    for (auto &id : idsIn) {
+        const bool piece = picked(p, id).size() == 1 && withLinked(p, {id}).size() > 1;
+        const auto group = piece ? withLinked(p, {id}) : QStringList();
+        (piece && !std::all_of(group.begin(), group.end(), [&](auto &g) { return idsIn.contains(g); }) ? alone : others) << id;
+    }
+    QStringList ids = withLinked(p, others);
+    for (auto &id : alone) {
+        const Clip *c = p.findClip(id);
+        if (!c || ids.contains(id)) continue;
+        ids << id;
+        if (!ripple) continue;
+        const int64_t a = c->start, b = c->end();
+        const QString link = c->linkId;
+        for (auto &t : p.tracks) if (!t.video && !t.locked)
+            for (int64_t f : {a, b}) for (size_t i = 0; i < t.clips.size(); ++i) {
+                Clip &k = t.clips[i];
+                if (k.linkId != link || k.start >= f || k.end() <= f) continue;
+                const Clip r = tail(k, f);
+                cutHead(k, f);
+                t.clips.insert(t.clips.begin() + long(i) + 1, r);
+                break;
+            }
+        for (auto &t : p.tracks) if (!t.video) for (auto &k : t.clips) if (k.linkId == link && k.start >= a && k.end() <= b) ids << k.id;
+    }
     for (auto &t : p.tracks) {
         if (t.locked) continue;
         int64_t shift = 0;
@@ -368,6 +422,202 @@ void setFormat(Project &p, int w, int h, Rational fps)
             fitFades(c);
         }
     }
+}
+
+// ---------------------------------------------------------------- multicam
+
+QString addMulticam(Project &p, const QString &name, std::vector<Angle> angles)
+{
+    std::erase_if(angles, [&](auto &a) { return !p.findMedia(a.mediaId); });
+    if (angles.empty()) return {};
+    double first = 1e18;
+    for (auto &a : angles) first = std::min(first, a.offset);
+    const Angle *sound = nullptr; // the recording that will be heard falls on a whole frame: the pictures are then at most half a frame away
+    for (auto &a : angles) if (const auto *m = p.findMedia(a.mediaId); m->hasAudio && (!sound || (m->kind == MediaKind::Audio && p.findMedia(sound->mediaId)->kind != MediaKind::Audio))) sound = &a;
+    if (sound) { const double f = (sound->offset - first) * p.fps.value(); first -= (std::ceil(f - 1e-6) - f) / p.fps.value(); }
+    for (auto &a : angles) a.offset -= first;
+    p.multicams.push_back({newId(), name, std::move(angles)});
+    return p.multicams.back().id;
+}
+
+int64_t angleIn(const Project &p, const Clip &c, const Angle &a, int64_t f)
+{
+    const Multicam *m = p.findMulticam(c.camId);
+    const Angle *now = m ? m->find(c.mediaId) : nullptr;
+    // Rounded one by one: going through ten cameras and back never drifts.
+    const int64_t shift = now ? std::llround(now->offset * p.fps.value()) - std::llround(a.offset * p.fps.value()) : 0;
+    return c.in + f - c.start + shift;
+}
+
+bool angleAvailable(const Project &p, const Clip &c, const Angle &a, int64_t f)
+{
+    const MediaItem *m = p.findMedia(a.mediaId);
+    const int64_t in = angleIn(p, c, a, f);
+    return m && m->kind != MediaKind::Audio && in >= 0 && in < std::max<int64_t>(1, p.toFrames(m->duration));
+}
+
+static void copyLook(Clip &to, const Clip &from)
+{
+    to.grade = from.grade; to.key = from.key; to.mask = from.mask; to.trackers = from.trackers; to.lockId = from.lockId;
+    to.x = from.x; to.y = from.y; to.scale = from.scale; to.rotation = from.rotation; to.opacity = from.opacity;
+}
+
+// Two pieces that show the same thing without a break become one again.
+static void joinPieces(const Project &p, Track &t)
+{
+    for (size_t i = 1; i < t.clips.size();) {
+        Clip &a = t.clips[i - 1]; const Clip &b = t.clips[i];
+        Clip k = b; k.id = a.id; k.start = a.start; k.length = a.length; k.in = a.in; k.fadeIn = a.fadeIn; k.fadeOut = a.fadeOut; k.in_ = a.in_; k.out_ = a.out_;
+        const bool same = !a.camId.isEmpty() && p.findMulticam(a.camId) && a.end() == b.start && a.in + a.length == b.in && b.in_.type.isEmpty() && !a.fadeOut && !b.fadeIn && k == a;
+        if (!same) { ++i; continue; }
+        a.length += b.length; a.fadeOut = b.fadeOut; a.out_ = b.out_;
+        t.clips.erase(t.clips.begin() + long(i));
+    }
+}
+
+bool setAngle(Project &p, const QString &clipId, const QString &mediaId, int64_t from)
+{
+    int track = -1;
+    const Clip *c = p.findClip(clipId, &track);
+    const Multicam *m = c ? p.findMulticam(c->camId) : nullptr;
+    const Angle *a = m ? m->find(mediaId) : nullptr;
+    if (!a || p.tracks[size_t(track)].locked || c->mediaId == mediaId) return false;
+    from = std::clamp(from, c->start, c->end() - 1);
+    // This camera may have started later or stopped earlier: keep to what it saw.
+    const MediaItem *file = p.findMedia(mediaId);
+    const int64_t in = angleIn(p, *c, *a, from), length = std::max<int64_t>(1, p.toFrames(file->duration));
+    int64_t begin = from, end = std::min(c->end(), from + length - in);
+    if (in < 0) { if (from != c->start) return false; begin = from - in; }
+    if (file->kind == MediaKind::Audio || begin >= end) return false;
+    Clip n = *c;
+    n.in = angleIn(p, *c, *a, begin);
+    n.id = begin == c->start ? c->id : newId();
+    n.mediaId = mediaId; n.start = begin; n.length = end - begin;
+    if (begin != c->start) { n.fadeIn = 0; n.in_ = {}; }
+    if (end != c->end()) { n.fadeOut = 0; n.out_ = {}; }
+    // Each camera has its own look: take it from the nearest piece that shows it.
+    const Clip *twin = nullptr;
+    for (auto &t : p.tracks) for (auto &k : t.clips)
+        if (k.camId == n.camId && k.mediaId == mediaId && t.video && (!twin || std::abs(k.start - begin) < std::abs(twin->start - begin))) twin = &k;
+    copyLook(n, twin ? *twin : Clip());
+    const QString link = c->linkId, camId = c->camId;
+    auto &t = p.tracks[size_t(track)];
+    fitFades(n);
+    clearRange(t, n.start, n.end());
+    for (auto &k : t.clips) if (k.camId == camId && k.linkId.isEmpty() && k.start == n.end()) k.linkId = link; // the end of the old angle stays in the group
+    t.clips.push_back(n);
+    sortTrack(t);
+    joinPieces(p, t);
+    return true;
+}
+
+static QStringList placeMulticam(Project &p, const Multicam &m, int64_t at, int nth)
+{
+    struct Seen { const Angle *a; const MediaItem *f; int64_t from, to; };
+    std::vector<Seen> video, sound;
+    for (auto &a : m.angles) {
+        const MediaItem *f = p.findMedia(a.mediaId);
+        if (!f) continue;
+        const int64_t s = std::llround(a.offset * p.fps.value()), e = s + std::max<int64_t>(1, p.toFrames(f->duration));
+        if (f->kind == MediaKind::Video) video.push_back({&a, f, s, e});
+        if (f->hasAudio) sound.push_back({&a, f, s, e});
+    }
+    if (video.empty()) return {};
+    int64_t from = INT64_MAX, to = 0;
+    for (auto &v : video) { from = std::min(from, v.from); to = std::max(to, v.to); }
+    Clip c;
+    c.camId = m.id; c.linkId = newId();
+    QStringList ids;
+    at = std::max<int64_t>(0, at);
+    const QString vt = p.tracks[size_t(freeTrack(p, true, nth))].id;
+    auto index = [&p](const QString &id) { for (size_t i = 0; i < p.tracks.size(); ++i) if (p.tracks[i].id == id) return int(i); return 0; };
+    for (int64_t f = from; f < to;) { // the first camera in the list that was filming
+        size_t i = 0;
+        while (i < video.size() && !(video[i].from <= f && video[i].to > f)) ++i;
+        int64_t next = i < video.size() ? video[i].to : to;
+        for (size_t k = 0; k < std::min(i, video.size()); ++k) if (video[k].from > f) next = std::min(next, video[k].from); // a better one starts
+        if (i < video.size()) {
+            c.id = newId(); c.mediaId = video[i].a->mediaId; c.start = at + f - from; c.length = next - f; c.in = f - video[i].from;
+            ids << c.id;
+            place(p, index(vt), c);
+        }
+        f = next;
+    }
+    // One sound for the whole edit: a separate recorder if there is one, else the first camera.
+    const Seen *best = nullptr;
+    for (auto &s : sound) if (!best || (best->f->kind != MediaKind::Audio && s.f->kind == MediaKind::Audio)) best = &s;
+    if (best) {
+        const int64_t s = std::max(from, best->from), e = std::min(to, best->to);
+        if (e > s) {
+            c.id = newId(); c.mediaId = best->a->mediaId; c.start = at + s - from; c.length = e - s; c.in = s - best->from;
+            ids << c.id;
+            place(p, freeTrack(p, false, nth), c);
+        }
+    }
+    return ids;
+}
+
+void setMulticamSound(Project &p, const QString &clipId, const QString &mediaId)
+{
+    const Clip *c = p.findClip(clipId);
+    const Multicam *m = c ? p.findMulticam(c->camId) : nullptr;
+    const Angle *a = m ? m->find(mediaId) : nullptr;
+    const MediaItem *f = a ? p.findMedia(mediaId) : nullptr;
+    if (!f || !f->hasAudio) return;
+    const QString cam = c->camId, link = c->linkId;
+    for (auto &t : p.tracks) {
+        if (t.video || t.locked) continue;
+        for (auto &k : t.clips) {
+            if (k.camId != cam || k.linkId != link || k.mediaId == mediaId) continue;
+            const int64_t length = std::max<int64_t>(1, p.toFrames(f->duration));
+            int64_t in = angleIn(p, k, *a, k.start), start = k.start, end = std::min(k.end(), k.start + length - in);
+            if (in < 0) { start -= in; in = 0; }
+            if (end <= start) continue;
+            k.mediaId = mediaId; k.in = in; k.start = start; k.length = end - start;
+            fitFades(k);
+        }
+    }
+}
+
+int spreadLook(Project &p, const QString &clipId)
+{
+    const Clip *found = p.findClip(clipId);
+    if (!found || found->camId.isEmpty()) return 0;
+    const Clip c = *found;
+    int n = 0;
+    for (auto &t : p.tracks) if (t.video && !t.locked)
+        for (auto &k : t.clips) if (k.camId == c.camId && k.mediaId == c.mediaId && k.id != c.id) { copyLook(k, c); ++n; }
+    return n;
+}
+
+void shiftAngle(Project &p, const QString &camId, const QString &mediaId, double seconds)
+{
+    for (auto &m : p.multicams) {
+        if (m.id != camId) continue;
+        for (auto &a : m.angles) {
+            if (a.mediaId != mediaId) continue;
+            const int64_t was = std::llround(a.offset * p.fps.value());
+            a.offset += seconds;
+            const int64_t by = std::llround(a.offset * p.fps.value()) - was;
+            for (auto &t : p.tracks) for (auto &c : t.clips)
+                if (c.camId == camId && c.mediaId == mediaId) c.in = std::clamp<int64_t>(c.in - by, 0, std::max<int64_t>(0, p.sourceLength(c) - c.length));
+        }
+    }
+}
+
+const Clip *multicamAt(const Project &p, int64_t f)
+{
+    for (auto &t : p.tracks) if (t.video && !t.muted)
+        for (auto &c : t.clips) if (c.start <= f && c.end() > f && p.findMulticam(c.camId)) return &c;
+    return nullptr;
+}
+
+void removeMedia(Project &p, const QStringList &ids)
+{
+    for (auto &t : p.tracks) std::erase_if(t.clips, [&](auto &c) { return c.kind == ClipKind::Media && (ids.contains(c.mediaId) || (!c.camId.isEmpty() && ids.contains(c.camId))); });
+    std::erase_if(p.media, [&](auto &m) { return ids.contains(m.id); });
+    for (auto &m : p.multicams) std::erase_if(m.angles, [&](auto &a) { return ids.contains(a.mediaId); });
+    std::erase_if(p.multicams, [&](auto &m) { return m.angles.empty() || ids.contains(m.id); });
 }
 
 int64_t snap(const Project &p, int64_t f, int64_t tol, const QStringList &ignore, int64_t extra, bool *hit)

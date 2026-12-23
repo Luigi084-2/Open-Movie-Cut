@@ -107,12 +107,85 @@ QPointF PreviewCanvas::gripAt(const Clip &c, const Mask &m, Grip g) const
     return top + d / std::max(1.0, std::hypot(d.x(), d.y())) * 26; // always at the same distance on the screen
 }
 
+QTransform PreviewCanvas::maskToView(const Clip &c, const Mask &m) const
+{
+    const QSizeF s = sourceSize(m_doc->project(), c);
+    QTransform box; box.translate(m.x * s.width(), m.y * s.height()); box.rotate(m.rotation); box.scale(m.w * s.width() / 2, m.h * s.height() / 2);
+    return box * sourceToView(c);
+}
+
+int PreviewCanvas::pointUnder(QPointF at) const
+{
+    const Clip *c = active();
+    if (!c || c->mask.shape != MaskShape::Free || c->object) return -1;
+    const Mask m = maskAt(m_doc->project(), *c, m_frame);
+    const QTransform t = maskToView(*c, m);
+    for (size_t i = 0; i < m.points.size(); ++i) { const QPointF d = t.map(m.points[i]) - at; if (std::hypot(d.x(), d.y()) < 9) return int(i); }
+    return -1;
+}
+
+void PreviewCanvas::drawMask()
+{
+    const Clip *c = active();
+    if (!c || c->object || sourceSize(m_doc->project(), *c).isEmpty()) return;
+    m_drawing = true; m_drawn.clear();
+    setCursor(Qt::CrossCursor); setFocus(); setMouseTracking(true); update();
+}
+
+void PreviewCanvas::finishMask(bool keep)
+{
+    m_drawing = false; unsetCursor(); update();
+    const Clip *c = active();
+    if (!keep || m_drawn.size() < 3 || !c) return;
+    const QSizeF s = sourceSize(m_doc->project(), *c);
+    const QTransform inv = sourceToView(*c).inverted();
+    QPolygonF poly;
+    for (auto &q : m_drawn) poly << inv.map(q);
+    const QRectF b = poly.boundingRect();
+    if (b.width() < 1 || b.height() < 1) return;
+    Mask m = c->mask;
+    m.shape = MaskShape::Free; m.rotation = 0;
+    m.x = b.center().x() / s.width(); m.y = b.center().y() / s.height(); m.w = b.width() / s.width(); m.h = b.height() / s.height();
+    m.points.clear();
+    for (auto &q : poly) m.points.push_back({(q.x() - b.center().x()) * 2 / b.width(), (q.y() - b.center().y()) * 2 / b.height()});
+    m_doc->apply(tr("Mask"), [&](Project &p) { p.findClip(m_clip)->mask = maskFromFrame(m_doc->project(), *c, m_frame, m); });
+}
+
+void PreviewCanvas::mouseDoubleClickEvent(QMouseEvent *e)
+{
+    if (m_drawing) { if (e->button() == Qt::LeftButton) finishMask(true); return; }
+    // On the outline of a drawn mask: one more point.
+    const Clip *c = active();
+    if (e->button() == Qt::LeftButton && c && c->mask.shape == MaskShape::Free && int(c->mask.points.size()) < kMaskPoints && pointUnder(e->position()) < 0) {
+        const Mask m = maskAt(m_doc->project(), *c, m_frame);
+        const QTransform t = maskToView(*c, m);
+        const auto line = m.outline();
+        const size_t per = std::max<size_t>(1, line.size() / m.points.size());
+        double best = 10; size_t after = 0; bool hit = false;
+        for (size_t i = 0; i < line.size(); ++i) {
+            const QPointF a = t.map(line[i]), b = t.map(line[(i + 1) % line.size()]), k = b - a, w = e->position() - a;
+            const double u = std::clamp((w.x() * k.x() + w.y() * k.y()) / std::max(1e-6, k.x() * k.x() + k.y() * k.y()), 0.0, 1.0);
+            const QPointF d = w - k * u;
+            if (std::hypot(d.x(), d.y()) < best) { best = std::hypot(d.x(), d.y()); after = i / per; hit = true; }
+        }
+        if (hit) {
+            const QPointF at = t.inverted().map(e->position());
+            m_dragging = false; m_grip = Grip::None;
+            m_doc->cancelPreview();
+            m_doc->apply(tr("Mask"), [&](Project &p) { auto &v = p.findClip(m_clip)->mask.points; v.insert(v.begin() + long(std::min(after + 1, v.size())), at); });
+            return;
+        }
+    }
+    mousePressEvent(e);
+}
+
 PreviewCanvas::Grip PreviewCanvas::gripUnder(QPointF at) const
 {
+    if (pointUnder(at) >= 0) return Grip::Point;
     const Clip *c = active();
     if (!c || c->mask.shape == MaskShape::None || c->object || sourceSize(m_doc->project(), *c).isEmpty()) return Grip::None;
     const Mask m = maskAt(m_doc->project(), *c, m_frame);
-    for (Grip g : {Grip::Turn, Grip::Width, Grip::Height, Grip::Centre}) { const QPointF d = gripAt(*c, m, g) - at; if (std::hypot(d.x(), d.y()) < 11) return g; }
+    for (Grip g : {Grip::Turn, Grip::Width, Grip::Height, Grip::Centre}) { if (m.shape == MaskShape::Free && (g == Grip::Width || g == Grip::Height)) continue; const QPointF d = gripAt(*c, m, g) - at; if (std::hypot(d.x(), d.y()) < 11) return g; }
     return Grip::None;
 }
 
@@ -123,6 +196,13 @@ void PreviewCanvas::dragMask(QPointF at)
     const QSizeF s = sourceSize(m_base, *c);
     const QTransform inv = sourceToView(*c).inverted();
     Mask m = maskAt(m_base, *c, m_frame);
+    if (m_grip == Grip::Point) {
+        Project p = m_base;
+        auto &v = p.findClip(m_clip)->mask.points;
+        if (size_t(m_point) < v.size()) v[size_t(m_point)] = maskToView(*c, m).inverted().map(at);
+        m_doc->preview(std::move(p));
+        return;
+    }
     const QPointF q = inv.map(at) - QPointF(m.x * s.width(), m.y * s.height()); // from the centre, in source pixels
     const double a = m.rotation * 3.14159265358979 / 180;
     if (m_grip == Grip::Centre) { m.x += q.x() / s.width(); m.y += q.y() / s.height(); }
@@ -161,24 +241,49 @@ void PreviewCanvas::paintEvent(QPaintEvent *)
             p.drawPolygon(poly);
             p.drawText(poly.boundingRect().topLeft() + QPointF(2, -4), t.name);
         }
-    if (const Clip *c = active(); c && !m_asking && !m_playing && !c->object && c->mask.shape != MaskShape::None && !sourceSize(m_doc->project(), *c).isEmpty()) {
+    if (const Clip *c = active(); c && !m_asking && !m_drawing && !m_playing && !c->object && c->mask.shape != MaskShape::None && !sourceSize(m_doc->project(), *c).isEmpty()) {
         const Mask m = maskAt(m_doc->project(), *c, m_frame);
         const QSizeF s = sourceSize(m_doc->project(), *c);
         QTransform box; box.translate(m.x * s.width(), m.y * s.height()); box.rotate(m.rotation);
         const QRectF b(-m.w * s.width() / 2, -m.h * s.height() / 2, m.w * s.width(), m.h * s.height());
         QPainterPath shape;
-        if (m.shape == MaskShape::Ellipse) shape.addEllipse(b); else shape.addRect(b);
-        shape = (box * sourceToView(*c)).map(shape);
+        if (m.shape == MaskShape::Free) {
+            QPolygonF line;
+            for (auto &q : m.outline()) line << q;
+            shape.addPolygon(line); shape.closeSubpath();
+            shape = maskToView(*c, m).map(shape);
+        } else {
+            if (m.shape == MaskShape::Ellipse) shape.addEllipse(b); else shape.addRect(b);
+            shape = (box * sourceToView(*c)).map(shape);
+        }
         p.setBrush(Qt::NoBrush);
         p.setPen(QPen(QColor(0, 0, 0, 150), 3)); p.drawPath(shape);
         p.setPen(QPen(theme::accent, 1.5)); p.drawPath(shape);
         const QPointF turn = gripAt(*c, m, Grip::Turn), d = turn - gripAt(*c, m, Grip::Centre);
         p.drawLine(turn, turn - d / std::max(1.0, std::hypot(d.x(), d.y())) * 26);
         p.setPen(QPen(theme::bg, 1.5)); p.setBrush(theme::accent);
-        for (Grip g : {Grip::Centre, Grip::Width, Grip::Height, Grip::Turn}) p.drawEllipse(gripAt(*c, m, g), 6, 6);
+        if (m.shape == MaskShape::Free) {
+            for (Grip g : {Grip::Centre, Grip::Turn}) p.drawEllipse(gripAt(*c, m, g), 6, 6);
+            p.setBrush(Qt::white);
+            for (auto &q : m.points) p.drawEllipse(maskToView(*c, m).map(q), 4.5, 4.5);
+        } else for (Grip g : {Grip::Centre, Grip::Width, Grip::Height, Grip::Turn}) p.drawEllipse(gripAt(*c, m, g), 6, 6);
         p.setBrush(Qt::NoBrush);
     }
     if (const Clip *c = object(); c && !m_asking && !m_playing) { p.save(); p.setClipRect(r); m_handles.draw(p, *c->object, context(*c)); p.restore(); }
+    if (m_drawing) {
+        p.setPen(QPen(QColor(0, 0, 0, 150), 3)); QPolygonF line; for (auto &q : m_drawn) line << q;
+        if (!line.isEmpty()) line << m_mouse;
+        p.setBrush(Qt::NoBrush); p.drawPolyline(line); p.setPen(QPen(theme::accent, 1.5)); p.drawPolyline(line);
+        p.setPen(QPen(theme::bg, 1.5));
+        for (size_t i = 0; i < m_drawn.size(); ++i) { p.setBrush(i ? QColor(Qt::white) : theme::accent); p.drawEllipse(m_drawn[i], i ? 4.5 : 6.5, i ? 4.5 : 6.5); }
+        p.setPen(Qt::white); QFont f = font(); f.setBold(true); p.setFont(f);
+        const QRectF bar(r.left(), r.top() + 8, r.width(), 24);
+        const QString help = tr("Click around the area; click the first point to close (Esc to cancel)");
+        const double tw = p.fontMetrics().horizontalAdvance(help) + 20;
+        p.setBrush(QColor(0, 0, 0, 170)); p.setPen(Qt::NoPen); p.drawRoundedRect(QRectF(bar.center().x() - tw / 2, bar.top(), tw, 24), 6, 6);
+        p.setPen(Qt::white); p.drawText(bar, Qt::AlignCenter, help);
+        p.setBrush(Qt::NoBrush);
+    }
     if (m_asking) {
         p.setPen(Qt::NoPen); p.setBrush(QColor(0, 0, 0, 110));
         QPainterPath veil; veil.addRect(r); QPainterPath hole; hole.addRect(m_region); p.drawPath(veil.subtracted(hole));
@@ -193,13 +298,25 @@ void PreviewCanvas::paintEvent(QPaintEvent *)
     }
 }
 
-void PreviewCanvas::askRegion(bool on) { m_asking = on; placeTools(); m_region = {}; setCursor(on ? Qt::CrossCursor : Qt::ArrowCursor); if (on) setFocus(); update(); }
+void PreviewCanvas::askRegion(bool on) { m_drawing = false; m_asking = on; placeTools(); m_region = {}; setCursor(on ? Qt::CrossCursor : Qt::ArrowCursor); if (on) setFocus(); update(); }
 
-void PreviewCanvas::keyPressEvent(QKeyEvent *e) { if (m_asking && e->key() == Qt::Key_Escape) askRegion(false); else e->ignore(); }
+void PreviewCanvas::keyPressEvent(QKeyEvent *e) { if (m_drawing && e->key() == Qt::Key_Escape) finishMask(false); else if (m_drawing && (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter)) finishMask(true); else if (m_asking && e->key() == Qt::Key_Escape) askRegion(false); else e->ignore(); }
 
 void PreviewCanvas::mousePressEvent(QMouseEvent *e)
 {
     if (m_asking) { m_press = e->position(); m_region = {}; return; }
+    if (m_drawing) {
+        if (e->button() == Qt::RightButton) { if (!m_drawn.empty()) m_drawn.pop_back(); update(); return; }
+        const QPointF d = m_drawn.empty() ? QPointF(99, 99) : m_drawn.front() - e->position();
+        if (m_drawn.size() > 2 && std::hypot(d.x(), d.y()) < 11) { finishMask(true); return; }
+        m_drawn.push_back(e->position()); m_mouse = e->position();
+        if (int(m_drawn.size()) == kMaskPoints) finishMask(true); else update();
+        return;
+    }
+    if (const int k = pointUnder(e->position()); e->button() == Qt::RightButton && k >= 0) { // one point less
+        if (active()->mask.points.size() > 3) m_doc->apply(tr("Mask"), [&](Project &p) { auto &v = p.findClip(m_clip)->mask.points; v.erase(v.begin() + k); });
+        return;
+    }
     if (const Clip *c = object()) {
         m_base = m_doc->project();
         const auto x = context(*c);
@@ -221,11 +338,13 @@ void PreviewCanvas::mousePressEvent(QMouseEvent *e)
     m_press = e->position();
     m_dragging = true;
     m_grip = gripUnder(m_press);
+    m_point = pointUnder(m_press);
     setCursor(m_grip == Grip::None ? Qt::SizeAllCursor : Qt::ClosedHandCursor);
 }
 
 void PreviewCanvas::mouseMoveEvent(QMouseEvent *e)
 {
+    if (m_drawing) { m_mouse = e->position(); update(); return; }
     if (m_asking) { if (e->buttons() & Qt::LeftButton) { m_region = QRectF(m_press, e->position()).normalized().intersected(target()); update(); } return; }
     if (const Clip *c = object()) {
         const auto x = context(*c);

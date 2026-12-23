@@ -47,6 +47,7 @@ void MediaBin::rebuild()
 {
     QStringList ids;
     for (auto &m : m_doc->project().media) ids << m.id;
+    for (auto &m : m_doc->project().multicams) ids << m.id;
     if (ids == m_ids) return;
     m_ids = ids;
     clear();
@@ -62,6 +63,11 @@ void MediaBin::rebuild()
         if (!QFileInfo::exists(m.path)) { tip += "\n" + tr("File not found"); i->setForeground(theme::pink); }
         i->setToolTip(tip);
     }
+    for (auto &m : m_doc->project().multicams) {
+        auto *i = new QListWidgetItem(m.name, this);
+        i->setData(Qt::UserRole, m.id);
+        i->setToolTip(tr("Multicam, %n angle(s)", nullptr, int(m.angles.size())));
+    }
     refreshIcons();
 }
 
@@ -69,6 +75,27 @@ void MediaBin::refreshIcons()
 {
     for (int n = 0; n < count(); ++n) {
         const auto *m = m_doc->project().findMedia(item(n)->data(Qt::UserRole).toString());
+        if (const auto *cam = m ? nullptr : m_doc->project().findMulticam(item(n)->data(Qt::UserRole).toString())) { // up to four angles
+            QPixmap px(kIcon * 2);
+            px.setDevicePixelRatio(2);
+            px.fill(theme::raised);
+            QPainter p(&px);
+            p.setRenderHint(QPainter::SmoothPixmapTransform);
+            int k = 0;
+            for (auto &a : cam->angles) {
+                const auto *f = m_doc->project().findMedia(a.mediaId);
+                if (!f || f->kind == MediaKind::Audio || k > 3) continue;
+                const QRectF r(2 + (k % 2) * 63, 2 + (k / 2) * 35, 61, 33);
+                p.fillRect(r, Qt::black);
+                if (const QImage im = m_assets->thumbnail(*f, std::min(1.0, f->duration / 3)); !im.isNull()) {
+                    const QSizeF s = QSizeF(im.size()).scaled(r.size(), Qt::KeepAspectRatio);
+                    p.drawImage(QRectF(r.center().x() - s.width() / 2, r.center().y() - s.height() / 2, s.width(), s.height()), im);
+                }
+                ++k;
+            }
+            p.end();
+            item(n)->setIcon(QIcon(px));
+        }
         if (!m) continue;
         QPixmap px(kIcon * 2);
         px.setDevicePixelRatio(2);
@@ -173,6 +200,7 @@ void MediaBin::contextMenuEvent(QContextMenuEvent *e)
     QMenu m;
     auto *i = itemAt(e->pos());
     if (i) m.addAction(tr("Add at the playhead"), this, [this, i] { emit addRequested(i->data(Qt::UserRole).toString()); });
+    if (selectedItems().size() > 1) m.addAction(theme::icon("angles"), tr("Create a multicam, lined up by the sound"), this, &MediaBin::multicamRequested);
     m.addAction(theme::icon("import"), tr("Import…"), this, &MediaBin::importRequested);
     if (i) { m.addSeparator(); m.addAction(theme::icon("delete"), tr("Remove from project"), this, &MediaBin::removeRequested); }
     m.exec(e->globalPos());

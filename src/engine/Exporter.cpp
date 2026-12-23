@@ -11,6 +11,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QtEndian>
 #include <cmath>
 #include <future>
 
@@ -25,6 +26,7 @@ const Spec kEncoders[] = {
     {"hevc_vaapi", "H.265 (VAAPI)", true}, {"libx265", "H.265 (x265, CPU)", false},
     {"av1_nvenc", "AV1 (NVIDIA NVENC)", true}, {"av1_amf", "AV1 (AMD AMF)", true}, {"av1_qsv", "AV1 (Intel Quick Sync)", true},
     {"av1_vaapi", "AV1 (VAAPI)", true}, {"libsvtav1", "AV1 (SVT-AV1, CPU)", false},
+    {"seq_png", "PNG", false}, {"seq_tiff", "TIFF", false}, {"seq_exr", "OpenEXR", false},
     {"prores_hq", "ProRes 422 HQ", false}, {"prores_4444", "ProRes 4444", false}, {"dnxhr_hqx", "DNxHR HQX", false},
 };
 
@@ -47,6 +49,7 @@ std::vector<EncoderInfo> availableEncoders()
     std::vector<std::future<bool>> tests;
     for (auto &s : kEncoders) for (int depth : {8, 10})
         tests.push_back(std::async(std::launch::async, [&s, depth] {
+            if (sequenceCodec(s.id)) return true;
             if (depth > 8 && !canTenBits(s.id)) return false;
             VideoEncoder e;
             if (e.open(s.id, 640, 480, {30, 1}, 23, false, 0, depth) < 0) return false;
@@ -103,6 +106,105 @@ void Exporter::start(Snapshot p, ExportSettings s)
     });
 }
 
+QString sequenceFolder(const QString &path) { const QFileInfo f(path); return f.absolutePath() + "/" + f.completeBaseName(); }
+
+bool Exporter::writePicture(const QImage &picture, const QString &path, bool alpha, bool hdr)
+{
+    const QString ext = fi_suffix(path);
+    const bool exr = ext == "exr", png = ext == "png";
+    // EXR keeps colours multiplied by the alpha; the others want them plain.
+    const QImage im = picture.convertToFormat(exr ? QImage::Format_RGBA64_Premultiplied : QImage::Format_RGBA64);
+    const AVCodec *enc = avcodec_find_encoder(exr ? AV_CODEC_ID_EXR : png ? AV_CODEC_ID_PNG : AV_CODEC_ID_TIFF);
+    if (!enc || im.isNull()) return false;
+    ff::Codec c(avcodec_alloc_context3(enc));
+    c->width = im.width(); c->height = im.height(); c->time_base = {1, 25}; c->thread_count = 1;
+    c->pix_fmt = exr ? (alpha ? AV_PIX_FMT_GBRAPF32 : AV_PIX_FMT_GBRPF32) : png ? (alpha ? AV_PIX_FMT_RGBA64BE : AV_PIX_FMT_RGB48BE) : (alpha ? AV_PIX_FMT_RGBA64LE : AV_PIX_FMT_RGB48LE);
+    if (exr) { av_opt_set(c->priv_data, "compression", "zip16", 0); av_opt_set(c->priv_data, "format", "half", 0); }
+    else if (!png) av_opt_set(c->priv_data, "compression_algo", "deflate", 0);
+    else c->compression_level = 3;
+    if (avcodec_open2(c.get(), enc, nullptr) < 0) return false;
+    ff::Frame f(av_frame_alloc());
+    f->format = c->pix_fmt; f->width = im.width(); f->height = im.height();
+    if (av_frame_get_buffer(f.get(), 0) < 0) return false;
+    // One table for the light of standard colours; HDR mixes the channels and is computed.
+    static const std::vector<float> table = [] { std::vector<float> t(65536); for (int i = 0; i < 65536; ++i) { const double v[3] = {i / 65535.0, i / 65535.0, i / 65535.0}; double o[3]; signalToLight(false, v, o); t[size_t(i)] = float(o[0]); } return t; }();
+    for (int y = 0; y < im.height(); ++y) {
+        const auto *s = reinterpret_cast<const quint16 *>(im.constScanLine(y));
+        if (!exr) {
+            auto *d = reinterpret_cast<quint16 *>(f->data[0] + ptrdiff_t(y) * f->linesize[0]);
+            for (int x = 0; x < im.width(); ++x, s += 4) for (int k = 0; k < (alpha ? 4 : 3); ++k) *d++ = png ? qToBigEndian(s[k]) : s[k];
+            continue;
+        }
+        float *p[4]; // G B R A
+        for (int k = 0; k < (alpha ? 4 : 3); ++k) p[k] = reinterpret_cast<float *>(f->data[k] + ptrdiff_t(y) * f->linesize[k]);
+        for (int x = 0; x < im.width(); ++x, s += 4) {
+            const float a = alpha ? float(s[3]) / 65535.f : 1.f;
+            float o[3] = {};
+            if (a > 0) {
+                const double u[3] = {std::min(1.0, s[0] / 65535.0 / a), std::min(1.0, s[1] / 65535.0 / a), std::min(1.0, s[2] / 65535.0 / a)};
+                if (hdr) { double l[3]; signalToLight(true, u, l); for (int k = 0; k < 3; ++k) o[k] = float(l[k]) * a; }
+                else for (int k = 0; k < 3; ++k) o[k] = table[size_t(u[k] * 65535 + .5)] * a;
+            }
+            p[0][x] = o[1]; p[1][x] = o[2]; p[2][x] = o[0]; if (alpha) p[3][x] = a;
+        }
+    }
+    ff::Packet pkt(av_packet_alloc());
+    if (avcodec_send_frame(c.get(), f.get()) < 0 || avcodec_send_frame(c.get(), nullptr) < 0 || avcodec_receive_packet(c.get(), pkt.get()) < 0) return false;
+    QFile out(path);
+    return out.open(QIODevice::WriteOnly) && out.write(reinterpret_cast<const char *>(pkt->data), pkt->size) == pkt->size && out.flush();
+}
+
+// Numbered pictures, and the sound beside them in a WAV file.
+bool Exporter::runSequence(Project p, ExportSettings s, QString *error)
+{
+    auto fail = [&](const QString &m) { if (error) *error = m; return false; };
+    for (auto &t : p.tracks)
+        for (auto &c : t.clips) if (const auto *m = !t.muted ? p.findMedia(c.mediaId) : nullptr; m && !QFileInfo::exists(m->path)) return fail(tr("File not found: %1").arg(QDir::toNativeSeparators(m->path)));
+    const QString folder = sequenceFolder(s.path), name = QFileInfo(s.path).completeBaseName(), ext = sequenceSuffix(s.encoder);
+    if (QDir d(folder); d.exists() && !d.isEmpty()) return fail(tr("The folder \"%1\" already contains files; choose another name.").arg(QDir::toNativeSeparators(folder)));
+    if (!QDir().mkpath(folder)) return fail(tr("Cannot write the file: %1").arg(QDir::toNativeSeparators(folder)));
+    const bool exr = ext == "exr";
+    // PNG and TIFF are looked at as they are: standard colours. EXR carries the light, HDR included.
+    const Finish finish{true, p.hdr && !exr ? viewLut(View::Sdr) : nullptr};
+    const bool alpha = s.alpha && !finish.view;
+    const QSize size(std::max(16, s.width), std::max(16, s.height));
+    struct Shot { int64_t n; QImage image; };
+    Queue<std::vector<Item>> layers(2);
+    Queue<Shot> shots(4);
+    FrameRenderer renderer(Compositor::create());
+    renderer.setDeep(true);
+    std::atomic<bool> bad{false};
+    std::atomic<int64_t> done{0};
+    const int64_t total = s.to - s.from;
+    QElapsedTimer clock; clock.start();
+    std::thread decode([&] {
+        for (int64_t i = s.from; i < s.to && !m_cancel && !bad; ++i) if (!layers.push(renderer.gather(p, i, size))) break;
+        layers.close();
+    });
+    std::thread composite([&] {
+        int64_t n = 0;
+        while (auto l = layers.pop()) if (!shots.push({n++, renderer.compose(size, *l, finish)})) break;
+        shots.close();
+    });
+    std::vector<std::thread> writers;
+    for (unsigned i = 0; i < std::max(1u, std::thread::hardware_concurrency()); ++i)
+        writers.emplace_back([&] {
+            while (auto k = shots.pop()) {
+                if (m_cancel || bad) { layers.abort(); shots.abort(); break; }
+                if (!writePicture(k->image, QString("%1/%2.%3.%4").arg(folder, name).arg(k->n + 1, 5, 10, QChar('0')).arg(ext), alpha, p.hdr)) { bad = true; layers.abort(); shots.abort(); break; }
+                emit progress(++done, total, double(done) * 1000 / std::max<qint64>(1, clock.elapsed()));
+            }
+        });
+    decode.join(); composite.join();
+    for (auto &w : writers) w.join();
+    if (m_cancel) return fail(tr("Export cancelled."));
+    if (bad) return fail(tr("Cannot write the pictures. Is the disk full?"));
+    bool sound = false;
+    for (auto &t : p.tracks) sound |= !t.video && !t.muted && !t.clips.empty();
+    if (sound) { s.video = false; s.audioCodec = "pcm"; s.path = folder + "/" + name + ".wav"; return run(p, s, error); }
+    return true;
+}
+
 bool Exporter::run(const Project &project, ExportSettings s, QString *error)
 {
     Project p = project;
@@ -113,6 +215,7 @@ bool Exporter::run(const Project &project, ExportSettings s, QString *error)
     const int64_t total = s.to - s.from;
     auto fail = [&](const QString &m) { if (error) *error = m; return false; };
     if (total <= 0) return fail(tr("The timeline is empty."));
+    if (s.video && sequenceCodec(s.encoder)) return runSequence(std::move(p), s, error);
     if (masterCodec(s.encoder)) s.depth = 10;
     else if (!canTenBits(s.encoder)) s.depth = 8;
     const Range range = !p.hdr || s.depth < 10 || s.range == "sdr" ? Range::Sdr : s.range == "pq" ? Range::Pq : Range::Hlg;

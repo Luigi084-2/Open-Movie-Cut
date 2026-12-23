@@ -53,6 +53,7 @@ struct Clip {
     QString linkId;              // clips sharing a linkId are edited together
     ClipKind kind = ClipKind::Media;
     QString mediaId;
+    QString camId;               // multicam it comes from; mediaId is then the chosen angle
     int64_t start = 0, length = 0; // timeline frames
     int64_t in = 0;              // offset in the source, in timeline frames
     int64_t fadeIn = 0, fadeOut = 0;
@@ -86,16 +87,27 @@ struct Track {
     bool operator==(const Track &) const = default;
 };
 
+// Several recordings of the same moment. Offsets are in seconds, from a common origin.
+struct Angle { QString mediaId; double offset = 0; bool operator==(const Angle &) const = default; };
+struct Multicam {
+    QString id, name;
+    std::vector<Angle> angles;
+    const Angle *find(const QString &mediaId) const { for (auto &a : angles) if (a.mediaId == mediaId) return &a; return nullptr; }
+    bool operator==(const Multicam &) const = default;
+};
+
 struct Project {
     int width = 1920, height = 1080;
     Rational fps{25, 1};
     int sampleRate = 48000;
     bool hdr = false;            // Rec.2020 HLG instead of Rec.709
     std::vector<MediaItem> media;
+    std::vector<Multicam> multicams;
     std::vector<Track> tracks;   // display order: top video track first, then audio
 
     static Project createDefault();
     const MediaItem *findMedia(const QString &id) const;
+    const Multicam *findMulticam(const QString &id) const;
     const Clip *findClip(const QString &id, int *track = nullptr) const;
     Clip *findClip(const QString &id, int *track = nullptr);
     int64_t duration() const;    // frames

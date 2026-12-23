@@ -125,6 +125,19 @@ std::vector<float> effectParams(const Project &p, const Clip &c, QSizeF im, int6
         const double w = std::max(1.0, m.w * im.width() / 2), h = std::max(1.0, m.h * im.height() / 2);
         set(65, int(m.shape)); set(66, m.x * im.width()); set(67, m.y * im.height()); set(68, w); set(69, h);
         set(70, m.rotation * 3.14159265358979 / 180); set(71, m.feather * 2 * std::min(w, h)); set(72, m.invert); set(73, m.colourOnly);
+        if (m.shape == MaskShape::Free) {
+            const auto o = m.outline();
+            double box[4] = {1e9, 1e9, -1e9, -1e9};
+            int n = 0;
+            for (auto &q : o) {
+                if (n == 64) break;
+                const double x = q.x() * w, y = q.y() * h;
+                set(80 + n * 2, x); set(81 + n * 2, y); ++n;
+                box[0] = std::min(box[0], x); box[1] = std::min(box[1], y); box[2] = std::max(box[2], x); box[3] = std::max(box[3], y);
+            }
+            set(75, n);
+            for (int i = 0; i < 4; ++i) set(76 + i, box[i]);
+        }
     }
     return v;
 }

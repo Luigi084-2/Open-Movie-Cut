@@ -6,6 +6,7 @@
 #include "media/Proxies.h"
 #include "ui/TimelineWidget.h"
 #include "update/Updater.h"
+#include <QDockWidget>
 #include <QMainWindow>
 #include <QPointer>
 #include <QThread>
@@ -14,6 +15,7 @@
 class QLabel;
 
 namespace omc {
+class AnglesPanel;
 class EffectsPanel;
 class Inspector;
 class MediaBin;
@@ -47,6 +49,9 @@ private:
     void paste();
     void jumpToCut(int direction);
     void showExport();
+    void createMulticam();
+    void showAngle(int n, bool wholeClip);
+    void editMulticam(const QString &name, int angle, const std::function<void(Project &, const Clip &, const QString &media)> &);
     void importSequence();
     void importSubtitles(QString file = {});
     void exportSubtitles();
@@ -72,6 +77,9 @@ private:
     TimelineWidget *m_timeline;
     MediaBin *m_bin;
     EffectsPanel *m_effects;
+    AnglesPanel *m_angles;
+    QDockWidget *m_anglesDock;
+    QList<QAction *> m_angleKeys;
     Inspector *m_inspector;
     PreviewPanel *m_preview;
     QMenu *m_recent = nullptr, *m_clipMenu = nullptr;

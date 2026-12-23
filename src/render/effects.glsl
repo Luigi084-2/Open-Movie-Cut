@@ -50,11 +50,28 @@ vec4 toProject(vec4 c) { // colours of the source -> colours of the project
     return vec4(mix(lo, hi, f.z) * c.w, c.w);
 }
 
+float outlineDist(vec2 q, float away) { // distance to the drawn outline, negative inside
+    if (q.x < P(76) - away || q.y < P(77) - away || q.x > P(78) + away || q.y > P(79) + away) return away;
+    int n = int(P(75));
+    vec2 b = vec2(P(78 + n * 2), P(79 + n * 2));
+    float d = 1.0e12; float s = 1.0;
+    for (int i = 0; i < n; ++i) {
+        vec2 a = vec2(P(80 + i * 2), P(81 + i * 2));
+        vec2 k = b - a; vec2 w = q - a;
+        vec2 r = w - k * clamp(dot(w, k) / max(dot(k, k), 1.0e-6), 0.0, 1.0);
+        d = min(d, dot(r, r));
+        bool up = q.y >= a.y; bool down = q.y < b.y; bool side = k.x * w.y > k.y * w.x;
+        if ((up && down && side) || (!up && !down && !side)) s = -s;
+        b = a;
+    }
+    return s * sqrt(d);
+}
+
 float maskAt(vec2 e) { // 1 inside the shape drawn by the user, 0 outside
     vec2 q = rot2(e - vec2(P(66), P(67)), -P(70)); vec2 h = vec2(P(68), P(69));
     vec2 a = abs(q);
-    float d = P(65) > 1.5 ? (length(a / h) - 1.0) * min(h.x, h.y) : max(a.x - h.x, a.y - h.y);
     float f = max(P(71), 1.0);
+    float d = P(65) > 2.5 ? outlineDist(q, f) : P(65) > 1.5 ? (length(a / h) - 1.0) * min(h.x, h.y) : max(a.x - h.x, a.y - h.y);
     float m = 1.0 - smoothstep(-0.5 * f, 0.5 * f, d);
     return P(72) > 0.5 ? 1.0 - m : m;
 }

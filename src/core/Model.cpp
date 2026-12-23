@@ -10,7 +10,7 @@
 
 namespace omc {
 
-static constexpr int kFormatVersion = 4;
+static constexpr int kFormatVersion = 5;
 
 QString newId() { return QUuid::createUuid().toString(QUuid::Id128); }
 
@@ -58,6 +58,12 @@ const MediaItem *Project::findMedia(const QString &id) const
     return nullptr;
 }
 
+const Multicam *Project::findMulticam(const QString &id) const
+{
+    if (!id.isEmpty()) for (auto &m : multicams) if (m.id == id) return &m;
+    return nullptr;
+}
+
 const Clip *Project::findClip(const QString &id, int *track) const
 {
     for (size_t t = 0; t < tracks.size(); ++t)
@@ -93,6 +99,7 @@ static QJsonObject clipToJson(const Clip &c)
                   {"fadeIn", double(c.fadeIn)}, {"fadeOut", double(c.fadeOut)}, {"opacity", c.opacity},
                   {"volume", c.volume}, {"x", c.x}, {"y", c.y}, {"scale", c.scale}, {"rotation", c.rotation}};
     if (!c.linkId.isEmpty()) o["link"] = c.linkId;
+    if (!c.camId.isEmpty()) o["multicam"] = c.camId;
     if (c.key != Key()) o["key"] = toJson(c.key);
     if (c.mask.shape != MaskShape::None) o["mask"] = toJson(c.mask);
     if (!c.grade.neutral()) o["grade"] = toJson(c.grade);
@@ -117,7 +124,7 @@ static Clip clipFromJson(const QJsonObject &o)
     c.id = o["id"].toString(); if (c.id.isEmpty()) c.id = newId();
     c.linkId = o["link"].toString();
     c.kind = o["type"].toString() == "title" ? ClipKind::Title : ClipKind::Media;
-    c.mediaId = o["media"].toString();
+    c.mediaId = o["media"].toString(); c.camId = o["multicam"].toString();
     c.start = i("start"); c.length = std::max<int64_t>(1, i("length")); c.in = i("in");
     c.fadeIn = std::min(i("fadeIn"), c.length); c.fadeOut = std::min(i("fadeOut"), c.length - c.fadeIn);
     c.opacity = std::clamp(o["opacity"].toDouble(1), 0.0, 1.0);
@@ -159,7 +166,13 @@ QJsonObject Project::toJson(const QString &dir) const
         for (auto &c : t.clips) cs.append(clipToJson(c));
         ts.append(QJsonObject{{"id", t.id}, {"name", t.name}, {"video", t.video}, {"muted", t.muted}, {"locked", t.locked}, {"subtitles", t.subtitles}, {"clips", cs}});
     }
-    return {{"format", "open-movie-cut"}, {"version", kFormatVersion}, {"width", width}, {"height", height},
+    QJsonArray cams;
+    for (auto &m : multicams) {
+        QJsonArray a;
+        for (auto &k : m.angles) a.append(QJsonObject{{"media", k.mediaId}, {"offset", k.offset}});
+        cams.append(QJsonObject{{"id", m.id}, {"name", m.name}, {"angles", a}});
+    }
+    return {{"multicams", cams}, {"format", "open-movie-cut"}, {"version", kFormatVersion}, {"width", width}, {"height", height},
             {"fpsNum", fps.num}, {"fpsDen", fps.den}, {"sampleRate", sampleRate}, {"hdr", hdr}, {"media", ms}, {"tracks", ts}};
 }
 
@@ -197,6 +210,13 @@ bool Project::fromJson(const QJsonObject &o, Project &out, QString *error, const
         m.sampleRate = j["sampleRate"].toInt(); m.bits = j["bits"].toInt(); m.codec = j["codec"].toString();
         m.colour = j["colour"].toString("rec709"); m.depth = std::clamp(j["depth"].toInt(8), 1, 32); m.sequence = j["sequence"].toBool();
         p.media.push_back(m);
+    }
+    for (auto v : o["multicams"].toArray()) {
+        const auto j = v.toObject();
+        Multicam m{j["id"].toString(), j["name"].toString(), {}};
+        for (auto a : j["angles"].toArray())
+            if (const QString id = a.toObject()["media"].toString(); p.findMedia(id)) m.angles.push_back({id, std::clamp(a.toObject()["offset"].toDouble(), -1e6, 1e6)});
+        if (!m.id.isEmpty() && !m.angles.empty()) p.multicams.push_back(std::move(m));
     }
     for (auto v : o["tracks"].toArray()) {
         const auto j = v.toObject();

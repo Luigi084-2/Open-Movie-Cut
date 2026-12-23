@@ -26,6 +26,8 @@ std::shared_ptr<const Lut> viewLut(View);            // from the HDR signal of t
 
 // Light without limits (EXR) packed in 16 bits: ACEScct curve on Rec.709 colours, id "linear".
 float packLinear(float light);
+// The other way round: project signal -> light. An EXR written with it looks the same when read back.
+void signalToLight(bool hdr, const double signal[3], double light[3]);
 // Same depth as the picture. opaque: premultiplied colours are taken as they are, over black.
 QImage applyLut(const QImage &, const Lut &, bool opaque = false);
 

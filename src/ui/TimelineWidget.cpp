@@ -225,7 +225,7 @@ void TimelineWidget::mousePressEvent(QMouseEvent *e)
         return;
     }
     // Alt picks a single clip out of a linked video + audio pair.
-    const QStringList group = e->modifiers() & Qt::AltModifier ? QStringList{id} : edit::withLinked(m_doc->project(), {id});
+    const QStringList group = e->modifiers() & Qt::AltModifier ? QStringList{id} : edit::picked(m_doc->project(), id);
     if (e->modifiers() & (Qt::ControlModifier | Qt::ShiftModifier)) {
         QStringList s = m_selection;
         const bool on = s.contains(id);
@@ -387,7 +387,7 @@ void TimelineWidget::wheelEvent(QWheelEvent *e)
 void TimelineWidget::contextMenuEvent(QContextMenuEvent *e)
 {
     const Hit h = hitTest(e->pos());
-    if (h.clip && !m_selection.contains(h.clip->id)) select(edit::withLinked(m_doc->project(), {h.clip->id}));
+    if (h.clip && !m_selection.contains(h.clip->id)) select(edit::picked(m_doc->project(), h.clip->id));
     emit contextMenuRequested(e->globalPos());
 }
 
@@ -558,6 +558,11 @@ void TimelineWidget::drawClip(QPainter &p, const Clip &c, const Track &t, const 
         p.setPen(missing ? pink.lighter() : text);
         const double nx = std::max(r.left(), double(vis.left())) + 7;
         QString n = c.kind == ClipKind::Title ? tr("Title") : missing ? tr("Missing media") : m->name();
+        if (const Multicam *cam = t.video && m ? m_doc->project().findMulticam(c.camId) : nullptr) { // number of the angle
+            int k = 0;
+            for (auto &a : cam->angles) { const auto *f = m_doc->project().findMedia(a.mediaId); if (f && f->kind != MediaKind::Audio) ++k; if (a.mediaId == c.mediaId) break; }
+            n = QString("%1 · %2").arg(k).arg(n);
+        }
         if (t.video ? !c.grade.neutral() || !c.trackers.empty() || !c.followId.isEmpty() : !c.sound.neutral()) n.prepend(QString::fromUtf8("★ ")); // carries effects
         p.drawText(QRectF(nx, r.top(), r.right() - nx - 4, nameH), Qt::AlignVCenter, p.fontMetrics().elidedText(n, Qt::ElideRight, int(r.right() - nx - 6)));
     }

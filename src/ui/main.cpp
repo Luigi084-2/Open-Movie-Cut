@@ -24,6 +24,7 @@ static int exportFromCommandLine(const QString &project, const QString &out, con
     if (!encoder.isEmpty()) s.encoder = encoder;
     const QString ext = QFileInfo(out).suffix().toLower();
     s.video = QStringList{"mp4", "mov", "mkv"}.contains(ext);
+    for (const char *q : {"seq_png", "seq_tiff", "seq_exr"}) if (ext == sequenceSuffix(q)) { s.video = true; s.encoder = q; } // numbered pictures
     for (const char *c : {"aac", "mp3", "opus", "flac", "pcm"}) if (SoundCodec::find(c)->fits(ext)) { s.audioCodec = c; break; }
     Exporter x;
     QObject::connect(&x, &Exporter::progress, &x, [&](qint64 d, qint64 t, double fps) { err << '\r' << d << '/' << t << "  " << int(fps) << " fps   " << Qt::flush; }, Qt::DirectConnection);

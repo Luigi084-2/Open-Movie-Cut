@@ -18,6 +18,7 @@ signals:
     void addRequested(const QString &mediaId);
     void importRequested();
     void removeRequested();
+    void multicamRequested();
 protected:
     QStringList mimeTypes() const override;
     QMimeData *mimeData(const QList<QListWidgetItem *> &) const override;

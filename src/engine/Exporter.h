@@ -18,6 +18,12 @@ struct EncoderInfo {
 // Editing formats: heavy files, always 10 bits.
 inline bool masterCodec(const QString &id) { return id.startsWith("prores") || id.startsWith("dnxhr"); }
 
+// Numbered pictures in a folder: seq_png, seq_tiff, seq_exr.
+inline bool sequenceCodec(const QString &id) { return id.startsWith("seq_"); }
+inline QString sequenceSuffix(const QString &id) { return id == "seq_exr" ? "exr" : id == "seq_tiff" ? "tif" : "png"; }
+// Folder where the pictures of "/x/film.png" go: /x/film
+QString sequenceFolder(const QString &path);
+
 // Encoders that really open on this machine (tried in parallel; may take a second).
 std::vector<EncoderInfo> availableEncoders();
 
@@ -42,6 +48,7 @@ struct ExportSettings {
     QString path;
     QString encoder = "libx264";
     int width = 1920, height = 1080;
+    bool alpha = false;          // numbered pictures: keep what is empty transparent
     int quality = 20;            // constant quality, lower is better (H.264 scale)
     int audioKbps = 256;         // compressed codecs
     int64_t from = 0, to = 0;    // frames, to = 0: whole project
@@ -59,10 +66,12 @@ public:
     bool running() const { return m_running; }
     // Synchronous version, also used by the command line and the tests.
     bool run(const Project &, ExportSettings, QString *error);
+    static bool writePicture(const QImage &, const QString &path, bool alpha, bool hdr); // 16 bits; .exr: linear light
 signals:
     void progress(qint64 done, qint64 total, double fps);
     void finished(bool ok, const QString &error);
 private:
+    bool runSequence(Project, ExportSettings, QString *error);
     std::thread m_thread;
     std::atomic<bool> m_cancel{false}, m_running{false};
 };

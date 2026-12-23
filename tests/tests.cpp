@@ -6,6 +6,7 @@
 #include "engine/Playback.h"
 #include "media/AudioMixer.h"
 #include "media/Media.h"
+#include "media/SoundSync.h"
 #include "media/Mesh.h"
 #include "media/Proxies.h"
 #include "media/SoundFx.h"
@@ -29,6 +30,7 @@
 #include <QTemporaryDir>
 #include <QtTest>
 #include <cmath>
+#include <random>
 extern "C" {
 #include <libavutil/cpu.h>
 #include "monocypher-ed25519.h"
@@ -1365,6 +1367,189 @@ private slots:
         VideoDecoder ref(file("count.mp4"));
         QVERIFY(d.valid());
         for (double t : {0.0, 2.0, 0.4}) QCOMPARE(qGray(d.frameAt(t, {320, 180}).pixel(9, 9)), qGray(ref.frameAt(t, {320, 180}).pixel(9, 9)));
+    }
+    // ---------------------------------------------------------------- multicam (0.5.1)
+
+    // A made-up conversation: syllables of random length, pitch and level, with pauses.
+    static std::vector<double> speech(double seconds, unsigned seed)
+    {
+        const int rate = 48000;
+        std::vector<double> v(size_t(seconds * rate));
+        std::mt19937 g(seed); std::uniform_real_distribution<double> u(0, 1);
+        for (double t = 0.2; t < seconds - 0.4;) {
+            const double len = 0.06 + 0.2 * u(g), f = 90 + 160 * u(g), a = 0.1 + 0.4 * u(g), hiss = u(g);
+            const size_t from = size_t(t * rate), n = size_t(len * rate);
+            for (size_t i = 0; i < n && from + i < v.size(); ++i) {
+                const double x = double(i) / rate, env = std::sin(M_PI * double(i) / double(n));
+                double s = 0; for (int h = 1; h < 12; ++h) s += std::sin(2 * M_PI * f * h * x) / h;
+                v[from + i] += a * env * (s * 0.5 + hiss * (u(g) - 0.5));
+            }
+            t += len + (u(g) < 0.15 ? 0.3 + u(g) : 0.02 + 0.08 * u(g));
+        }
+        return v;
+    }
+    // The same moment heard by another microphone: part of it, level, noise, echo, tone.
+    void record(const std::vector<double> &v, const QString &path, double from, double to, double level, double noise, double echo, double tone, unsigned seed)
+    {
+        std::mt19937 g(seed); std::normal_distribution<double> n(0, noise);
+        const size_t a = size_t(std::llround(from * 48000)), b = std::min(v.size(), size_t(std::llround(to * 48000)));
+        QByteArray raw; raw.resize(qsizetype(b - a) * 2);
+        auto *o = reinterpret_cast<qint16 *>(raw.data());
+        double low = 0;
+        const size_t d = size_t(0.043 * 48000);
+        for (size_t i = a; i < b; ++i) { const double x = v[i] + (i > d ? echo * v[i - d] : 0) + n(g); low += (x - low) * tone; o[i - a] = qint16(std::clamp(low * level, -1.0, 1.0) * 32000); }
+        QFile f(file("raw.pcm")); QVERIFY(f.open(QIODevice::WriteOnly)); f.write(raw); f.close();
+        QVERIFY(run({"-f", "s16le", "-ar", "48000", "-ac", "1", "-i", file("raw.pcm"), "-f", "lavfi", "-i", QString("color=c=0x%1:s=160x90:r=25").arg(seed * 0x305070 % 0xffffff, 6, 16, QChar('0')), "-t", QString::number(double(b - a) / 48000), "-pix_fmt", "yuv420p", path}));
+    }
+
+    void syncBySound()
+    {
+        const auto v = speech(70, 1);
+        record(v, file("camA.mkv"), 0, 60, 0.9, 0.002, 0, 1, 1);
+        record(v, file("camB.mkv"), 7.2345, 52, 0.15, 0.02, 0.5, 0.25, 2);  // far away, dull, noisy, with echo
+        record(v, file("camC.mkv"), 0, 25, 0.8, 0.03, 0.3, 0.6, 3);
+        record(speech(40, 99), file("other.mkv"), 0, 40, 0.9, 0.002, 0, 1, 4);
+        const auto a = soundPrint(file("camA.mkv")), b = soundPrint(file("camB.mkv")), c = soundPrint(file("camC.mkv")), x = soundPrint(file("other.mkv"));
+        QVERIFY(!a.empty() && !b.empty());
+        auto check = [&](const SoundPrint &p, const SoundPrint &q, const char *f, const char *g, double want) {
+            SyncResult r = align(p, q);
+            QVERIFY2(r.found && std::abs(r.offset - want) < 0.011, qPrintable(QString("%1 %2: %3 (%4)").arg(f, g).arg(r.offset).arg(r.confidence)));
+            r = refine(file(f), file(g), r);
+            QVERIFY2(std::abs(r.offset - want) < 0.002, qPrintable(QString("%1 %2: %3 refined").arg(f, g).arg(r.offset)));
+        };
+        check(a, b, "camA.mkv", "camB.mkv", 7.2345);
+        check(b, a, "camB.mkv", "camA.mkv", -7.2345);
+        check(b, c, "camB.mkv", "camC.mkv", -7.2345);
+        const SyncResult no = align(a, x);
+        QVERIFY2(!no.found, qPrintable(QString("%1").arg(no.confidence)));
+        QVERIFY(!align(a, SoundPrint()).found);
+    }
+
+    void multicamEditing()
+    {
+        Project p = Project::createDefault();
+        for (const char *f : {"camA.mkv", "camB.mkv", "camC.mkv"}) p.media.push_back(probe(file(f)));
+        const QString A = p.media[0].id, B = p.media[1].id, C = p.media[2].id;
+        const QString cam = edit::addMulticam(p, "Interview", {{A, 0}, {B, 7.2345}, {C, 0.013}});
+        QVERIFY(!cam.isEmpty());
+        auto ids = edit::addMedia(p, cam, 50);
+        QCOMPARE(ids.size(), 2);
+        auto video = [&]() -> const Track & { return p.tracks[1]; };
+        QCOMPARE(video().clips.size(), size_t(1)); QCOMPARE(video().clips[0].length, int64_t(1500)); QCOMPARE(video().clips[0].start, int64_t(50));
+        const Clip sound = p.tracks[2].clips[0];
+        // What each frame shows, in time of the shared moment. Must never change, whatever the angles.
+        auto moment = [&](int64_t f) { for (auto &c : video().clips) if (c.start <= f && c.end() > f) return p.toSeconds(c.in + f - c.start) + p.findMulticam(cam)->find(c.mediaId)->offset; return -1.0; };
+        auto shown = [&](int64_t f) { for (auto &c : video().clips) if (c.start <= f && c.end() > f) return c.mediaId; return QString(); };
+        std::vector<double> want; for (int64_t f = 50; f < 1550; ++f) want.push_back(moment(f));
+        auto same = [&]() -> QString {
+            checkSane(p);
+            for (int64_t f = 50; f < 1550; ++f) if (std::abs(moment(f) - want[size_t(f - 50)]) > 0.0201) return QString("frame %1: %2 instead of %3").arg(f).arg(moment(f)).arg(want[size_t(f - 50)]);
+            return {};
+        };
+        // B did not film the beginning.
+        QVERIFY(!edit::angleAvailable(p, video().clips[0], *p.findMulticam(cam)->find(B), 60));
+        QVERIFY(!edit::setAngle(p, ids[0], B, 60));
+        p.findClip(ids[0])->grade.exposure = 1; // look of camera A
+        QVERIFY(edit::setAngle(p, ids[0], B, 400));
+        QCOMPARE(shown(399), A); QCOMPARE(shown(400), B); QCOMPARE(shown(1300), B); QCOMPARE(shown(1549), A); // B stops at 52 s, A takes over
+        QCOMPARE(same(), QString());
+        const Clip *b = edit::multicamAt(p, 500); QVERIFY(b && b->mediaId == B); QCOMPARE(b->grade.exposure, 0.0);
+        QVERIFY(edit::setAngle(p, b->id, C, 600)); QCOMPARE(shown(600), C); QCOMPARE(shown(674), C); QCOMPARE(shown(690), B); // C stopped at 25 s
+        QCOMPARE(same(), QString());
+        QCOMPARE(p.tracks[2].clips.size(), size_t(1)); QCOMPARE(p.tracks[2].clips[0], sound); // the sound was never cut
+        // Going round a hundred times does not drift.
+        for (int i = 0; i < 100; ++i) for (const QString &m : {A, C, B}) edit::setAngle(p, edit::multicamAt(p, 450)->id, m, 450);
+        QCOMPARE(same(), QString());
+        // Back to the same camera: one piece again, with its look.
+        for (const Clip *c = edit::multicamAt(p, 399); ;) { bool changed = false; for (auto &k : std::vector<Clip>(video().clips)) if (k.mediaId != A) { changed = edit::setAngle(p, k.id, A, k.start); break; } if (!changed) break; Q_UNUSED(c); }
+        QCOMPARE(video().clips.size(), size_t(1)); QCOMPARE(video().clips[0].grade.exposure, 1.0); QCOMPARE(same(), QString());
+        // Moving a cut between two angles leaves no hole; the outer edges still trim the sound.
+        QVERIFY(edit::setAngle(p, video().clips[0].id, B, 400));
+        const QString bid = edit::multicamAt(p, 400)->id;
+        edit::trim(p, bid, edit::Edge::Left, 350); QCOMPARE(shown(349), A); QCOMPARE(shown(350), B); QCOMPARE(same(), QString());
+        edit::trim(p, bid, edit::Edge::Left, 10); QCOMPARE(edit::multicamAt(p, 300)->mediaId, B); QCOMPARE(p.findClip(bid)->in, int64_t(0)); // no further than where B begins
+        QCOMPARE(p.tracks[2].clips[0], sound);
+        edit::trim(p, video().clips[0].id, edit::Edge::Left, 80); QCOMPARE(p.tracks[2].clips[0].start, int64_t(80)); QCOMPARE(video().clips[0].start, int64_t(80));
+        // A real cut separates the two halves, picture and sound.
+        QVERIFY(edit::split(p, {bid}, 700));
+        const Clip *left = edit::multicamAt(p, 690), *right = edit::multicamAt(p, 700);
+        QVERIFY(left->linkId != right->linkId);
+        for (auto &t : p.tracks) for (auto &c : t.clips) QCOMPARE(c.linkId, c.start >= 700 ? right->linkId : left->linkId);
+        {   // One piece alone: its picture goes, the sound stays.
+            Project q = p; const Clip r = *right;
+            edit::remove(q, {r.id}, false); checkSane(q);
+            QCOMPARE(q.duration(), int64_t(1550)); QVERIFY(!edit::multicamAt(q, 700)); QCOMPARE(q.tracks[2].clips.size(), size_t(2));
+            // With the gap closed: this moment goes, picture and sound together, and the rest stays in time.
+            q = p; edit::remove(q, {r.id}, true); checkSane(q);
+            QCOMPARE(q.duration(), int64_t(1550) - r.length); QCOMPARE(q.tracks[1].clips.back().end(), q.tracks[2].clips.back().end());
+            const Clip &v = q.tracks[1].clips.back(), &s = q.tracks[2].clips.back();
+            const auto *m = q.findMulticam(cam);
+            QVERIFY(std::abs(q.toSeconds(v.in + 5 - v.start) + m->find(v.mediaId)->offset - q.toSeconds(s.in + 5 - s.start) - m->find(s.mediaId)->offset) < 0.0201);
+        }
+        QStringList half; for (auto &t : p.tracks) for (auto &c : t.clips) if (c.start >= 700) half << c.id;
+        edit::remove(p, half, false); QCOMPARE(p.duration(), int64_t(700)); checkSane(p);
+        // Another sound, looks shared, saved and read again, removal.
+        const double before = p.toSeconds(p.tracks[2].clips[0].in) + p.findMulticam(cam)->find(A)->offset, at = p.toSeconds(p.tracks[2].clips[0].start);
+        edit::setMulticamSound(p, bid, B);
+        const Clip &s = p.tracks[2].clips[0]; QCOMPARE(s.mediaId, B);
+        QVERIFY(std::abs(p.toSeconds(s.in) + p.findMulticam(cam)->find(B)->offset - p.toSeconds(s.start) - (before - at)) < 0.0201);
+        Project q; QString e; QVERIFY2(Project::fromJson(p.toJson(), q, &e), qPrintable(e)); QCOMPARE(q, p);
+        edit::removeMedia(p, {B}); QCOMPARE(p.multicams[0].angles.size(), size_t(2)); checkSane(p);
+        edit::removeMedia(p, {cam}); QVERIFY(p.multicams.empty()); QCOMPARE(p.duration(), int64_t(0));
+    }
+    void freeMasks()
+    {
+        // An L: concave, so that the hollow corner must stay outside.
+        Clip c; c.length = 100; c.grade.exposure = -6;
+        c.mask.shape = MaskShape::Free; c.mask.x = .5; c.mask.y = .5; c.mask.w = .5; c.mask.h = .8; c.mask.feather = 0; c.mask.curved = false;
+        c.mask.points = {{-1, -1}, {0, -1}, {0, 0}, {1, 0}, {1, 1}, {-1, 1}};
+        qputenv("OMC_VULKAN_SOFTWARE", "1");
+        for (int pass = 0; pass < 3; ++pass) {
+            std::vector<Item> l(1); l[0].a.image = QImage(320, 180, QImage::Format_RGBA8888_Premultiplied); l[0].a.image.fill(QColor(200, 200, 200));
+            l[0].a.params = effectParams(c, {320, 180}, 0, 0);
+            const QImage i = Compositor::createCpu()->compose({320, 180}, l);
+            auto dark = [&](int x, int y) { return i.pixelColor(x, y).red() < 60; };
+            if (pass == 0) { QVERIFY(dark(100, 40)); QVERIFY(dark(100, 140)); QVERIFY(dark(220, 140)); QVERIFY(!dark(220, 40)); QVERIFY(!dark(60, 90)); QVERIFY(!dark(300, 90)); }
+            if (auto gpu = Compositor::createVulkan()) QVERIFY2(difference(gpu->compose({320, 180}, l), i) < 1.0, qPrintable(QString::number(pass)));
+            if (pass == 0) { c.mask.curved = true; c.mask.feather = .3; }
+            else { c.mask.rotation = 40; c.mask.invert = true; c.mask.colourOnly = false; }
+        }
+        QCOMPARE(c.mask.outline().size(), size_t(60));
+        for (size_t k = 0; k < 6; ++k) QCOMPARE(c.mask.outline()[k * 10], c.mask.points[k]); // the curve goes through every point
+        Project p = Project::createDefault(), q; edit::addTitle(p, "x", 0, 10); p.tracks[0].clips.empty() ? p.tracks[1].clips[0].mask = c.mask : p.tracks[0].clips[0].mask = c.mask;
+        QString e; QVERIFY(Project::fromJson(p.toJson(), q, &e)); QCOMPARE(q, p);
+    }
+
+    void pictureSequenceExport()
+    {
+        Project p = Project::createDefault(); p.width = 320; p.height = 180;
+        p.media.push_back(probe(file("count.mp4"))); const auto ids = edit::addMedia(p, p.media[0].id, 0);
+        p.findClip(ids[0])->scale = 0.5; // empty all around
+        const QImage ref = [&] { FrameRenderer r(Compositor::createCpu()); return r.render(p, 7, {320, 180}); }();
+        for (const QString &kind : {QString("seq_png"), QString("seq_tiff"), QString("seq_exr")}) for (bool alpha : {false, true}) for (bool hdr : {false, true}) {
+            p.hdr = hdr;
+            ExportSettings s; s.path = m_dir.filePath(QString("%1_%2_%3.%4").arg(kind).arg(alpha).arg(hdr).arg(sequenceSuffix(kind))); s.encoder = kind; s.width = 320; s.height = 180; s.alpha = alpha; s.to = 12;
+            Exporter x; QString e; QVERIFY2(x.run(p, s, &e), qPrintable(e));
+            const QDir d(sequenceFolder(s.path));
+            QCOMPARE(d.entryList({"*." + sequenceSuffix(kind)}, QDir::Files).size(), 12);
+            QCOMPARE(d.entryList({"*.wav"}, QDir::Files).size(), 1);
+            QVERIFY(!x.run(p, s, &e)); // never over an older one
+            const QString first = d.filePath(d.entryList({"*." + sequenceSuffix(kind)}, QDir::Files, QDir::Name).first());
+            const QString info = tool("ffmpeg", {"-hide_banner", "-i", first});
+            QVERIFY2(info.contains(kind == "seq_exr" ? (alpha ? "gbrap" : "gbrp") : alpha && !hdr ? "rgba64" : "rgb48"), qPrintable(info));
+            // Read back: the same picture as on the screen.
+            MediaItem m; QVERIFY2(probeSequence(first, {25, 1}, m, &e), qPrintable(e));
+            QCOMPARE(m.colour, QString(kind == "seq_exr" ? "linear" : "rec709"));
+            Project q = Project::createDefault(); q.width = 320; q.height = 180; q.media.push_back(m); edit::addMedia(q, m.id, 0);
+            QCOMPARE(q.duration(), int64_t(12));
+            FrameRenderer r(Compositor::createCpu());
+            const QImage back = r.render(q, 7, {320, 180});
+            const double limit = !hdr ? 1.5 : 12; // HDR rolls the highlights off
+            QVERIFY2(difference(back, ref) < limit, qPrintable(QString("%1 alpha %2 hdr %3: %4").arg(kind).arg(alpha).arg(hdr).arg(difference(back, ref))));
+            const QImage raw = loadStill(first, 4096);
+            if (alpha && !(hdr && kind != "seq_exr")) { QCOMPARE(raw.pixelColor(5, 5).alpha(), 0); QCOMPARE(raw.pixelColor(160, 90).alpha(), 255); }
+            else QCOMPARE(raw.pixelColor(5, 5).alpha(), 255);
+        }
     }
 };
 

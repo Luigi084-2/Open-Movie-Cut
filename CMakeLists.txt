@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(open-movie-cut VERSION 0.5.0 LANGUAGES C CXX)
+project(open-movie-cut VERSION 0.5.1 LANGUAGES C CXX)
 set(OMC_CHANNEL "beta" CACHE STRING "Shown after the version number")
 set(OMC_REPO "Luigi084-2/Open-Movie-Cut" CACHE STRING "GitHub repository used for updates")
 set(FFMPEG_ROOT "" CACHE PATH "Folder holding FFmpeg's include/ and lib/")
@@ -45,7 +45,7 @@ add_library(omccore STATIC
   src/core/Model.cpp src/core/Effects.cpp src/core/Edit.cpp src/core/Document.cpp src/core/Document.h
   src/media/Media.cpp src/media/AudioMixer.cpp src/media/AssetCache.cpp src/media/AssetCache.h src/media/Proxies.cpp src/media/Proxies.h
   src/render/CpuCompositor.cpp src/render/VulkanCompositor.cpp src/render/FrameRenderer.cpp src/render/Layout.cpp src/render/ColourSpace.cpp src/core/Subtitles.cpp
-  src/media/SoundFx.cpp src/track/ObjectTracker.cpp
+  src/media/SoundFx.cpp src/media/SoundSync.cpp src/track/ObjectTracker.cpp
   src/engine/Exporter.cpp src/engine/Exporter.h src/engine/Playback.cpp src/engine/Playback.h
   src/live/LiveModel.cpp src/live/AudioInput.cpp src/live/Feed.cpp src/live/Sink.cpp src/live/LiveEngine.cpp src/live/LiveEngine.h
   src/update/Updater.cpp src/update/Updater.h)
@@ -93,7 +93,7 @@ endif()
 add_library(omcui STATIC
   src/ui/Theme.cpp src/ui/Theme.h src/ui/MainWindow.cpp src/ui/MainWindow.h
   src/ui/TimelineWidget.cpp src/ui/TimelineWidget.h src/ui/MediaBin.cpp src/ui/MediaBin.h
-  src/ui/Inspector.cpp src/ui/Inspector.h src/ui/StudioWindow.cpp src/ui/StudioWindow.h src/ui/StudioCanvas.cpp src/ui/StudioCanvas.h src/ui/UpdateDialog.cpp src/ui/UpdateDialog.h src/ui/ObjectPanel.cpp src/ui/ObjectPanel.h src/ui/ObjectHandles.cpp src/ui/ObjectHandles.h src/ui/Widgets.cpp src/ui/Widgets.h src/ui/EffectsPanel.cpp src/ui/EffectsPanel.h src/ui/PreviewPanel.cpp src/ui/PreviewPanel.h
+  src/ui/Inspector.cpp src/ui/Inspector.h src/ui/StudioWindow.cpp src/ui/StudioWindow.h src/ui/StudioCanvas.cpp src/ui/StudioCanvas.h src/ui/UpdateDialog.cpp src/ui/UpdateDialog.h src/ui/ObjectPanel.cpp src/ui/ObjectPanel.h src/ui/ObjectHandles.cpp src/ui/ObjectHandles.h src/ui/Widgets.cpp src/ui/Widgets.h src/ui/AnglesPanel.cpp src/ui/AnglesPanel.h src/ui/EffectsPanel.cpp src/ui/EffectsPanel.h src/ui/PreviewPanel.cpp src/ui/PreviewPanel.h
   src/ui/ExportDialog.cpp src/ui/ExportDialog.h src/ui/ProjectDialog.cpp src/ui/ProjectDialog.h)
 target_link_libraries(omcui PUBLIC omccore Qt6::Svg)
 qt_add_executable(open-movie-cut WIN32 src/ui/main.cpp)

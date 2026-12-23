@@ -2,6 +2,7 @@
 // Settings of the effects a clip can carry. Defaults mean "untouched".
 #pragma once
 #include <QJsonObject>
+#include <QPointF>
 #include <QString>
 #include <array>
 #include <cstdint>
@@ -32,12 +33,16 @@ struct Key {
 };
 
 // Area drawn on the picture, in fractions of the source.
-enum class MaskShape { None, Rectangle, Ellipse };
+enum class MaskShape { None, Rectangle, Ellipse, Free };
+constexpr int kMaskPoints = 32;
 struct Mask {
     MaskShape shape = MaskShape::None;
     double x = 0.5, y = 0.5, w = 0.5, h = 0.5, rotation = 0, feather = 0.15; // feather: fraction of the smallest side
     bool invert = false, colourOnly = true;    // colourOnly: limits the colour settings; otherwise cuts the picture out
     QString followId;                          // tracker of the same clip that moves it
+    std::vector<QPointF> points;               // Free: in half sizes of the box, from its centre
+    bool curved = true;                        // smooth outline through the points
+    std::vector<QPointF> outline() const;      // what is really drawn, at most 64 points
     bool operator==(const Mask &) const = default;
 };
 

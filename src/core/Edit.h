@@ -11,6 +11,8 @@ enum class Edge { Left, Right };
 
 // Adds every clip that shares a link with one of the ids.
 QStringList withLinked(const Project &, const QStringList &ids);
+// What a click selects: the linked clips, or one piece alone in a multicam.
+QStringList picked(const Project &, const QString &id);
 // Empties [from, to) on a track: clips are cut, shortened or removed.
 void clearRange(Track &, int64_t from, int64_t to);
 // Places a clip, overwriting whatever is underneath.
@@ -40,6 +42,23 @@ Span transitionSpan(const Track &, size_t clip, Edge); // where it really plays,
 struct ActiveTransition { const Clip *from = nullptr, *to = nullptr; QString type; double progress = 0; Span span; };
 bool transitionAt(const Track &, int64_t frame, ActiveTransition &);
 void setFormat(Project &, int width, int height, Rational fps); // keeps timings
+
+// ---- multicam
+// Adds it to the project and returns its id. Put it on the timeline with addMedia(id).
+QString addMulticam(Project &, const QString &name, std::vector<Angle>);
+// Frames of the source of an angle that correspond to a timeline frame of this clip.
+int64_t angleIn(const Project &, const Clip &, const Angle &, int64_t frame);
+bool angleAvailable(const Project &, const Clip &, const Angle &, int64_t frame);
+// Shows an angle from `from` to the end of the clip (or from its start), where that camera was filming.
+bool setAngle(Project &, const QString &clipId, const QString &mediaId, int64_t from);
+void setMulticamSound(Project &, const QString &clipId, const QString &mediaId); // which recording is heard
+// Gives the colours, position and masks of a clip to every clip of the same angle.
+int spreadLook(Project &, const QString &clipId);
+void shiftAngle(Project &, const QString &camId, const QString &mediaId, double seconds); // corrects the sync; later when positive
+// The multicam picture on screen at a frame: the topmost one.
+const Clip *multicamAt(const Project &, int64_t frame);
+void removeMedia(Project &, const QStringList &ids); // files and multicams, with their clips
+
 // Nearest interesting frame (cut, 0, extra) within tolerance, or frame itself.
 int64_t snap(const Project &, int64_t frame, int64_t tolerance, const QStringList &ignore, int64_t extra, bool *hit = nullptr);
 

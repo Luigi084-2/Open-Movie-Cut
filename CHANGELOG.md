@@ -1,3 +1,12 @@
+## 0.5.1 beta
+
+- Multicaméra : plusieurs enregistrements du même moment se calent tout seuls par leur son, micro séparé compris
+- Panneau Angles : toutes les caméras en direct ; un clic ou les touches 1 à 9 changent d'angle, même pendant la lecture
+- Le son du multicaméra n'est jamais coupé ; déplacer une coupe entre deux angles ne laisse pas de trou ; chaque caméra garde ses couleurs
+- Masques tracés à la main, point par point, en courbes ou en lignes droites
+- Export en suite d'images PNG, TIFF ou EXR en 16 bits, avec transparence au choix et le son à côté
+- La lecture des vidéos par la carte graphique n'est plus marquée comme expérimentale
+
 ## 0.5.0 beta
 
 - Image de cinéma : les vidéos 10 et 12 bits sont lues, étalonnées et exportées sans repasser en 8 bits

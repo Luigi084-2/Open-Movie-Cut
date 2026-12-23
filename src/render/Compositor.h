@@ -7,7 +7,7 @@
 
 namespace omc {
 
-constexpr int kParams = 80;                      // see effects.glsl
+constexpr int kParams = 208;                     // see effects.glsl
 using Lut = std::vector<float>;                  // size^3 RGB triplets, red fastest
 
 struct Layer {

@@ -94,6 +94,7 @@ QIcon icon(const char *name)
         {"zoomout", "<circle cx='10' cy='10' r='6'/><path d='M15 15l5 5M7 10h6'/>"},
         {"fit", "<path d='M3 12h18M6 9l-3 3 3 3M18 9l3 3-3 3M3 5v14M21 5v14'/>"},
         {"export", "<path d='M12 15V4M8 8l4-4 4 4M4 14v5h16v-5'/>"},
+        {"angles", "<path d='M3 4h8v7H3zM13 4h8v7h-8zM3 13h8v7H3zM13 13h8v7h-8z'/>"},
         {"play", "<path d='M7 4l13 8-13 8z' fill='%1'/>"},
         {"pause", "<path d='M7 5h3v14H7zM14 5h3v14h-3z' fill='%1'/>"},
         {"start", "<path d='M6 5v14M19 5l-10 7 10 7z'/>"},

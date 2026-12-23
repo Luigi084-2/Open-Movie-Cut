@@ -174,6 +174,20 @@ void convertColour(const QString &id, bool hdr, const double in[3], double out[3
     if (hdr) lightToHlg(x, out); else std::copy_n(x, 3, out);
 }
 
+void signalToLight(bool hdr, const double in[3], double out[3])
+{
+    double x[3];
+    if (hdr) { hlgToLight(in, x); for (double &v : x) v = std::pow(std::max(0.0, v), 1 / 2.4); }
+    else std::copy_n(in, 3, x);
+    const double peak = hdr ? std::pow(1000 / kWhite, 1 / 2.4) : 1, knee = hdr ? 1.3 : 0.75;
+    for (double &s : x) {
+        if (s > knee) s = knee - (peak - knee) * std::log(1 - std::min(0.9995, (s - knee) / (peak - knee))); // undoes the roll-off
+        s = s < 0.081 ? s / 4.5 : std::pow((s + 0.099) / 1.099, 1 / 0.45);
+    }
+    if (hdr) mul(k2020To709, x, x);
+    std::copy_n(x, 3, out);
+}
+
 std::shared_ptr<const Lut> inputLut(const QString &source, bool hdr)
 {
     static std::mutex m;

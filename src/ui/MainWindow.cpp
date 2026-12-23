@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "MainWindow.h"
+#include "AnglesPanel.h"
 #include "EffectsPanel.h"
 #include "ExportDialog.h"
 #include "Inspector.h"
@@ -13,6 +14,7 @@
 #include "core/Subtitles.h"
 #include "media/Media.h"
 #include "media/SoundFx.h"
+#include "media/SoundSync.h"
 #include "render/ColourSpace.h"
 #include "render/Layout.h"
 #include "track/ObjectTracker.h"
@@ -68,7 +70,10 @@ MainWindow::MainWindow() : m_play([this] { return m_doc.snapshot(); })
     timelineBox->setCentralWidget(m_timeline);
     auto *d1 = dock(tr("Library"), "library", m_bin, Qt::LeftDockWidgetArea);
     auto *d4 = dock(tr("Effects"), "effects", m_effects, Qt::LeftDockWidgetArea);
+    m_angles = new AnglesPanel(&m_doc);
+    m_anglesDock = dock(tr("Angles"), "angles", m_angles, Qt::LeftDockWidgetArea);
     tabifyDockWidget(d1, d4);
+    tabifyDockWidget(d4, m_anglesDock);
     d1->raise();
     setTabPosition(Qt::LeftDockWidgetArea, QTabWidget::North);
     auto *d2 = dock(tr("Settings of the clip"), "inspector", m_inspector, Qt::RightDockWidgetArea);
@@ -83,7 +88,7 @@ MainWindow::MainWindow() : m_play([this] { return m_doc.snapshot(); })
     buildActions();
     auto *view = menuBar()->actions().at(3)->menu();
     view->addSeparator();
-    for (auto *d : {d1, d4, d2, d3}) view->addAction(d->toggleViewAction());
+    for (auto *d : {d1, d4, m_anglesDock, d2, d3}) view->addAction(d->toggleViewAction());
     auto *bar = new QToolBar; // timeline toolbar
     bar->setMovable(false); bar->setIconSize({20, 20});
     for (auto *a : findChildren<QAction *>()) if (a->property("bar").isValid()) a->setIconVisibleInMenu(true);
@@ -127,6 +132,17 @@ MainWindow::MainWindow() : m_play([this] { return m_doc.snapshot(); })
         if (const Clip *c = m_doc.project().findClip(ids.value(0)); c && !c->object) m_play.seek(c->end()); // an object stays in view, ready to be placed
     });
     connect(m_bin, &MediaBin::removeRequested, this, &MainWindow::removeMedia);
+    connect(m_bin, &MediaBin::multicamRequested, this, &MainWindow::createMulticam);
+    connect(&m_play, &Playback::positionChanged, m_angles, &AnglesPanel::setFrame);
+    connect(&m_play, &Playback::positionChanged, this, [this](qint64 f) { const bool on = edit::multicamAt(m_doc.project(), f); if (on != m_angleKeys.first()->isEnabled()) for (auto *a : m_angleKeys) a->setEnabled(on); });
+    connect(m_angles, &AnglesPanel::chosen, this, &MainWindow::showAngle);
+    connect(m_angles, &AnglesPanel::soundChosen, this, [this](int n) { editMulticam(tr("Sound of the multicam"), n, [](Project &p, const Clip &c, const QString &m) { edit::setMulticamSound(p, c.id, m); }); });
+    connect(m_angles, &AnglesPanel::nudged, this, [this](int n, double s) { editMulticam(tr("Position of the angle"), n, [s](Project &p, const Clip &c, const QString &m) { edit::shiftAngle(p, c.camId, m, s); }); });
+    connect(m_angles, &AnglesPanel::lookSpread, this, [this] {
+        int n = 0;
+        editMulticam(tr("Same colours for all its clips"), 0, [&n](Project &p, const Clip &c, const QString &) { n = edit::spreadLook(p, c.id); });
+        statusBar()->showMessage(tr("%n other clip(s) changed.", nullptr, n), 4000);
+    });
     connect(m_preview, &PreviewPanel::stepRequested, this, [this](int n) { m_play.pause(); m_play.seek(m_play.position() + n); });
     connect(m_effects, &EffectsPanel::applyRequested, this, [this](const QString &e) { applyEffect(e); });
     connect(m_timeline, &TimelineWidget::effectDropped, this, &MainWindow::applyEffect);
@@ -147,6 +163,7 @@ MainWindow::MainWindow() : m_play([this] { return m_doc.snapshot(); })
         m_trackClip = id;
         m_preview->canvas()->askRegion(true);
     });
+    connect(m_inspector, &Inspector::drawMaskRequested, this, [this] { m_play.pause(); m_preview->canvas()->drawMask(); });
     connect(m_preview->canvas(), &PreviewCanvas::regionDrawn, this, &MainWindow::startTracking);
     connect(m_inspector, &Inspector::titleOnTrackerRequested, this, [this](const QString &clip, const QString &tracker) {
         QString id;
@@ -262,6 +279,13 @@ void MainWindow::buildActions()
     add(tl, nullptr, tr("Cross dissolve at the nearest cut"), QKeySequence("Ctrl+T"), [this] { applyEffect("transition:dissolve"); });
     add(tl, nullptr, tr("Follow an object…"), QKeySequence("K"), [this] { if (!m_inspector->videoClip().isEmpty()) emit m_inspector->trackRequested(m_inspector->videoClip()); else statusBar()->showMessage(tr("Select a video clip first."), 4000); });
     auto *unl = add(tl, nullptr, tr("Separate picture and sound"), QKeySequence("Ctrl+L"), [this] { const auto s = m_timeline->selection(); m_doc.apply(tr("Separate picture and sound"), [&](Project &p) { edit::unlink(p, s); }); });
+    add(tl, "angles", tr("Create a multicam from the selected files…"), QKeySequence("Ctrl+M"), [this] { createMulticam(); });
+    auto *cams = tl->addMenu(tr("Cut to angle"));
+    for (int i = 0; i < 9; ++i) { // also while it plays, like a live director
+        auto *a = add(cams, nullptr, tr("Angle %1").arg(i + 1), QKeySequence(Qt::Key_1 + i), [this, i] { showAngle(i, false); });
+        a->setEnabled(false);
+        m_angleKeys << a;
+    }
     tl->addSeparator();
     add(tl, nullptr, tr("Add a video track"), {}, [this] { m_doc.apply(tr("Add a video track"), [](Project &p) { edit::addTrack(p, true); }); });
     add(tl, nullptr, tr("Add an audio track"), {}, [this] { m_doc.apply(tr("Add an audio track"), [](Project &p) { edit::addTrack(p, false); }); });
@@ -292,7 +316,7 @@ void MainWindow::buildActions()
     px->setToolTip(tr("Smooth preview; exports always use the original files."));
     m_proxies.setEnabled(px->isChecked());
     connect(px, &QAction::toggled, this, [this](bool on) { QSettings().setValue("proxies", on); m_proxies.setEnabled(on); m_proxies.update(m_doc.project()); });
-    auto *gd = view->addAction(tr("Read the videos with the graphics card (experimental)"));
+    auto *gd = view->addAction(tr("Read the videos with the graphics card"));
     gd->setCheckable(true); gd->setChecked(QSettings().value("gpuDecoding", false).toBool());
     gd->setToolTip(tr("Frees the processor with 4K H.264, H.265 and AV1. Files the card cannot read still use the processor."));
     setGpuDecoding(gd->isChecked());
@@ -348,6 +372,8 @@ void MainWindow::updateActions()
 {
     for (auto *a : m_needSelection) a->setEnabled(!m_timeline->selection().isEmpty());
     const auto &p = m_doc.project();
+    const bool cam = edit::multicamAt(p, m_play.position());
+    for (auto *a : m_angleKeys) a->setEnabled(cam);
     m_info->setText(QString("%1 × %2 · %3 fps · %4 kHz · %5").arg(p.width).arg(p.height).arg(p.fps.value(), 0, 'g', 5).arg(p.sampleRate / 1000.0).arg(timecode(p.duration(), p.fps)));
 }
 
@@ -516,6 +542,73 @@ void MainWindow::importFiles(const QStringList &in, std::optional<Placement> at)
             if (!(series ? probeSequence(f, fps, b->items[size_t(i)], &e) : probeMedia(f, b->items[size_t(i)], &e))) b->errors[size_t(i)] = e.isEmpty() ? QStringLiteral("?") : e;
             if (--b->left == 0) QMetaObject::invokeMethod(this, done, Qt::QueuedConnection);
         });
+}
+
+void MainWindow::createMulticam()
+{
+    const auto &pr = m_doc.project();
+    struct Job { std::vector<QString> ids, paths, names; std::vector<Placed> placed; std::atomic<bool> stop{false}; std::atomic<int> done{0}; };
+    auto j = std::make_shared<Job>();
+    int pictures = 0;
+    const auto chosen = m_bin->selectedMedia();
+    for (auto &m : pr.media) if (chosen.contains(m.id) && (m.kind == MediaKind::Video || m.kind == MediaKind::Audio)) {
+        j->ids.push_back(m.id); j->paths.push_back(m.path); j->names.push_back(m.name()); pictures += m.kind == MediaKind::Video;
+    }
+    if (j->ids.size() < 2 || !pictures) {
+        QMessageBox::information(this, tr("Multicam"), tr("Select at least two recordings of the same moment in the library, one of them a video. A separate sound recording can be added too."));
+        return;
+    }
+    auto *box = new QProgressDialog(tr("Listening to the recordings…"), tr("Cancel"), 0, int(j->ids.size()), this);
+    box->setWindowTitle(tr("Multicam")); box->setWindowModality(Qt::WindowModal); box->setMinimumDuration(300); box->setAttribute(Qt::WA_DeleteOnClose);
+    box->setAutoReset(false); box->setAutoClose(false);
+    connect(box, &QProgressDialog::canceled, this, [j] { j->stop = true; });
+    QPointer<QProgressDialog> guard(box);
+    QThreadPool::globalInstance()->start([this, j, guard] {
+        j->placed = alignAll(j->paths, [j] { return j->stop.load(); }, [this, guard](int n) { QMetaObject::invokeMethod(this, [guard, n] { if (guard) guard->setValue(n); }, Qt::QueuedConnection); });
+        QMetaObject::invokeMethod(this, [this, j, guard] {
+            if (guard) { guard->disconnect(this); guard->close(); }
+            if (j->stop) return;
+            std::vector<Angle> angles; QStringList lost, ids;
+            for (size_t i = 0; i < j->ids.size(); ++i) { angles.push_back({j->ids[i], j->placed[i].offset}); if (!j->placed[i].found) lost << j->names[i]; }
+            const int64_t at = m_doc.project().duration();
+            m_doc.apply(tr("Create a multicam"), [&](Project &p) {
+                const QString id = edit::addMulticam(p, tr("Multicam %1").arg(p.multicams.size() + 1), angles);
+                ids = edit::addMedia(p, id, at);
+            });
+            m_timeline->select(ids.mid(0, 1));
+            m_timeline->zoomToFit();
+            m_play.seek(at);
+            m_anglesDock->show(); m_anglesDock->raise();
+            if (lost.isEmpty()) statusBar()->showMessage(tr("Lined up. Play, and press 1 to 9 to change the angle."), 10000);
+            else QMessageBox::warning(this, tr("Multicam"), tr("No common sound was found for:\n%1\n\nThey were placed at the start. Right-click their picture in the Angles panel to correct their position.").arg(lost.join('\n')));
+        }, Qt::QueuedConnection);
+    });
+}
+
+void MainWindow::editMulticam(const QString &name, int n, const std::function<void(Project &, const Clip &, const QString &)> &fn)
+{
+    const auto &p = m_doc.project();
+    const Clip *c = edit::multicamAt(p, m_play.position());
+    if (!c) return;
+    int i = 0;
+    for (auto &a : p.findMulticam(c->camId)->angles) {
+        const auto *m = p.findMedia(a.mediaId);
+        if (!m || m->kind == MediaKind::Audio || i++ != n) continue;
+        const Clip clip = *c; const QString media = a.mediaId;
+        m_doc.apply(name, [&](Project &q) { fn(q, clip, media); });
+        return;
+    }
+}
+
+void MainWindow::showAngle(int n, bool whole)
+{
+    const int64_t f = m_play.position();
+    const Clip *c = edit::multicamAt(m_doc.project(), f);
+    if (!c) return;
+    bool ok = true;
+    editMulticam(tr("Angle %1").arg(n + 1), n, [&](Project &p, const Clip &k, const QString &m) { ok = k.mediaId == m || edit::setAngle(p, k.id, m, whole ? k.start : f); });
+    if (!ok) statusBar()->showMessage(tr("This camera was not filming at this moment."), 4000);
+    if (const Clip *now = edit::multicamAt(m_doc.project(), f); now && !m_play.playing()) m_timeline->select({now->id});
 }
 
 void MainWindow::importSequence()
@@ -821,12 +914,9 @@ void MainWindow::removeMedia()
     const auto ids = m_bin->selectedMedia();
     if (ids.isEmpty()) return;
     int used = 0;
-    for (auto &t : m_doc.project().tracks) for (auto &c : t.clips) used += ids.contains(c.mediaId);
+    for (auto &t : m_doc.project().tracks) for (auto &c : t.clips) used += ids.contains(c.mediaId) || (!c.camId.isEmpty() && ids.contains(c.camId));
     if (used && QMessageBox::question(this, tr("Remove from project"), tr("These media are used in the timeline. Remove their clips too?")) != QMessageBox::Yes) return;
-    m_doc.apply(tr("Remove from project"), [&](Project &p) {
-        for (auto &t : p.tracks) std::erase_if(t.clips, [&](auto &c) { return c.kind == ClipKind::Media && ids.contains(c.mediaId); });
-        std::erase_if(p.media, [&](auto &m) { return ids.contains(m.id); });
-    });
+    m_doc.apply(tr("Remove from project"), [&](Project &p) { edit::removeMedia(p, ids); });
 }
 
 void MainWindow::setLanguage(const QString &code)

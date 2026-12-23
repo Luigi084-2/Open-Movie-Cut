@@ -16,10 +16,12 @@ class PreviewCanvas : public QWidget {
 public:
     PreviewCanvas(Document *, QWidget *parent = nullptr);
     void setImage(const QImage &i) { m_image = i; update(); }
-    void setClip(const QString &id) { m_clip = id; placeTools(); update(); }
+    void setClip(const QString &id) { if (id != m_clip) m_drawing = false; m_clip = id; placeTools(); update(); }
     void setFrame(int64_t f) { m_frame = f; if (m_tools->isVisible() != bool(object())) placeTools(); if (object()) update(); }
     void setTool(omc::Tool3D);
     void setPlaying(bool on) { m_playing = on; update(); }
+    void drawMask();             // the next clicks place the points of a mask
+    bool drawing() const { return m_drawing; }
     void askRegion(bool on);     // the next drag draws a frame around an object
 signals:
     void regionDrawn(const QRectF &output); // fractions of the picture
@@ -31,6 +33,7 @@ protected:
     void mousePressEvent(QMouseEvent *) override;
     void mouseMoveEvent(QMouseEvent *) override;
     void mouseReleaseEvent(QMouseEvent *) override;
+    void mouseDoubleClickEvent(QMouseEvent *) override;
     void wheelEvent(QWheelEvent *) override;
     void keyPressEvent(QKeyEvent *) override;
 private:
@@ -40,11 +43,16 @@ private:
     HandleContext context(const Clip &) const;
     void placeTools();
     QTransform sourceToView(const Clip &) const; // pixels of the source -> widget
-    enum class Grip { None, Centre, Width, Height, Turn };
+    enum class Grip { None, Centre, Width, Height, Turn, Point };
     QPointF gripAt(const Clip &, const Mask &, Grip) const;
     Grip gripUnder(QPointF) const;
     void dragMask(QPointF);
     Grip m_grip = Grip::None;
+    int pointUnder(QPointF) const;           // point of a drawn mask, or -1
+    QTransform maskToView(const Clip &, const Mask &) const; // half sizes of the box -> widget
+    void finishMask(bool keep);
+    int m_point = -1;
+    bool m_drawing = false; std::vector<QPointF> m_drawn; QPointF m_mouse; // widget coordinates
     void resizeEvent(QResizeEvent *) override { placeTools(); }
     ObjectHandles m_handles;
     QWidget *m_tools;

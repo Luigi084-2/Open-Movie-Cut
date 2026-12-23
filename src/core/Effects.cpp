@@ -38,15 +38,36 @@ QJsonObject toJson(const Grade &g)
     return o;
 }
 
+std::vector<QPointF> Mask::outline() const
+{
+    const size_t n = points.size();
+    if (!curved || n < 3) return points;
+    std::vector<QPointF> o;
+    const int steps = std::max(1, 64 / int(n));
+    for (size_t i = 0; i < n; ++i) { // Catmull-Rom: through every point
+        const QPointF a = points[(i + n - 1) % n], b = points[i], c = points[(i + 1) % n], d = points[(i + 2) % n];
+        for (int k = 0; k < steps; ++k) {
+            const double t = double(k) / steps, t2 = t * t, t3 = t2 * t;
+            o.push_back(0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (3 * b - a - 3 * c + d) * t3));
+        }
+    }
+    return o;
+}
+
 QJsonObject toJson(const Mask &m)
 {
-    return {{"shape", int(m.shape)}, {"x", m.x}, {"y", m.y}, {"w", m.w}, {"h", m.h}, {"rotation", m.rotation}, {"feather", m.feather},
+    QJsonArray pts;
+    for (auto &q : m.points) { pts.append(q.x()); pts.append(q.y()); }
+    return {{"points", pts}, {"curved", m.curved}, {"shape", int(m.shape)}, {"x", m.x}, {"y", m.y}, {"w", m.w}, {"h", m.h}, {"rotation", m.rotation}, {"feather", m.feather},
             {"invert", m.invert}, {"colourOnly", m.colourOnly}, {"follow", m.followId}};
 }
 Mask maskFromJson(const QJsonObject &o)
 {
-    return {MaskShape(std::clamp(o["shape"].toInt(), 0, 2)), num(o, "x", .5, -5, 5), num(o, "y", .5, -5, 5), num(o, "w", .5, .002, 10), num(o, "h", .5, .002, 10),
-            num(o, "rotation", 0, -3600, 3600), num(o, "feather", .15, 0, 2), o["invert"].toBool(), o["colourOnly"].toBool(true), o["follow"].toString()};
+    std::vector<QPointF> pts;
+    const auto a = o["points"].toArray();
+    for (int i = 0; i + 1 < a.size() && int(pts.size()) < kMaskPoints; i += 2) pts.push_back({std::clamp(a[i].toDouble(), -100.0, 100.0), std::clamp(a[i + 1].toDouble(), -100.0, 100.0)});
+    return {MaskShape(std::clamp(o["shape"].toInt(), 0, pts.size() > 2 ? 3 : 2)), num(o, "x", .5, -5, 5), num(o, "y", .5, -5, 5), num(o, "w", .5, .002, 10), num(o, "h", .5, .002, 10),
+            num(o, "rotation", 0, -3600, 3600), num(o, "feather", .15, 0, 2), o["invert"].toBool(), o["colourOnly"].toBool(true), o["follow"].toString(), pts, o["curved"].toBool(true)};
 }
 
 QJsonObject toJson(const Key &k) { return {{"on", k.on}, {"colour", k.colour}, {"tolerance", k.tolerance}, {"softness", k.softness}, {"spill", k.spill}}; }

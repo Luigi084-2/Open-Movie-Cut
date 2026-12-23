@@ -30,6 +30,7 @@ public:
     ObjectPanel *objectPanel() { return m_object; }
     QString videoClip() const { return m_video; }
 signals:
+    void drawMaskRequested();
     void autoColourRequested(const QString &clip);
     void loudnessRequested(const QStringList &clips, double lufs);
     void trackRequested(const QString &clip);
@@ -63,7 +64,7 @@ private:
     QPushButton *m_color, *m_lut, *m_lutClear;
     QCheckBox *m_bold, *m_shadow, *m_followScale, *m_followRotation, *m_ellipse, *m_lock;
     QComboBox *m_transition, *m_follow, *m_hide, *m_source, *m_maskShape, *m_maskMode, *m_maskFollow;
-    QCheckBox *m_maskInvert;
+    QCheckBox *m_maskInvert, *m_maskCurved;
     QDoubleSpinBox *m_transitionLength;
     QListWidget *m_trackers;
     ValueSlider *m_amount, *m_grow;

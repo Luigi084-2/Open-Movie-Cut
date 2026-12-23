@@ -2,6 +2,7 @@
 // Drives the real main window with simulated mouse, keyboard and drops.
 // OMC_SHOTS=folder also saves screenshots (used for the README).
 #include "ui/EffectsPanel.h"
+#include "ui/AnglesPanel.h"
 #include "ui/ExportDialog.h"
 #include "ui/Inspector.h"
 #include "ui/MainWindow.h"
@@ -647,6 +648,75 @@ private slots:
         d.show(); QTest::qWait(200);
         shot("export-hdr", &d);
         doc->apply("back", [](Project &q) { q.hdr = false; });
+    }
+
+    void multicam()
+    {
+        if (!QTest::qWaitForWindowActive(w.get(), 1000)) { w->hide(); w->show(); w->activateWindow(); QVERIFY(QTest::qWaitForWindowActive(w.get())); }
+        doc->reset(Project::createDefault());
+        // Three cameras on one conversation, started at different moments.
+        const char *sound = "0.7*gt(mod(sin(floor((t+%1)*7)*12.9898)*43758.5+50000\\,1)\\,0.45)*sin(2*PI*(200+300*mod(sin(floor((t+%1)*7)*78.233)*43758.5+50000\\,1))*t)";
+        const std::pair<const char *, double> cams[] = {{"mandelbrot=s=640x360:r=25:start_scale=0.4:end_scale=0.05", 0}, {"testsrc2=s=640x360:r=25", 2.32}, {"life=s=160x90:r=25:mold=10:ratio=0.1:death_color=#C83232:life_color=#00ff00,scale=640:360:flags=neighbor", 5.0}};
+        QStringList files;
+        for (auto &[picture, from] : cams) {
+            files << m_dir.filePath(QString("Camera %1.mp4").arg(files.size() + 1));
+            QCOMPARE(QProcess::execute("ffmpeg", {"-v", "error", "-y", "-f", "lavfi", "-i", picture, "-f", "lavfi", "-i", "aevalsrc=" + QString(sound).replace("%1", QString::number(from)).replace("\\\\", "\\"), "-t", QString::number(18 - from), "-pix_fmt", "yuv420p", "-c:a", "aac", files.last()}), 0);
+        }
+        w->importFiles(files);
+        QTRY_COMPARE_WITH_TIMEOUT(doc->project().media.size(), size_t(3), 20000);
+        auto *bin = w->findChild<MediaBin *>(); bin->selectAll();
+        QTest::keyClick(w.get(), Qt::Key_M, Qt::ControlModifier);
+        QTRY_COMPARE_WITH_TIMEOUT(doc->project().multicams.size(), size_t(1), 30000);
+        const auto cam = doc->project().multicams[0];
+        QVERIFY2(std::abs(cam.angles[1].offset - cam.angles[0].offset - 2.32) < .05 && std::abs(cam.angles[2].offset - cam.angles[0].offset - 5.0) < .05, qPrintable(QString("%1 %2").arg(cam.angles[1].offset).arg(cam.angles[2].offset)));
+        QCOMPARE(bin->count(), 4);
+        auto *angles = w->findChild<AnglesPanel *>();
+        QTRY_VERIFY(angles->isVisible());
+        tl->setPlayhead(200); emit tl->seekRequested(200);
+        QTRY_COMPARE_WITH_TIMEOUT(angles->pictures(), 3, 10000);
+        // Click on the second camera, key 3 a little further, and once more while playing.
+        QTest::mouseClick(angles, Qt::LeftButton, {}, angles->tile(1).center());
+        QCOMPARE(edit::multicamAt(doc->project(), 200)->mediaId, cam.angles[1].mediaId); QCOMPARE(edit::multicamAt(doc->project(), 199)->mediaId, cam.angles[0].mediaId);
+        emit tl->seekRequested(280); QTRY_COMPARE(tl->playhead(), int64_t(280));
+        QTest::keyClick(w.get(), Qt::Key_3);
+        QCOMPARE(edit::multicamAt(doc->project(), 280)->mediaId, cam.angles[2].mediaId);
+        QTest::keyClick(w.get(), Qt::Key_Space); QTRY_VERIFY(tl->playhead() > 300);
+        QTest::keyClick(w.get(), Qt::Key_1);
+        const int64_t now = tl->playhead();
+        QTest::qWait(300);
+        QTest::keyClick(w.get(), Qt::Key_Space);
+        QVERIFY(tl->playhead() > now); // it kept playing
+        QCOMPARE(edit::multicamAt(doc->project(), now + 5)->mediaId, cam.angles[0].mediaId);
+        QCOMPARE(track("A1").clips.size(), size_t(1)); QCOMPARE(track("V1").clips.size(), size_t(4));
+        // A click takes one piece, not the whole edit.
+        QTest::mouseClick(vp, Qt::LeftButton, {}, {x(240), 45 + 65});
+        QCOMPARE(tl->selection().size(), 1);
+        emit tl->seekRequested(240); QTRY_COMPARE(tl->playhead(), int64_t(240)); QTest::qWait(600);
+        shot("multicam");
+        // A mask drawn point by point.
+        const QString id = edit::multicamAt(doc->project(), 240)->id;
+        tl->select({id});
+        auto *in = w->findChild<Inspector *>(); in->setCurrentIndex(Inspector::Colour);
+        auto *canvas = w->findChild<PreviewCanvas *>();
+        emit in->drawMaskRequested(); QVERIFY(canvas->drawing());
+        const QSizeF s = QSizeF(640, 360).scaled(QSizeF(canvas->size()) - QSizeF(16, 16), Qt::KeepAspectRatio);
+        auto at = [&](double fx, double fy) { return QPointF((canvas->width() - s.width()) / 2 + fx * s.width(), (canvas->height() - s.height()) / 2 + fy * s.height()).toPoint(); };
+        const QPoint pts[] = {at(.3, .3), at(.55, .2), at(.7, .5), at(.55, .8), at(.35, .7)};
+        for (auto &q : pts) QTest::mouseClick(canvas, Qt::LeftButton, {}, q, 600);
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, pts[0], 600);
+        QVERIFY(!canvas->drawing());
+        const Mask m = doc->project().findClip(id)->mask;
+        QCOMPARE(int(m.shape), int(MaskShape::Free)); QCOMPARE(m.points.size(), size_t(5)); QVERIFY(std::abs(m.x - .5) < .01 && std::abs(m.y - .5) < .01 && std::abs(m.w - .4) < .01);
+        QTest::mousePress(canvas, Qt::LeftButton, {}, pts[2], 600);
+        const QPoint to = at(.8, .5);
+        QMouseEvent e(QEvent::MouseMove, to, canvas->mapToGlobal(to), Qt::NoButton, Qt::LeftButton, {}); QApplication::sendEvent(canvas, &e);
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, to);
+        QVERIFY(doc->project().findClip(id)->mask.points[2].x() > 1.3); QCOMPARE(doc->project().findClip(id)->x, 0.0);
+        QTest::mouseClick(canvas, Qt::RightButton, {}, pts[4], 600); QCOMPARE(doc->project().findClip(id)->mask.points.size(), size_t(4));
+        QTest::keyClick(w.get(), Qt::Key_Z, Qt::ControlModifier); QCOMPARE(doc->project().findClip(id)->mask.points.size(), size_t(5));
+        doc->apply("look", [&](Project &p) { auto *k = p.findClip(id); k->grade.exposure = -1.5; k->grade.saturation = -.8; k->mask.invert = true; k->mask.feather = .1; });
+        QTest::qWait(900);
+        shot("free-mask");
     }
 
     void cleanupTestCase() { doc->undoStack()->setClean(); w.reset(); }

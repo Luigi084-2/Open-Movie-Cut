@@ -235,16 +235,21 @@ void Inspector::buildColour()
     slider(f, false, tr("Vignette"), -100, 100, 0, 0, "", G(vignette));
     slider(f, false, tr("Film grain"), 0, 100, 0, 0, "", G(grain));
     group(v, tr("Mask"), f);
-    m_maskShape = new QComboBox; m_maskShape->addItem(tr("None")); m_maskShape->addItem(tr("Rectangle")); m_maskShape->addItem(tr("Ellipse"));
+    m_maskShape = new QComboBox; m_maskShape->addItem(tr("None")); m_maskShape->addItem(tr("Rectangle")); m_maskShape->addItem(tr("Ellipse")); m_maskShape->addItem(tr("Drawn by hand…"));
     m_maskShape->setToolTip(tr("Pull its handles over the picture: centre, sides and rotation"));
     m_maskMode = new QComboBox; m_maskMode->addItem(tr("Change the colours inside only")); m_maskMode->addItem(tr("Cut the picture out"));
     m_maskMode->setMinimumContentsLength(8); m_maskMode->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
     m_maskFollow = new QComboBox;
     m_maskInvert = new QCheckBox(tr("Invert"));
+    m_maskCurved = new QCheckBox(tr("Curved outline"));
+    connect(m_maskCurved, &QCheckBox::toggled, this, [this](bool b) { change(tr("Mask"), false, true, [&](Clip &c, auto &) { c.mask.curved = b; }); });
     f->addRow(tr("Shape"), m_maskShape); f->addRow(tr("Effect"), m_maskMode);
     slider(f, false, tr("Soft edge"), 0, 100, 15, 0, " %", [](const Clip &c) { return c.mask.feather * 100; }, [](Clip &c, double x) { c.mask.feather = x / 100; });
-    f->addRow(tr("Follows"), m_maskFollow); f->addRow(m_maskInvert);
-    connect(m_maskShape, &QComboBox::activated, this, [this](int i) { change(tr("Mask"), false, true, [&](Clip &c, auto &) { c.mask.shape = MaskShape(i); }); });
+    f->addRow(tr("Follows"), m_maskFollow); f->addRow(m_maskInvert); f->addRow(m_maskCurved);
+    connect(m_maskShape, &QComboBox::activated, this, [this](int i) {
+        if (i == int(MaskShape::Free)) { load(); emit drawMaskRequested(); return; }
+        change(tr("Mask"), false, true, [&](Clip &c, auto &) { c.mask.shape = MaskShape(i); });
+    });
     connect(m_maskMode, &QComboBox::activated, this, [this](int i) { change(tr("Mask"), false, true, [&](Clip &c, auto &) { c.mask.colourOnly = i == 0; }); });
     connect(m_maskInvert, &QCheckBox::toggled, this, [this](bool b) { change(tr("Mask"), false, true, [&](Clip &c, auto &) { c.mask.invert = b; }); });
     connect(m_maskFollow, &QComboBox::activated, this, [this] { change(tr("Mask"), false, false, [&](Clip &c, auto &) { c.mask.followId = m_maskFollow->currentData().toString(); }); });
@@ -413,7 +418,7 @@ void Inspector::load()
     m_source->setEnabled(vm && vm->kind != MediaKind::Model);
     m_source->setCurrentIndex(std::max(0, m_source->findData(vm ? vm->colour : QString("rec709"))));
     const Mask mask = vc ? vc->mask : Mask();
-    m_maskShape->setCurrentIndex(int(mask.shape)); m_maskMode->setCurrentIndex(mask.colourOnly ? 0 : 1); m_maskInvert->setChecked(mask.invert);
+    m_maskShape->setCurrentIndex(int(mask.shape)); m_maskMode->setCurrentIndex(mask.colourOnly ? 0 : 1); m_maskInvert->setChecked(mask.invert); m_maskCurved->setChecked(mask.curved); m_maskCurved->setVisible(mask.shape == MaskShape::Free);
     m_maskFollow->clear(); m_maskFollow->addItem(tr("Nothing"), "");
     if (vc) for (auto &t : vc->trackers) m_maskFollow->addItem(t.name, t.id);
     m_maskFollow->setCurrentIndex(std::max(0, m_maskFollow->findData(mask.followId)));

@@ -3,6 +3,7 @@
 #include "Theme.h"
 #include "core/Subtitles.h"
 #include <QApplication>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDesktopServices>
 #include <QFileDialog>
@@ -42,6 +43,7 @@ ExportDialog::ExportDialog(Snapshot p, const QString &path, QWidget *parent) : Q
     m_depth->addItem(tr("Standard, 8 bit"), "8"); m_depth->addItem(tr("Standard, 10 bit"), "10");
     m_depth->setToolTip(tr("10 bit: smoother skies and gradients. Not every old television can play it."));
     if (!m_project->hdr) m_depth->setCurrentIndex(std::max(0, m_depth->findData(QSettings().value("exportDepth", "8"))));
+    m_alpha = new QCheckBox(tr("Keep what is empty transparent"));
     m_size = new QComboBox;
     m_size->addItem(tr("Project size (%1 × %2)").arg(m_project->width).arg(m_project->height), QSize(m_project->width, m_project->height));
     for (int h : {4320, 2160, 1440, 1080, 720, 480}) {
@@ -89,6 +91,7 @@ ExportDialog::ExportDialog(Snapshot p, const QString &path, QWidget *parent) : Q
     f->addRow(tr("File"), pr);
     f->addRow(tr("Encoder"), m_encoder);
     f->addRow(tr("Picture"), m_depth);
+    f->addRow(QString(), m_alpha);
     f->addRow(tr("Size"), m_size);
     f->addRow(tr("Quality"), qr);
     f->addRow(tr("Sound"), sr);
@@ -146,7 +149,7 @@ ExportDialog::ExportDialog(Snapshot p, const QString &path, QWidget *parent) : Q
             if (!self) return;
             auto *c = self->m_encoder;
             c->clear();
-            for (auto &e : list) { c->addItem(e.gpu ? "⚡ " + e.label : e.label, e.id); c->setItemData(c->count() - 1, e.tenBits, Qt::UserRole + 1); }
+            for (auto &e : list) { c->addItem(sequenceCodec(e.id) ? tr("Pictures: %1, 16 bit").arg(e.label) : e.gpu ? "⚡ " + e.label : e.label, e.id); c->setItemData(c->count() - 1, e.tenBits, Qt::UserRole + 1); }
             c->setCurrentIndex(std::max(0, c->findData(QSettings().value("encoder"))));
             c->setEnabled(true);
             self->m_probed = true;
@@ -163,7 +166,10 @@ void ExportDialog::sync()
     m_start->setEnabled(m_probed || !video);
     const auto *c = SoundCodec::find(m_sound->currentData().toString());
     if (!c) return;
+    const bool pictures = video && sequenceCodec(m_encoder->currentData().toString());
     const QString id = c->id;
+    qobject_cast<QFormLayout *>(m_form->layout())->setRowVisible(m_alpha, pictures);
+    m_sound->setEnabled(!pictures);
     m_kbps->setVisible(!c->lossless);
     m_bits->setVisible(c->lossless && id != "float");
     const int was = m_bits->count() ? m_bits->currentData().toInt() : QSettings().value("soundBits", 24).toInt();
@@ -177,6 +183,15 @@ void ExportDialog::sync()
     // What the encoder can write: 10 bits or not, HDR or not.
     const QString encoder = m_encoder->currentData().toString();
     const bool master = video && (encoder.startsWith("prores") || encoder.startsWith("dnxhr")), ten = m_encoder->currentData(Qt::UserRole + 1).toBool();
+    if (m_probed && pictures) {
+        m_depth->setEnabled(false); m_quality->setEnabled(false); m_qualityLabel->setEnabled(false); m_kbps->setEnabled(false); m_bits->setEnabled(false); m_rate->setEnabled(false);
+        const QFileInfo f(m_path->text().trimmed());
+        const QString want = sequenceSuffix(m_encoder->currentData().toString());
+        if (!f.fileName().isEmpty() && f.suffix() != want) m_path->setText(f.path() + "/" + (f.suffix().size() > 4 ? f.fileName() : f.completeBaseName()) + "." + want);
+        m_status->setText(tr("One numbered picture per frame, in the folder \"%1\", with the sound in a WAV file.").arg(QFileInfo(m_path->text()).completeBaseName()));
+        return;
+    }
+    m_kbps->setEnabled(true); m_bits->setEnabled(true); m_rate->setEnabled(true);
     if (m_probed) {
         auto *dm = qobject_cast<QStandardItemModel *>(m_depth->model());
         for (int i = 0; i < m_depth->count(); ++i) dm->item(i)->setEnabled(m_depth->itemData(i).toString() == "8" ? !master : ten);
@@ -186,10 +201,10 @@ void ExportDialog::sync()
 
     const QFileInfo fi(m_path->text().trimmed());
     const QString ext = fi.suffix().toLower();
-    const bool videoExt = QStringList{"mp4", "mkv", "mov"}.contains(ext);
+    const bool videoExt = QStringList{"mp4", "mkv", "mov"}.contains(ext), wasPicture = QStringList{"png", "tif", "exr"}.contains(ext);
     if (!m_path->text().trimmed().isEmpty() && (videoExt != video || !c->fits(ext) || (master && ext == "mp4"))) {
         const QString next = master ? (c->fits("mov") ? "mov" : "mkv") : video ? (id == "pcm" || id == "float" ? "mkv" : "mp4") : id == "aac" || id == "alac" ? "m4a" : id == "pcm" || id == "float" ? "wav" : id;
-        const bool known = videoExt || QStringList{"m4a", "mp3", "opus", "flac", "wav"}.contains(ext);
+        const bool known = videoExt || wasPicture || QStringList{"m4a", "mp3", "opus", "flac", "wav"}.contains(ext);
         m_path->setText(fi.path() + "/" + (known ? fi.completeBaseName() : fi.fileName()) + "." + next);
     }
     if (m_probed) { // graphics cards stop at 4096 pixels in H.264
@@ -238,6 +253,7 @@ void ExportDialog::begin()
     QSettings().setValue("exportQuality", s.quality);
     QSettings().setValue("exportDir", QFileInfo(path).absolutePath());
     m_status->setStyleSheet(QString("color:%1;").arg(theme::dim.name()));
+    s.alpha = m_alpha->isChecked();
     m_status->setText(tr("Preparing…"));
     m_show->hide();
     m_bar->setValue(0);
