@@ -245,4 +245,74 @@ const std::vector<SoundPreset> &soundPresets()
     return l;
 }
 
+QJsonObject toJson(const Fx &f) { return {{"blur", f.blur}, {"glow", f.glow}, {"aberration", f.aberration}, {"pixels", f.pixels}, {"glitch", f.glitch}, {"wave", f.wave}}; }
+Fx fxFromJson(const QJsonObject &o)
+{
+    return {num(o, "blur", 0, 0, 1), num(o, "glow", 0, 0, 1), num(o, "aberration", 0, 0, 1), num(o, "pixels", 0, 0, 1), num(o, "glitch", 0, 0, 1), num(o, "wave", 0, 0, 1)};
+}
+
+const std::vector<FxPreset> &fxPresets()
+{
+    static const std::vector<FxPreset> t = {
+        {"blur", QT_TRANSLATE_NOOP("Effects", "Blur"), {.blur = .35}},
+        {"glow", QT_TRANSLATE_NOOP("Effects", "Glow"), {.glow = .5}},
+        {"dream", QT_TRANSLATE_NOOP("Effects", "Dream"), {.blur = .06, .glow = .85}},
+        {"fringes", QT_TRANSLATE_NOOP("Effects", "Colour fringes"), {.aberration = .4}},
+        {"glitch", QT_TRANSLATE_NOOP("Effects", "Glitch"), {.aberration = .25, .glitch = .5}},
+        {"pixels", QT_TRANSLATE_NOOP("Effects", "Pixels"), {.pixels = .35}},
+        {"water", QT_TRANSLATE_NOOP("Effects", "Under water"), {.blur = .04, .wave = .45}},
+        {"tape", QT_TRANSLATE_NOOP("Effects", "Old tape"), {.blur = .05, .aberration = .35, .glitch = .15}},
+    };
+    return t;
+}
+
+const std::vector<ParticlePreset> &particlePresets()
+{
+    static const auto make = [](auto fn) { Particles p; fn(p); return p; };
+#define K(id, name, x, y, ...) {id, name, make([](Particles &p) { p.preset = id; __VA_ARGS__; }), x, y}
+    static const std::vector<ParticlePreset> t = {
+        K("snow", QT_TRANSLATE_NOOP("Effects", "Snow"), 0, -.56, p.sprite = Sprite::Flake; p.w = 1.3; p.rate = 90; p.life = 9; p.size = .018; p.sizeVar = .6; p.speed = .15; p.angle = 270; p.spread = 20; p.wind = .03; p.turbulence = .12; p.spin = 40; p.fadeIn = 0; p.fadeOut = .05; p.warm = true),
+        K("rain", QT_TRANSLATE_NOOP("Effects", "Rain"), 0, -.6, p.w = 1.4; p.rate = 700; p.life = 1; p.lifeVar = .1; p.size = .0035; p.sizeVar = .3; p.speed = 1.6; p.speedVar = .2; p.angle = 265; p.spread = 2; p.opacity = .55; p.streak = .035; p.fadeIn = 0; p.fadeOut = 0; p.colours = {0xcfe0f0, 0xcfe0f0, 0xcfe0f0}; p.warm = true),
+        K("fire", QT_TRANSLATE_NOOP("Effects", "Fire"), 0, .3, p.sprite = Sprite::Smoke; p.w = .07; p.h = .02; p.rate = 90; p.life = 1; p.size = .15; p.sizeEnd = .3; p.speed = .5; p.spread = 14; p.turbulence = .06; p.spin = 90; p.opacity = .3; p.fadeIn = .25; p.fadeOut = .6; p.additive = 1; p.colours = {0xffd27a, 0xff7a1c, 0xb01806}),
+        K("smoke", QT_TRANSLATE_NOOP("Effects", "Smoke"), 0, .3, p.sprite = Sprite::Smoke; p.w = .03; p.rate = 22; p.life = 5; p.size = .11; p.sizeEnd = 4; p.speed = .32; p.spread = 16; p.wind = .05; p.drag = .3; p.turbulence = .05; p.spin = 25; p.opacity = .28; p.fadeIn = .15; p.fadeOut = .7; p.colours = {0x8a8a8e, 0x9c9ca0, 0xb4b4b8}),
+        K("sparks", QT_TRANSLATE_NOOP("Effects", "Sparks"), 0, .1, p.rate = 220; p.life = 1; p.lifeVar = .5; p.size = .0095; p.sizeEnd = .4; p.speed = .9; p.speedVar = .6; p.spread = 110; p.gravity = 1.3; p.drag = .8; p.streak = .03; p.additive = 1; p.fadeIn = 0; p.fadeOut = .5; p.colours = {0xfff3c8, 0xffb13a, 0xff4a0a}),
+        K("embers", QT_TRANSLATE_NOOP("Effects", "Embers"), 0, .55, p.w = 1.1; p.rate = 34; p.life = 5; p.size = .012; p.speed = .16; p.spread = 50; p.turbulence = .16; p.additive = 1; p.fadeOut = .5; p.colours = {0xffd08a, 0xff8a2a, 0xe03010}; p.warm = true),
+        K("fireworks", QT_TRANSLATE_NOOP("Effects", "Fireworks"), 0, -.18, p.w = .7; p.h = .3; p.rate = 160; p.every = .9; p.life = 1.7; p.lifeVar = .25; p.size = .014; p.sizeEnd = .5; p.speed = .75; p.speedVar = .25; p.spread = 360; p.gravity = .28; p.drag = 1.9; p.streak = .035; p.additive = 1; p.fadeIn = 0; p.fadeOut = .6; p.colours = {0xffffff, 0xff5a4a, 0xff2a5a}; p.colourVar = 1),
+        K("confetti", QT_TRANSLATE_NOOP("Effects", "Confetti"), 0, -.56, p.sprite = Sprite::Square; p.w = 1.1; p.rate = 110; p.life = 5; p.lifeVar = .1; p.size = .02; p.sizeVar = .35; p.speed = .25; p.angle = 270; p.spread = 40; p.gravity = .06; p.turbulence = .08; p.spin = 260; p.fadeIn = 0; p.fadeOut = .05; p.colours = {0xff3b5c, 0xff3b5c, 0xff3b5c}; p.colourVar = 1),
+        K("burst", QT_TRANSLATE_NOOP("Effects", "Confetti cannon"), 0, .5, p.sprite = Sprite::Square; p.w = .02; p.rate = 260; p.every = 60; p.life = 5; p.lifeVar = .2; p.size = .02; p.sizeVar = .35; p.speed = 2; p.speedVar = .6; p.spread = 75; p.gravity = .75; p.drag = 1.6; p.turbulence = .06; p.spin = 300; p.fadeIn = 0; p.fadeOut = .1; p.colours = {0xff3b5c, 0xff3b5c, 0xff3b5c}; p.colourVar = 1),
+        K("dust", QT_TRANSLATE_NOOP("Effects", "Floating dust"), 0, 0, p.w = 1.1; p.h = 1.1; p.rate = 30; p.life = 7; p.size = .01; p.sizeVar = .8; p.speed = .02; p.spread = 360; p.turbulence = .1; p.opacity = .6; p.additive = 1; p.fadeIn = .3; p.fadeOut = .4; p.colours = {0xffe9c4, 0xffe9c4, 0xffe9c4}; p.warm = true),
+        K("bokeh", QT_TRANSLATE_NOOP("Effects", "Lights out of focus"), 0, 0, p.sprite = Sprite::Disc; p.w = 1.1; p.h = 1.1; p.rate = 6; p.life = 6; p.size = .13; p.sizeVar = .6; p.speed = .03; p.spread = 360; p.opacity = .35; p.additive = 1; p.fadeIn = .35; p.fadeOut = .4; p.colours = {0xffb066, 0xff8a5a, 0xff6a8a}; p.colourVar = .18; p.warm = true),
+        K("magic", QT_TRANSLATE_NOOP("Effects", "Magic dust"), 0, 0, p.sprite = Sprite::Star; p.w = .03; p.h = .05; p.rate = 90; p.life = 1.4; p.size = .026; p.sizeVar = .7; p.sizeEnd = .2; p.speed = .12; p.spread = 360; p.gravity = .12; p.turbulence = .04; p.spin = 60; p.additive = 1; p.fadeIn = .1; p.fadeOut = .5; p.colours = {0xffffff, 0xffe27a, 0x7ad0ff}; p.colourVar = .1),
+        K("bubbles", QT_TRANSLATE_NOOP("Effects", "Bubbles"), 0, .55, p.sprite = Sprite::Bubble; p.w = 1; p.rate = 9; p.life = 7; p.size = .05; p.sizeVar = .7; p.speed = .18; p.spread = 14; p.turbulence = .1; p.opacity = .85; p.fadeIn = .03; p.fadeOut = .03; p.colours = {0xd8f4ff, 0xd8f4ff, 0xd8f4ff}; p.warm = true),
+        K("leaves", QT_TRANSLATE_NOOP("Effects", "Autumn leaves"), 0, -.58, p.sprite = Sprite::Leaf; p.w = 1.3; p.rate = 7; p.life = 8; p.size = .045; p.sizeVar = .4; p.speed = .14; p.angle = 270; p.spread = 30; p.wind = .06; p.turbulence = .2; p.spin = 110; p.fadeIn = 0; p.fadeOut = .05; p.colours = {0xd8782a, 0xd8782a, 0xc85a1e}; p.colourVar = .08; p.warm = true),
+        K("hearts", QT_TRANSLATE_NOOP("Effects", "Hearts"), 0, .5, p.sprite = Sprite::Heart; p.w = .5; p.rate = 12; p.life = 3.5; p.size = .045; p.sizeVar = .5; p.speed = .28; p.spread = 20; p.turbulence = .08; p.fadeOut = .4; p.colours = {0xff3a6a, 0xff3a6a, 0xff7aa0}),
+        K("fog", QT_TRANSLATE_NOOP("Effects", "Fog"), 0, .32, p.sprite = Sprite::Smoke; p.w = 1.3; p.h = .2; p.rate = 5; p.life = 12; p.size = .7; p.speed = .03; p.spread = 360; p.wind = .04; p.spin = 6; p.opacity = .16; p.fadeIn = .3; p.fadeOut = .4; p.colours = {0xd4dae0, 0xd4dae0, 0xd4dae0}; p.warm = true),
+    };
+#undef K
+    return t;
+}
+
+QJsonObject toJson(const Particles &p)
+{
+    return {{"preset", p.preset}, {"sprite", int(p.sprite)}, {"w", p.w}, {"h", p.h}, {"rate", p.rate}, {"every", p.every}, {"life", p.life}, {"lifeVar", p.lifeVar},
+            {"size", p.size}, {"sizeVar", p.sizeVar}, {"sizeEnd", p.sizeEnd}, {"speed", p.speed}, {"speedVar", p.speedVar}, {"angle", p.angle}, {"spread", p.spread},
+            {"gravity", p.gravity}, {"drag", p.drag}, {"wind", p.wind}, {"turbulence", p.turbulence}, {"spin", p.spin}, {"opacity", p.opacity}, {"fadeIn", p.fadeIn}, {"fadeOut", p.fadeOut},
+            {"additive", p.additive}, {"streak", p.streak}, {"colours", QJsonArray{p.colours[0], p.colours[1], p.colours[2]}}, {"colourVar", p.colourVar}, {"warm", p.warm}, {"seed", p.seed}};
+}
+
+Particles particlesFromJson(const QJsonObject &o)
+{
+    Particles p;
+    p.preset = o["preset"].toString(); p.sprite = Sprite(std::clamp(o["sprite"].toInt(), 0, 8));
+    p.w = num(o, "w", 0, 0, 4); p.h = num(o, "h", 0, 0, 4); p.rate = num(o, "rate", 60, 0, 5000); p.every = num(o, "every", 0, 0, 3600); if (p.every > 0) p.every = std::max(p.every, .05);
+    p.life = num(o, "life", 2, .05, 60); p.lifeVar = num(o, "lifeVar", .3, 0, 1); p.size = num(o, "size", .02, .0005, 2); p.sizeVar = num(o, "sizeVar", .4, 0, 1); p.sizeEnd = num(o, "sizeEnd", 1, 0, 10);
+    p.speed = num(o, "speed", .3, 0, 10); p.speedVar = num(o, "speedVar", .4, 0, 1); p.angle = num(o, "angle", 90, -3600, 3600); p.spread = num(o, "spread", 40, 0, 360);
+    p.gravity = num(o, "gravity", 0, -10, 10); p.drag = num(o, "drag", 0, 0, 20); p.wind = num(o, "wind", 0, -10, 10); p.turbulence = num(o, "turbulence", 0, 0, 2); p.spin = num(o, "spin", 0, -3600, 3600);
+    p.opacity = num(o, "opacity", 1, 0, 1); p.fadeIn = num(o, "fadeIn", .1, 0, 1); p.fadeOut = num(o, "fadeOut", .3, 0, 1); p.additive = num(o, "additive", 0, 0, 1); p.streak = num(o, "streak", 0, 0, .5);
+    const auto c = o["colours"].toArray();
+    for (int i = 0; i < 3; ++i) p.colours[size_t(i)] = c[i].toInt(0xffffff) & 0xffffff;
+    p.colourVar = num(o, "colourVar", 0, 0, 1); p.warm = o["warm"].toBool(); p.seed = o["seed"].toInt(1);
+    return p;
+}
+
 } // namespace omc

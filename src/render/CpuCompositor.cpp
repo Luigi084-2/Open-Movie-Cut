@@ -14,6 +14,7 @@ namespace fx {
 struct Source { const uchar *bits = nullptr; int w = 0, h = 0; qsizetype stride = 0; bool clampEdges = true, deep = false; };
 static thread_local Source t_a, t_b;
 static thread_local const float *t_params = nullptr, *t_lut = nullptr, *t_in = nullptr;
+static thread_local const SoftImage *t_soft[2] = {};
 
 static inline vec4 texel(const Source &s, int x, int y)
 {
@@ -46,6 +47,7 @@ static vec4 sB(vec2 u) { return bilinear(t_b, u.x * float(t_b.w), u.y * float(t_
 static vec2 halfPixel() { return t_a.w ? vec2(.5f / float(t_a.w), .5f / float(t_a.h)) : vec2(); }
 static inline float P(int i) { return t_params[i]; }
 static vec3 lutAt(int r, int g, int b) { const int n = int(P(23)); const float *p = t_lut + (r + n * (g + n * b)) * 3; return {p[0], p[1], p[2]}; }
+static vec4 softTexel(int k, int x, int y) { const float *p = &t_soft[k]->px[size_t(y * t_soft[k]->w + x) * 4]; return {p[0], p[1], p[2], p[3]}; }
 static vec3 inAt(int r, int g, int b) { const float *p = t_in + (r + 65 * (g + 65 * b)) * 3; return {p[0], p[1], p[2]}; }
 
 #if defined(_MSC_VER)
@@ -184,7 +186,7 @@ private:
         uchar *bits = out.bits();
         const auto stride = out.bytesPerLine();
         parallelRows(box.top(), box.bottom() + 1, [&](int y) {
-            fx::t_a = src; fx::t_params = params.data(); fx::t_lut = lut ? lut->data() : nullptr; fx::t_in = l.input ? l.input->data() : nullptr;
+            fx::t_a = src; fx::t_params = params.data(); fx::t_lut = lut ? lut->data() : nullptr; fx::t_in = l.input ? l.input->data() : nullptr; fx::t_soft[0] = l.soft[0].get(); fx::t_soft[1] = l.soft[1].get();
             uchar *d = bits + y * stride + box.left() * (deep ? 8 : 4);
             for (int x = box.left(); x <= box.right(); ++x, d += deep ? 8 : 4) {
                 const float qx = float(x) + .5f, qy = float(y) + .5f, ex = m11 * qx + m21 * qy + dx, ey = m12 * qx + m22 * qy + dy;

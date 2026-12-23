@@ -81,17 +81,18 @@ struct Object3D {
 };
 
 // Copy-on-write value: a clip stays cheap to copy.
-class ObjectRef {
+template <class T> class Ref {
 public:
     explicit operator bool() const { return bool(m); }
-    const Object3D &operator*() const { return *m; }
-    const Object3D *operator->() const { return m.get(); }
-    template <class F> void edit(F f) { auto o = m ? std::make_shared<Object3D>(*m) : std::make_shared<Object3D>(); f(*o); m = std::move(o); }
-    void set(Object3D o) { m = std::make_shared<const Object3D>(std::move(o)); }
-    bool operator==(const ObjectRef &o) const { return m == o.m || (m && o.m && *m == *o.m); }
+    const T &operator*() const { return *m; }
+    const T *operator->() const { return m.get(); }
+    template <class F> void edit(F f) { auto o = m ? std::make_shared<T>(*m) : std::make_shared<T>(); f(*o); m = std::move(o); }
+    void set(T o) { m = std::make_shared<const T>(std::move(o)); }
+    bool operator==(const Ref &o) const { return m == o.m || (m && o.m && *m == *o.m); }
 private:
-    std::shared_ptr<const Object3D> m;
+    std::shared_ptr<const T> m;
 };
+using ObjectRef = Ref<Object3D>;
 
 struct AnimationPreset { const char *id, *name; };
 const std::vector<AnimationPreset> &animationPresets();

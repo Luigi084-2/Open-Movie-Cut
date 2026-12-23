@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "Edit.h"
+#include "Curves.h"
 #include <QFileInfo>
 #include <QHash>
 #include <QSet>
@@ -198,6 +199,27 @@ QString addObjectOn(Project &p, const QString &clip, const QString &tracker, con
     return n->id;
 }
 
+QString addAdjust(Project &p, int64_t at, int64_t length, int nth)
+{
+    Clip c;
+    c.id = newId(); c.kind = ClipKind::Adjust; c.start = at; c.length = std::max<int64_t>(1, length);
+    place(p, freeTrack(p, true, nth), c);
+    return c.id;
+}
+
+QString addParticles(Project &p, const QString &preset, int64_t at, int64_t length, int nth)
+{
+    for (auto &k : particlePresets()) {
+        if (preset != QLatin1String(k.id)) continue;
+        Clip c;
+        c.id = newId(); c.kind = ClipKind::Particles; c.start = at; c.length = std::max<int64_t>(1, length);
+        c.particles.set(k.p); c.x = k.x; c.y = k.y;
+        place(p, freeTrack(p, true, nth), c);
+        return c.id;
+    }
+    return {};
+}
+
 QString addTitle(Project &p, const QString &text, int64_t at, int64_t length, int nth)
 {
     Clip c;
@@ -287,6 +309,7 @@ void trim(Project &p, const QString &id, Edge edge, int64_t frame)
         for (auto &c : t.clips) {
             if (!ids.contains(c.id)) continue;
             if (edge == Edge::Left && c.object && c.in + delta < 0) c.object.edit([&](Object3D &o) { o.shiftTime(-(c.in + delta)); }); // the animation stays in place
+            if (edge == Edge::Left && c.in + delta < 0) shiftCurves(c, -(c.in + delta));
             if (edge == Edge::Left) { c.start += delta; c.length -= delta; c.in = std::max<int64_t>(0, c.in + delta); }
             else c.length += delta;
             fitFades(c);
@@ -397,6 +420,7 @@ void setSpeed(Project &p, const QStringList &idsIn, double speed, bool ripple)
                 const int64_t a = at(c.start), b = std::min(end, std::max(a + 1, at(c.end())));
                 c.start = a; c.length = b - a;
                 c.in = std::llround(double(c.in) * c.speed / speed); c.fadeIn = std::llround(double(c.fadeIn) * k); c.fadeOut = std::llround(double(c.fadeOut) * k);
+                stretchCurves(c, c.speed / speed);
                 c.speed = speed;
                 const int64_t src = p.sourceLength(c); // rounding may ask for one picture too many
                 c.in = std::clamp<int64_t>(std::min(c.in, src - c.length), 0, src - 1);
@@ -485,6 +509,7 @@ void setFormat(Project &p, int w, int h, Rational fps)
             c.start = s; c.length = last = e; c.length = e - s;
             c.in = conv(c.in); c.fadeIn = conv(c.fadeIn); c.fadeOut = conv(c.fadeOut);
             if (c.object) c.object.edit([&](Object3D &o) { o.stretchTime(k); });
+            stretchCurves(c, k);
             const int64_t src = p.sourceLength(c);
             c.in_.length = conv(c.in_.length); c.out_.length = conv(c.out_.length);
             c.in = std::min(c.in, src - 1);

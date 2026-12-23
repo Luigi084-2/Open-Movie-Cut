@@ -32,6 +32,7 @@ inline vec2 fract(vec2 a) { return {fract(a.x), fract(a.y)}; }
 inline vec2 abs(vec2 a) { return {abs(a.x), abs(a.y)}; }
 inline vec2 mod(vec2 a, vec2 b) { return {mod(a.x, b.x), mod(a.y, b.y)}; }
 inline vec3 min(vec3 a, vec3 b) { return {min(a.x, b.x), min(a.y, b.y), min(a.z, b.z)}; }
+inline vec2 clamp(vec2 v, float a, float b) { return {clamp(v.x, a, b), clamp(v.y, a, b)}; }
 inline vec3 clamp(vec3 v, float a, float b) { return {clamp(v.x, a, b), clamp(v.y, a, b), clamp(v.z, a, b)}; }
 inline vec4 clamp(vec4 v, float a, float b) { return {clamp(v.x, a, b), clamp(v.y, a, b), clamp(v.z, a, b), clamp(v.w, a, b)}; }
 inline vec2 mix(vec2 a, vec2 b, float t) { return a * (1.f - t) + b * t; }

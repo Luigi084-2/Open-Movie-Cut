@@ -18,6 +18,7 @@ vec2 halfPixel() { return 0.5 / vec2(pc.size); }
 float P(int i) { return 0.0; }
 vec3 lutAt(int r, int g, int b) { return vec3(0); }
 vec3 inAt(int r, int g, int b) { return vec3(0); }
+vec4 softTexel(int k, int x, int y) { return vec4(0); }
 #include "effects.glsl"
 
 void main() {

@@ -2,6 +2,8 @@
 #include "FrameRenderer.h"
 #include "FrameGen.h"
 #include "Layout.h"
+#include "ParticleRenderer.h"
+#include "core/Curves.h"
 #include "core/Edit.h"
 #include "media/Proxies.h"
 #include <QCryptographicHash>
@@ -12,6 +14,7 @@
 #include <QPainterPath>
 #include <algorithm>
 #include <cmath>
+#include <deque>
 #include <thread>
 
 namespace omc {
@@ -130,29 +133,67 @@ QImage FrameRenderer::between(const QImage &a, const QImage &b, double part, Fil
     return im;
 }
 
+QImage FrameRenderer::compose(QSize out, const std::vector<Item> &items, const Finish &f)
+{
+    if (std::none_of(items.begin(), items.end(), [](auto &i) { return i.adjust; })) return m_comp->compose(out, items, f);
+    // An effect layer works on the finished picture of what is below it.
+    std::vector<Item> list;
+    for (auto &i : items) {
+        if (!i.adjust) { list.push_back(i); continue; }
+        if (list.empty()) continue;
+        const QImage below = m_comp->compose(out, list, {true, nullptr});
+        if (below.isNull()) return {};
+        list.clear();
+        Item k = i;
+        k.adjust = false;
+        k.a.image = below;
+        addSoft(k.a);
+        if (k.a.opacity < 1) { Item &u = list.emplace_back(); u.a.image = below; }
+        list.push_back(std::move(k));
+    }
+    return m_comp->compose(out, list, f);
+}
+
 std::vector<Item> FrameRenderer::gather(const Project &p, int64_t frame, QSize out)
 {
-    struct Job { const Clip *clip; const MediaItem *media; Layer *target; Dec *dec = nullptr; double t = 0; QString key; QImage image; std::shared_ptr<const Mesh> mesh = {}; bool deep = false; QImage after = {}; double part = 0; };
+    struct Job { const Clip *source, *clip; const MediaItem *media; Layer *target; Dec *dec = nullptr; double t = 0; QString key; QImage image; std::shared_ptr<const Mesh> mesh = {}; bool deep = false; QImage after = {}; double part = 0; };
     std::vector<Item> items;
     std::vector<Job> jobs;
-    items.reserve(p.tracks.size());
-    auto add = [&](const Clip *c, Layer &l) {
-        if (!c) return;
+    std::deque<Clip> live; // animated clips, as they are at this frame
+    m_sawObjects = m_sawDrawn = false;
+    items.reserve(p.tracks.size() * 2 + 2); // jobs point into it
+    auto add = [&](const Clip *source, Layer &l, double part = 1) {
+        if (!source) return;
+        const Clip *c = source;
+        if (!c->curves.empty()) c = &live.emplace_back(clipAt(*source, double(std::clamp(frame, c->start, c->end() - 1))));
         const auto *m = c->kind == ClipKind::Media ? p.findMedia(c->mediaId) : nullptr;
         if (c->kind == ClipKind::Media && (!m || m->kind == MediaKind::Audio)) return;
         // Half a frame in, so a one-frame fade is neither 0 nor 1. A transition may
         // reach beyond the clip: the picture is then the one of its first or last frame.
         const double at = double(std::clamp(frame, c->start, c->end() - 1)) + 0.5;
-        if (followedOut(p, *c, std::clamp(frame, c->start, c->end() - 1))) return;
-        const double op = c->opacity * ((c->fadeIn || c->fadeOut) ? c->fadeGain(at) : 1.0);
+        if (c->kind != ClipKind::Particles && followedOut(p, *c, std::clamp(frame, c->start, c->end() - 1))) return;
+        const double op = part * c->opacity * ((c->fadeIn || c->fadeOut) ? c->fadeGain(at) : 1.0);
         if (op <= 0) return;
         l.opacity = float(op);
-        jobs.push_back({c, m, &l});
+        if (c->kind == ClipKind::Adjust) {
+            l.toOutput = placement(p, *c, QSizeF(out), out, frame);
+            l.lut = loadLut(c->grade.lut);
+            l.params = effectParams(p, *c, QSizeF(out), frame, lutSize(l.lut.get()), false);
+            l.fx = c->fx;
+            return;
+        }
+        jobs.push_back({source, c, m, &l});
     };
+    auto adjust = [&](const Clip *c, double part) { Item &i = items.emplace_back(); i.adjust = true; i.a.opacity = 0; add(c, i.a, part); };
     for (auto t = p.tracks.rbegin(); t != p.tracks.rend(); ++t) { // bottom track first
         if (!t->video || t->muted) continue;
         edit::ActiveTransition tr;
         if (edit::transitionAt(*t, frame, tr)) {
+            const auto is = [](const Clip *c) { return c && c->kind == ClipKind::Adjust; };
+            if (is(tr.from) || is(tr.to)) { // no picture to move around: one fades into the other
+                for (const Clip *c : {tr.from, tr.to}) if (c) { const double part = c == tr.from ? 1 - tr.progress : tr.progress; if (is(c)) adjust(c, part); else add(c, items.emplace_back().a, part); }
+                continue;
+            }
             const auto *d = findTransition(tr.type);
             Item &i = items.emplace_back();
             i.transition = d ? d->shader : 0;
@@ -160,9 +201,8 @@ std::vector<Item> FrameRenderer::gather(const Project &p, int64_t frame, QSize o
             add(tr.from, i.a); add(tr.to, i.b);
             continue;
         }
-        for (auto &c : t->clips) if (frame >= c.start && frame < c.end()) { add(&c, items.emplace_back().a); break; }
+        for (auto &c : t->clips) if (frame >= c.start && frame < c.end()) { if (c.kind == ClipKind::Adjust) adjust(&c, 1); else add(&c, items.emplace_back().a); break; }
     }
-    m_sawObjects = m_sawDrawn = false;
     for (auto &j : jobs) {
         const Clip &c = *j.clip;
         if (j.media && j.media->kind == MediaKind::Model) {
@@ -170,11 +210,11 @@ std::vector<Item> FrameRenderer::gather(const Project &p, int64_t frame, QSize o
             m_pool.start([&j] { j.mesh = loadMesh(j.media->path); });
             continue;
         }
+        if (c.kind == ClipKind::Particles) continue;
         // Zoomed-in clips are decoded larger to stay sharp.
-        const QSize want = (QSizeF(out) * std::clamp(c.scale, 0.05, 4.0)).toSize().expandedTo({16, 16});
+        const QSize want = (QSizeF(out) * largestScale(*j.source)).toSize().expandedTo({16, 16});
         if (!j.media) {
-            const double k = std::clamp(c.scale, 0.05, 4.0);
-            j.key = QString("t|%1|%2|%3|%4|%5%6|%7").arg(c.text, c.font).arg(c.textSize * k).arg(c.color.rgba()).arg(c.bold).arg(c.shadow).arg(out.height());
+            j.key = QString("t|%1|%2|%3|%4|%5%6|%7").arg(c.text, c.font).arg(titleSize(*j.source)).arg(c.color.rgba()).arg(c.bold).arg(c.shadow).arg(out.height());
         } else if (j.media->kind == MediaKind::Image) {
             j.key = QString("i|%1|%2").arg(j.media->path).arg(std::max(want.width(), want.height()));
         }
@@ -182,7 +222,7 @@ std::vector<Item> FrameRenderer::gather(const Project &p, int64_t frame, QSize o
             if (auto it = m_stills.constFind(j.key); it != m_stills.constEnd()) { j.image = *it; continue; }
             m_pool.start([&j, want, out] {
                 if (j.media) j.image = loadStill(j.media->path, std::max(want.width(), want.height()));
-                else { Clip c = *j.clip; c.textSize *= std::clamp(c.scale, 0.05, 4.0); j.image = renderTitle(c, out); }
+                else { Clip c = *j.clip; c.textSize = titleSize(*j.source); j.image = renderTitle(c, out); }
             });
             continue;
         }
@@ -202,6 +242,17 @@ std::vector<Item> FrameRenderer::gather(const Project &p, int64_t frame, QSize o
     m_pool.waitForDone();
     if (m_stills.size() > 48) m_stills.clear();
     for (auto &j : jobs) {
+        if (j.clip->kind == ClipKind::Particles) {
+            const bool half = m_quality == Quality::Draft && out.height() > 800;
+            const QSize size = half ? out / 2 : out;
+            j.target->image = renderParticles(p, *j.source, frame, size, m_deep || p.hdr);
+            j.target->toOutput = half ? QTransform::fromScale(double(out.width()) / size.width(), double(out.height()) / size.height()) : QTransform();
+            j.target->input = inputLut(QStringLiteral("rec709"), p.hdr);
+            j.target->lut = loadLut(j.clip->grade.lut); j.target->fx = j.clip->fx;
+            j.target->params = effectParams(p, *j.clip, j.target->image.size(), frame, lutSize(j.target->lut.get()), bool(j.target->input));
+            addSoft(*j.target);
+            continue;
+        }
         if (j.mesh) j.image = object(p, *j.clip, j.mesh, frame, out);
         if (!j.after.isNull()) j.image = between(j.image, j.after, j.part, j.clip->fill);
         if (j.dec) j.dec->busy = false;
@@ -211,12 +262,22 @@ std::vector<Item> FrameRenderer::gather(const Project &p, int64_t frame, QSize o
         const Clip &c = *j.clip;
         Layer &l = *j.target;
         l.image = std::move(j.image);
-        if (!c.object) l.toOutput = placement(p, c, l.image.size(), out, frame);
+        const bool title = c.kind == ClipKind::Title;
+        if (title && (c.fx.blur > 0 || c.fx.glow > 0)) { // room around the letters for the blur
+            const int pad = int(out.height() * (.05 + c.fx.blur * c.fx.blur * .25));
+            QImage big(l.image.size() + QSize(pad, pad) * 2, l.image.format());
+            big.fill(Qt::transparent);
+            { QPainter q(&big); q.drawImage(pad, pad, l.image); }
+            l.image = big;
+        }
+        if (!c.object) l.toOutput = placement(p, *j.source, l.image.size(), out, frame);
         l.lut = loadLut(c.grade.lut);
         l.input = inputLut(j.media && j.media->kind != MediaKind::Model ? j.media->colour : QStringLiteral("rec709"), p.hdr);
-        l.params = effectParams(p, c, l.image.size(), frame, lutSize(l.lut.get()), bool(l.input));
+        l.params = effectParams(p, c, l.image.size(), frame, lutSize(l.lut.get()), bool(l.input), title ? out.height() : 0);
+        l.fx = c.fx;
+        addSoft(l, title ? out.height() : 0);
     }
-    std::erase_if(items, [](const Item &i) { return i.a.image.isNull() && i.b.image.isNull(); });
+    std::erase_if(items, [](const Item &i) { if (i.adjust) return i.a.opacity <= 0; return i.a.image.isNull() && i.b.image.isNull(); });
     return items;
 }
 

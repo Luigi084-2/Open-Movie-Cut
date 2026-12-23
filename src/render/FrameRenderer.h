@@ -19,7 +19,7 @@ public:
     explicit FrameRenderer(std::unique_ptr<Compositor> c = Compositor::create());
     ~FrameRenderer();
     std::vector<Item> gather(const Project &, int64_t frame, QSize out);
-    QImage compose(QSize out, const std::vector<Item> &l, const Finish &f = {}) { return m_comp->compose(out, l, f); }
+    QImage compose(QSize out, const std::vector<Item> &, const Finish & = {});
     // For the screen: 8 bits, an HDR project is shown with the highlights compressed.
     QImage render(const Project &p, int64_t f, QSize out) { return compose(out, gather(p, f, out), forScreen(p)); }
     static Finish forScreen(const Project &p) { return p.hdr ? Finish{false, viewLut(View::Sdr)} : Finish{}; }

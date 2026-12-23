@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(open-movie-cut VERSION 0.5.2 LANGUAGES C CXX)
+project(open-movie-cut VERSION 0.6.0 LANGUAGES C CXX)
 set(OMC_CHANNEL "beta" CACHE STRING "Shown after the version number")
 set(OMC_REPO "Luigi084-2/Open-Movie-Cut" CACHE STRING "GitHub repository used for updates")
 set(FFMPEG_ROOT "" CACHE PATH "Folder holding FFmpeg's include/ and lib/")
@@ -50,6 +50,9 @@ endif()
 
 add_library(omccore STATIC
   src/render/FrameGen.cpp
+  src/core/Curves.cpp
+  src/render/ParticleRenderer.cpp
+  src/render/Soft.cpp
   src/core/Object3D.cpp src/media/Mesh.cpp src/render/Renderer3D.cpp src/render/Trace.cpp
   src/core/Model.cpp src/core/Effects.cpp src/core/Edit.cpp src/core/Document.cpp src/core/Document.h
   src/media/Media.cpp src/media/AudioMixer.cpp src/media/AssetCache.cpp src/media/AssetCache.h src/media/Proxies.cpp src/media/Proxies.h

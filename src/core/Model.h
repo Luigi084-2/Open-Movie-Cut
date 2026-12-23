@@ -9,6 +9,7 @@
 #include <QSize>
 #include <QString>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <vector>
 
@@ -50,7 +51,11 @@ struct MediaItem {
 enum class Fill { Repeat, Mix, Generate };
 constexpr double kMinSpeed = 0.05, kMaxSpeed = 20;
 
-enum class ClipKind { Media, Title };
+enum class ClipKind { Media, Title, Adjust, Particles }; // Adjust: its settings apply to everything below
+
+// One animated setting, see Curves.h.
+struct CurveKey { int64_t frame = 0; double value = 0; Ease ease = Ease::Smooth; bool operator==(const CurveKey &) const = default; };
+using Curve = std::vector<CurveKey>;           // sorted by frame
 
 struct Clip {
     QString id;
@@ -72,6 +77,7 @@ struct Clip {
     QColor color = Qt::white;
     bool bold = true, shadow = true;
     Grade grade;
+    Fx fx;
     Key key;
     Mask mask;
     Sound sound;
@@ -81,6 +87,8 @@ struct Clip {
     bool followScale = true, followRotation = false;
     QString lockId;              // tracker kept still in the picture
     ObjectRef object;            // set for 3D objects only
+    Ref<Particles> particles;    // set for particles only
+    std::map<QString, Curve> curves; // animated settings; the others keep their plain value
     int64_t end() const { return start + length; }
     double fadeGain(double frame) const; // 0..1
     bool operator==(const Clip &) const = default;

@@ -117,6 +117,7 @@ private:
             if (layers[i]->params.empty()) continue;
             base[i] = int32_t(params.size());
             params.insert(params.end(), layers[i]->params.begin(), layers[i]->params.end());
+            for (size_t k = 0; k < 2; ++k) if (layers[i]->soft[k]) params[size_t(base[i]) + 478 + k * 3] = float(tableAt(&layers[i]->soft[k]->px));
             lutBase[i] = tableAt(layers[i]->lut.get()); inBase[i] = tableAt(layers[i]->input.get());
         }
         const int32_t viewParams = int32_t(params.size()), viewBase = tableAt(o.view.get());

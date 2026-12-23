@@ -36,6 +36,7 @@ vec4 sB(vec2 u) { return vec4(0); }
 vec2 halfPixel() { return vec2(0); }
 float P(int i) { return params[pc.base + i]; }
 vec3 lutAt(int r, int g, int b) { int n = int(P(23)); int k = pc.lutBase + (r + n * (g + n * b)) * 3; return vec3(lut[k], lut[k + 1], lut[k + 2]); }
+vec4 softTexel(int k, int x, int y) { int i = int(P(478 + k * 3)) + (y * int(P(479 + k * 3)) + x) * 4; return vec4(lut[i], lut[i + 1], lut[i + 2], lut[i + 3]); }
 vec3 inAt(int r, int g, int b) { int k = pc.inBase + (r + 65 * (g + 65 * b)) * 3; return vec3(lut[k], lut[k + 1], lut[k + 2]); }
 #include "effects.glsl"
 

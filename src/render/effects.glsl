@@ -10,6 +10,7 @@
 //   float P(int i)               layer parameters
 //   vec3 lutAt(int r, int g, int b)     table of the grade
 //   vec3 inAt(int r, int g, int b)      table of the source colours, 65 per side
+//   vec4 softTexel(int k, int x, int y) small soft copy of the layer: 0 blur, 1 glow
 
 const float PI = 3.14159265;
 
@@ -111,10 +112,56 @@ vec3 grade(vec3 c) {
     return c;
 }
 
+vec4 softAt(int k, vec2 uv) { // smooth enlargement (quadratic B-spline)
+    int w = int(P(479 + k * 3)); int h = int(P(480 + k * 3));
+    vec2 q = clamp(uv, 0.0, 1.0) * vec2(float(w), float(h)) - 0.5;
+    vec2 i = floor(q + 0.5); vec2 f = q - i;
+    vec4 s = vec4(0.0, 0.0, 0.0, 0.0);
+    for (int y = 0; y < 3; ++y) for (int x = 0; x < 3; ++x) {
+        float a = x == 0 ? 0.5 * (0.5 - f.x) * (0.5 - f.x) : x == 1 ? 0.75 - f.x * f.x : 0.5 * (0.5 + f.x) * (0.5 + f.x);
+        float b = y == 0 ? 0.5 * (0.5 - f.y) * (0.5 - f.y) : y == 1 ? 0.75 - f.y * f.y : 0.5 * (0.5 + f.y) * (0.5 + f.y);
+        s = s + softTexel(k, clamp(int(i.x) + x - 1, 0, w - 1), clamp(int(i.y) + y - 1, 0, h - 1)) * (a * b);
+    }
+    return s;
+}
+
+vec4 blurred(vec2 e, vec2 size) { // the layer, with its blur
+    if (P(473) > 0.5) return softAt(0, e / size);
+    if (P(472) <= 0.0) return S(e);
+    vec4 s = S(e) * 2.0;
+    for (int i = 0; i < 24; ++i) { float t = float(i) * 2.39996; s = s + S(e + vec2(cos(t), sin(t)) * (sqrt((float(i) + 0.5) / 24.0) * P(472))); }
+    return s / 26.0;
+}
+
+vec2 bent(vec2 e, vec2 size) { // waves and glitches move the place that is read
+    if (P(477) > 0.0) e = e + vec2(sin(e.y / size.y * 17.0 + P(487) * 3.0), 0.6 * cos(e.x / size.y * 13.0 + P(487) * 2.0)) * P(477);
+    if (P(476) > 0.0) {
+        float t = floor(P(27) / 3.0); float k = P(476);
+        float band = floor(e.y / size.y * (6.0 + floor(hash1(vec2(t, 3.7)) * 30.0)));
+        if (hash1(vec2(band + 11.0, t)) < 0.08 + 0.45 * k) e = e + vec2((hash1(vec2(band, t + 5.0)) - 0.5) * size.x * 0.3 * k, 0.0);
+    }
+    if (P(475) > 0.0) e = (floor(e / P(475)) + 0.5) * P(475);
+    return e;
+}
+
+vec4 styled(vec2 e, vec2 size) {
+    e = bent(e, size);
+    vec4 c = blurred(e, size);
+    if (P(475) > 0.0) { float q = P(475) * 0.25; c = (c + blurred(e + vec2(q, q), size) + blurred(e + vec2(-q, q), size) + blurred(e + vec2(q, -q), size) + blurred(e + vec2(-q, -q), size)) / 5.0; }
+    if (P(474) > 0.0) { // red outside, blue inside, like a poor lens
+        vec2 d = (e / size - 0.5) * P(474);
+        vec4 r = blurred(e - d, size); vec4 b = blurred(e + d, size);
+        c = vec4(r.x, c.y, b.z, max(c.w, max(r.w, b.w)));
+    }
+    return c;
+}
+
+vec3 halo(vec2 e, vec2 size) { vec4 g = toProject(vec4(0.0, 0.0, 0.0, 1.0) + softAt(1, bent(e, size) / size) * vec4(1.0, 1.0, 1.0, 0.0)); return vec3(g.x, g.y, g.z) * (P(484) * 1.6); }
+
 // Colour of a layer at a position given in source pixels, premultiplied.
 vec4 shadeLayer(vec2 e, vec2 size) {
-    vec4 c = S(e);
-    if (P(74) > 0.0) { // noise: average of the neighbours that look alike
+    vec4 c = P(485) > 0.5 ? styled(e, size) : S(e);
+    if (P(74) > 0.0 && P(486) < 0.5) { // noise: average of the neighbours that look alike
         float r = max(1.0, size.y / 1080.0);
         vec4 ref = (c * 2.0 + S(e + vec2(r, 0.0)) + S(e - vec2(r, 0.0)) + S(e + vec2(0.0, r)) + S(e - vec2(0.0, r))) / 6.0;
         float limit = 0.012 + 0.09 * P(74) * P(74);
@@ -129,7 +176,7 @@ vec4 shadeLayer(vec2 e, vec2 size) {
         }
         c = sum / total;
     }
-    if (P(22) != 0.0) { // sharpen (or soften when negative)
+    if (P(22) != 0.0 && P(486) < 0.5) { // sharpen (or soften when negative)
         float r = max(1.0, size.y / 1080.0);
         vec4 around = (S(e + vec2(r, 0.0)) + S(e - vec2(r, 0.0)) + S(e + vec2(0.0, r)) + S(e - vec2(0.0, r))) * 0.25;
         c = clamp(c + (c - around) * (P(22) > 0.0 ? P(22) * 2.0 : P(22)), 0.0, 1.0);
@@ -186,6 +233,9 @@ vec4 shadeLayer(vec2 e, vec2 size) {
         }
         c = mix(c, hid, inside);
     }
+    bool late = c.w < 0.999; // around a title, light spills over what is below
+    if (P(484) > 0.0 && !late) { vec3 g = halo(e, size); c = vec4(c.x + g.x * (1.0 - c.x), c.y + g.y * (1.0 - c.y), c.z + g.z * (1.0 - c.z), c.w); }
+    if (P(485) > 0.5 && P(65) > 0.5 && P(73) > 0.5) c = mix(toProject(S(e)), c, maskAt(e));
     if (P(0) > 0.5 && c.w > 0.0) {
         vec3 u = vec3(c.x, c.y, c.z) / c.w;
         vec3 g = grade(u);
@@ -196,6 +246,7 @@ vec4 shadeLayer(vec2 e, vec2 size) {
         c = vec4(g.x * c.w, g.y * c.w, g.z * c.w, c.w);
     }
     if (P(65) > 0.5 && P(73) < 0.5) c = c * maskAt(e);
+    if (P(484) > 0.0 && late) { vec3 g = halo(e, size); c = vec4(min(1.0, c.x + g.x), min(1.0, c.y + g.y), min(1.0, c.z + g.z), c.w); }
     return c;
 }
 

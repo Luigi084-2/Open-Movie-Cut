@@ -24,6 +24,41 @@ struct Grade {
     bool neutral() const { return *this == Grade(); }
 };
 
+// Picture effects, all from 0 (off) to 1.
+struct Fx {
+    double blur = 0, glow = 0, aberration = 0, pixels = 0, glitch = 0, wave = 0;
+    bool operator==(const Fx &) const = default;
+    bool neutral() const { return *this == Fx(); }
+};
+struct FxPreset { const char *id, *name; Fx fx; };
+const std::vector<FxPreset> &fxPresets();
+
+// Particles. Nothing is simulated step by step: the place of each one is computed from its
+// birth, so any frame can be shown directly and the preview always matches the export.
+// Lengths are fractions of the picture height, times are in seconds.
+enum class Sprite { Soft, Disc, Flake, Smoke, Square, Star, Bubble, Leaf, Heart };
+struct Particles {
+    QString preset;
+    Sprite sprite = Sprite::Soft;
+    double w = 0, h = 0;                       // emitter, fractions of the picture around the position of the clip
+    double rate = 60;                          // per second, or per burst
+    double every = 0;                          // seconds between bursts, 0: continuous
+    double life = 2, lifeVar = 0.3;
+    double size = 0.02, sizeVar = 0.4, sizeEnd = 1; // sizeEnd: ratio at the end of the life
+    double speed = 0.3, speedVar = 0.4, angle = 90, spread = 40; // 90: upwards
+    double gravity = 0, drag = 0, wind = 0, turbulence = 0, spin = 0;
+    double opacity = 1, fadeIn = 0.1, fadeOut = 0.3; // fades: parts of the life
+    double additive = 0;                       // 1: light, 0: matter
+    double streak = 0;                         // stretched along the movement: shutter time in seconds
+    std::array<int, 3> colours{0xffffff, 0xffffff, 0xffffff}; // birth, middle, end
+    double colourVar = 0;                      // random hue, 1: every colour
+    bool warm = false;                         // already there when the clip starts
+    int seed = 1;
+    bool operator==(const Particles &) const = default;
+};
+struct ParticlePreset { const char *id, *name; Particles p; double x, y; };
+const std::vector<ParticlePreset> &particlePresets();
+
 // Removes a background of one colour (green screen).
 struct Key {
     bool on = false;
@@ -97,6 +132,8 @@ struct Tracker {
 };
 
 QJsonObject toJson(const Grade &);  Grade gradeFromJson(const QJsonObject &);
+QJsonObject toJson(const Fx &);     Fx fxFromJson(const QJsonObject &);
+QJsonObject toJson(const Particles &); Particles particlesFromJson(const QJsonObject &);
 QJsonObject toJson(const Mask &);   Mask maskFromJson(const QJsonObject &);
 QJsonObject toJson(const Key &);    Key keyFromJson(const QJsonObject &);
 QJsonObject toJson(const Sound &);  Sound soundFromJson(const QJsonObject &);

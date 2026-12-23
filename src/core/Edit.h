@@ -31,6 +31,9 @@ QStringList addMedia(Project &, const QString &mediaId, int64_t at, int nthTrack
 void setSpeed(Project &, const QStringList &ids, double speed, bool ripple = true);
 // 3D object attached to a tracker of a clip, for as long as the clip lasts. Returns the new clip.
 QString addObjectOn(Project &, const QString &clip, const QString &tracker, const QString &mediaId);
+// Effect layer, or particles (id of a preset), above what is there. Returns the new clip.
+QString addAdjust(Project &, int64_t at, int64_t length, int nthTrack = 1);
+QString addParticles(Project &, const QString &preset, int64_t at, int64_t length, int nthTrack = 1);
 QString addTitle(Project &, const QString &text, int64_t at, int64_t length, int nthTrack = 1);
 
 void move(Project &, const QStringList &ids, int64_t deltaFrames, int deltaVideo, int deltaAudio);

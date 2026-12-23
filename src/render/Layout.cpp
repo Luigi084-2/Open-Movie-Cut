@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "Layout.h"
+#include "Soft.h"
+#include "core/Curves.h"
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QFile>
@@ -14,6 +16,7 @@ namespace omc {
 
 QSizeF sourceSize(const Project &p, const Clip &c)
 {
+    if (c.kind == ClipKind::Adjust) return QSizeF(p.width, p.height);
     const auto *m = c.kind == ClipKind::Media ? p.findMedia(c.mediaId) : nullptr;
     return m && m->kind != MediaKind::Model ? QSizeF(m->width, m->height) : QSizeF();
 }
@@ -32,27 +35,39 @@ const Clip *clipOfTracker(const Project &p, const QString &id, int64_t f, const 
     return best;
 }
 
-static QTransform basic(const Project &p, const Clip &c, QSizeF im, QSize out)
+static double largest(const Clip &c, const char *id, double now)
+{
+    const auto k = c.curves.find(QLatin1String(id));
+    if (k != c.curves.end()) { now = 0; for (auto &x : k->second) now = std::max(now, x.value); }
+    return now;
+}
+double largestScale(const Clip &c) { return std::clamp(largest(c, "scale", c.scale), 0.05, 4.0); }
+double titleSize(const Clip &c) { return std::max(0.001, largestScale(c) * largest(c, "textSize", c.textSize)); }
+
+static QTransform basic(const Project &p, const Clip &c, QSizeF im, QSize out, const Clip &moving)
 {
     double kx, ky;
     if (const QSizeF s = sourceSize(p, c); !s.isEmpty()) { // fit inside the frame, then apply the clip scale
         const QSizeF fit = s.scaled(QSizeF(out), Qt::KeepAspectRatio) * c.scale;
         kx = fit.width() / im.width(); ky = fit.height() / im.height();
-    } else if (c.object) kx = ky = c.scale; // 3D: drawn straight at its place
-    else kx = ky = c.scale / std::clamp(c.scale, 0.05, 4.0); // titles are drawn at their final size
+    } else if (c.object || c.kind == ClipKind::Particles) kx = ky = c.scale; // drawn straight at its place
+    else kx = ky = c.scale * c.textSize / titleSize(moving); // titles are drawn at their final size
     QTransform t;
     t.translate(out.width() * (0.5 + c.x), out.height() * (0.5 + c.y));
     t.rotate(c.rotation);
     t.scale(kx, ky);
     t.translate(-im.width() / 2, -im.height() / 2);
     // A title drawn at its final size stays sharp only on whole pixels.
-    if (c.kind == ClipKind::Title && c.rotation == 0 && c.followId.isEmpty() && std::abs(kx - 1) < 1e-9) t = QTransform::fromTranslate(std::round(t.dx()), std::round(t.dy()));
+    if (c.kind == ClipKind::Title && moving.curves.empty() && c.rotation == 0 && c.followId.isEmpty() && std::abs(kx - 1) < 1e-9) t = QTransform::fromTranslate(std::round(t.dx()), std::round(t.dy()));
     return t;
 }
 
-QTransform placement(const Project &p, const Clip &c, QSizeF im, QSize out, int64_t f)
+QTransform placement(const Project &p, const Clip &cc, QSizeF im, QSize out, int64_t f)
 {
-    QTransform t = basic(p, c, im, out);
+    Clip live;
+    if (!cc.curves.empty()) live = clipAt(cc, double(f));
+    const Clip &c = cc.curves.empty() ? cc : live;
+    QTransform t = basic(p, c, im, out, cc);
     if (!c.lockId.isEmpty())
         for (auto &k : c.trackers)
             if (k.id == c.lockId && k.motion) { // cancel the motion since the start of the clip
@@ -63,7 +78,7 @@ QTransform placement(const Project &p, const Clip &c, QSizeF im, QSize out, int6
     if (c.followId.isEmpty()) return t;
     const Tracker *k = nullptr;
     const Clip *target = clipOfTracker(p, c.followId, f, &k);
-    if (!target || target == &c || !target->followId.isEmpty()) return t; // no chains, no loops
+    if (!target || target == &cc || !target->followId.isEmpty()) return t; // no chains, no loops
     const int64_t g = std::clamp(f, target->start, target->end() - 1);
     const QSizeF s = sourceSize(p, *target);
     const auto now = k->motion->at(sourceSeconds(p, *target, g));
@@ -98,18 +113,35 @@ static Mask moveMask(const Project &p, const Clip &c, int64_t f, Mask m, bool ba
     }
     return m;
 }
-Mask maskAt(const Project &p, const Clip &c, int64_t f) { return moveMask(p, c, f, c.mask, false); }
+Mask maskAt(const Project &p, const Clip &c, int64_t f) { return moveMask(p, c, f, c.curves.empty() ? c.mask : clipAt(c, double(f)).mask, false); }
 Mask maskFromFrame(const Project &p, const Clip &c, int64_t f, Mask m) { return moveMask(p, c, f, std::move(m), true); }
+
+static double blurSigma(const Fx &x, double height) { return x.blur * x.blur * height * .11; }
+
+void addSoft(Layer &l, double height)
+{
+    if (l.fx.neutral() || l.image.isNull() || l.params.empty()) return;
+    const double H = height > 0 ? height : l.image.height();
+    auto put = [&](size_t k, std::shared_ptr<const SoftImage> s) {
+        if (!s) return false;
+        l.params[479 + k * 3] = float(s->w); l.params[480 + k * 3] = float(s->h);
+        l.soft[k] = std::move(s);
+        return true;
+    };
+    if (const double r = blurSigma(l.fx, H); r >= 3 && put(0, softImage(l.image, r))) l.params[473] = 1;
+    if (l.fx.glow > 0 && put(1, softImage(l.image, H * .028, .5f))) l.params[484] = float(l.fx.glow);
+}
 
 static bool hides(const Tracker &t, double sec) { return t.hide != Hide::None && t.motion && !t.motion->points.empty() && t.motion->visible(sec); }
 
-std::vector<float> effectParams(const Project &p, const Clip &c, QSizeF im, int64_t frame, int lutN, bool convert)
+std::vector<float> effectParams(const Project &p, const Clip &c, QSizeF im, int64_t frame, int lutN, bool convert, double height)
 {
+    if (!c.curves.empty()) return effectParams(p, clipAt(c, double(frame)), im, frame, lutN, convert, height);
     const double sec = sourceSeconds(p, c, frame);
     int masks = 0;
     for (auto &t : c.trackers) masks += hides(t, sec);
     const Grade &g = c.grade;
-    if (!masks && g.neutral() && !c.key.on && !convert && c.mask.shape == MaskShape::None) return {};
+    if (!masks && g.neutral() && !c.key.on && !convert && c.mask.shape == MaskShape::None && c.fx.neutral() && c.kind != ClipKind::Particles) return {};
     std::vector<float> v(kParams, 0.f);
     auto set = [&](int i, double x) { v[size_t(i)] = float(x); };
     Grade colour = g; colour.sharpen = colour.denoise = 0;
@@ -142,6 +174,12 @@ std::vector<float> effectParams(const Project &p, const Clip &c, QSizeF im, int6
     }
     set(28, n);
     if (c.key.on) { set(61, c.key.colour); set(62, 0.001 + c.key.tolerance * 0.6); set(63, std::floor(c.key.softness * 100) + std::min(0.99, c.key.spill)); }
+    if (const Fx &x = c.fx; !x.neutral()) {
+        const double H = height > 0 ? height : im.height(), sigma = blurSigma(x, H);
+        if (sigma < 3) set(472, sigma * 2);
+        set(474, x.aberration * x.aberration * H * .09); set(475, x.pixels > 0 ? std::max(2.0, x.pixels * x.pixels * H * .16) : 0); set(476, x.glitch); set(477, x.wave * x.wave * H * .05);
+        set(485, 1); set(486, x.blur > 0 || x.pixels > 0 || x.aberration > 0); set(487, std::fmod(p.toSeconds(frame), 2 * 3.14159265358979));
+    }
     set(64, convert); set(74, g.denoise);
     if (c.mask.shape != MaskShape::None) {
         const Mask m = maskAt(p, c, frame);

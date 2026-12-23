@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "Model.h"
+#include "Curves.h"
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
@@ -10,7 +11,7 @@
 
 namespace omc {
 
-static constexpr int kFormatVersion = 6;
+static constexpr int kFormatVersion = 7;
 
 QString newId() { return QUuid::createUuid().toString(QUuid::Id128); }
 
@@ -106,6 +107,12 @@ static QJsonObject clipToJson(const Clip &c)
     if (c.key != Key()) o["key"] = toJson(c.key);
     if (c.mask.shape != MaskShape::None) o["mask"] = toJson(c.mask);
     if (!c.grade.neutral()) o["grade"] = toJson(c.grade);
+    if (!c.fx.neutral()) o["fx"] = toJson(c.fx);
+    if (!c.curves.empty()) {
+        QJsonObject all;
+        for (auto &[id, k] : c.curves) { QJsonArray a; for (auto &x : k) { a.append(double(x.frame)); a.append(x.value); a.append(int(x.ease)); } all[id] = a; }
+        o["curves"] = all;
+    }
     if (!c.sound.neutral()) o["sound"] = toJson(c.sound);
     if (!c.in_.type.isEmpty()) { o["transitionIn"] = c.in_.type; o["transitionInLength"] = double(c.in_.length); }
     if (!c.out_.type.isEmpty()) { o["transitionOut"] = c.out_.type; o["transitionOutLength"] = double(c.out_.length); }
@@ -113,7 +120,9 @@ static QJsonObject clipToJson(const Clip &c)
     if (!c.followId.isEmpty()) { o["follow"] = c.followId; o["followScale"] = c.followScale; o["followRotation"] = c.followRotation; }
     if (!c.lockId.isEmpty()) o["lock"] = c.lockId;
     if (c.object) o["object"] = toJson(*c.object);
-    if (c.kind == ClipKind::Title) {
+    if (c.kind == ClipKind::Adjust) o["type"] = "effects";
+    else if (c.kind == ClipKind::Particles) { o["type"] = "particles"; if (c.particles) o["particles"] = toJson(*c.particles); }
+    else if (c.kind == ClipKind::Title) {
         o["type"] = "title"; o["text"] = c.text; o["font"] = c.font; o["textSize"] = c.textSize;
         o["color"] = c.color.name(QColor::HexArgb); o["bold"] = c.bold; o["shadow"] = c.shadow;
     } else { o["type"] = "media"; o["media"] = c.mediaId; }
@@ -126,7 +135,20 @@ static Clip clipFromJson(const QJsonObject &o)
     auto i = [&](const char *k) { return int64_t(std::clamp(o[k].toDouble(), 0.0, 1e12)); };
     c.id = o["id"].toString(); if (c.id.isEmpty()) c.id = newId();
     c.linkId = o["link"].toString();
-    c.kind = o["type"].toString() == "title" ? ClipKind::Title : ClipKind::Media;
+    const QString type = o["type"].toString();
+    c.kind = type == "title" ? ClipKind::Title : type == "effects" ? ClipKind::Adjust : type == "particles" ? ClipKind::Particles : ClipKind::Media;
+    if (c.kind == ClipKind::Particles) c.particles.set(particlesFromJson(o["particles"].toObject()));
+    if (o.contains("fx")) c.fx = fxFromJson(o["fx"].toObject());
+    const auto curves = o["curves"].toObject();
+    for (auto i = curves.begin(); i != curves.end(); ++i) {
+        const Param *p = findParam(i.key());
+        const auto a = i.value().toArray();
+        Curve k;
+        for (int n = 0; p && n + 2 < a.size(); n += 3) k.push_back({int64_t(std::clamp(a[n].toDouble(), -1e12, 1e12)), std::clamp(a[n + 1].toDouble(), p->lo, p->hi), Ease(std::clamp(a[n + 2].toInt(), 0, 3))});
+        std::stable_sort(k.begin(), k.end(), [](auto &x, auto &y) { return x.frame < y.frame; });
+        k.erase(std::unique(k.begin(), k.end(), [](auto &x, auto &y) { return x.frame == y.frame; }), k.end());
+        if (!k.empty()) c.curves[i.key()] = std::move(k);
+    }
     c.mediaId = o["media"].toString(); c.camId = o["multicam"].toString();
     c.start = i("start"); c.length = std::max<int64_t>(1, i("length")); c.in = i("in");
     c.speed = std::clamp(o["speed"].toDouble(1), kMinSpeed, kMaxSpeed); c.keepPitch = o["keepPitch"].toBool(true);

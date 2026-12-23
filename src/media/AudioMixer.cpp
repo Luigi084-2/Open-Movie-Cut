@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "AudioMixer.h"
+#include "core/Curves.h"
 #include "core/Edit.h"
 #include <algorithm>
 #include <cmath>
@@ -37,27 +38,46 @@ void AudioMixer::mix(const Project &p, int64_t pos, int frames, double *out)
             e.used = m_tick;
             const int64_t a = std::max(pos, first), b = std::min(pos + frames, ce), src = p.toSamples(c.in) - cs;
             const int n = int(b - a);
-            if (!c.sound.neutral()) {
+            bool moving = false; // are the sound settings themselves animated?
+            for (auto &[id, k] : c.curves) moving |= id != "volume";
+            const bool gliding = c.curves.count("volume");
+            auto process = [&](int64_t at, double *buf, int len) {
+                if (!moving) { e.fx.process(c.sound, p.sampleRate, buf, len); return; }
+                constexpr int step = 512; // on fixed places, whatever the size of the blocks asked for
+                for (int i = 0; i < len;) {
+                    const int64_t slot = (at + i) / step;
+                    const int l = int(std::min<int64_t>(len - i, (slot + 1) * step - at - i));
+                    Sound now = clipAt(c, double(slot * step) * perSample).sound;
+                    // A filter that is animated never switches off completely: that would click.
+                    for (size_t b = 0; b < 5; ++b) if (now.eq[b] == 0 && c.curves.count(QString("eq%1").arg(b))) now.eq[b] = 0.001;
+                    if (now.reverb <= 0 && c.curves.count("reverb")) now.reverb = 1e-5;
+                    if (now.lowCut <= 0 && c.curves.count("lowCut")) now.lowCut = 5;
+                    if (now.highCut <= 0 && c.curves.count("highCut")) now.highCut = 20000;
+                    e.fx.process(now, p.sampleRate, buf + size_t(i) * 2, l);
+                    i += l;
+                }
+            };
+            if (!c.sound.neutral() || moving) {
                 if (a != e.next) { // jumped here: let filters and reverb settle on what comes before
                     e.fx.reset();
-                    const int64_t from = std::max(first, a - (c.sound.reverb > 0 ? p.sampleRate : p.sampleRate / 4));
+                    const int64_t from = std::max(first, a - (c.sound.reverb > 0 || c.curves.count("reverb") ? p.sampleRate : p.sampleRate / 4));
                     for (int64_t s = from; s < a; s += 4096) {
                         const int len = int(std::min<int64_t>(4096, a - s));
                         m_tmp.resize(size_t(len) * 2);
                         read(src + s, len, m_tmp.data());
-                        e.fx.process(c.sound, p.sampleRate, m_tmp.data(), len);
+                        process(s, m_tmp.data(), len);
                     }
                 }
                 e.next = b;
             }
             m_tmp.resize(size_t(n) * 2);
             read(src + a, n, m_tmp.data());
-            e.fx.process(c.sound, p.sampleRate, m_tmp.data(), n);
+            process(a, m_tmp.data(), n);
             double *d = out + (a - pos) * 2;
             const bool faded = c.fadeIn > 0 || c.fadeOut > 0;
             for (int i = 0; i < n; ++i) {
-                double g = c.volume;
                 const double f = double(a + i) * perSample;
+                double g = gliding ? curveAt(c.curves.at("volume"), double(c.in) + f - double(c.start)) : c.volume;
                 if (faded) g *= c.fadeGain(std::clamp(f, double(c.start), double(c.end())));
                 // Equal power: the level stays constant through a crossfade.
                 if (in.valid()) g *= std::sin(std::clamp((f - double(in.start)) / double(in.length), 0.0, 1.0) * 1.5707963267948966);

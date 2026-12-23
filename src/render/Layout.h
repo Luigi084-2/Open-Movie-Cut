@@ -15,8 +15,14 @@ bool followedOut(const Project &, const Clip &, int64_t frame);
 // Clip carrying a tracker, preferably the one visible at this frame.
 const Clip *clipOfTracker(const Project &, const QString &trackerId, int64_t frame, const Tracker **tracker = nullptr);
 QSizeF sourceSize(const Project &, const Clip &); // displayed size of the media, empty for titles
-// Parameters read by effects.glsl; empty when the clip is untouched.
-std::vector<float> effectParams(const Project &, const Clip &, QSizeF image, int64_t frame, int lutSize, bool convert);
+// Size a title is drawn at, as a fraction of the height: its largest one when it is animated.
+double titleSize(const Clip &);
+double largestScale(const Clip &);
+// Parameters read by effects.glsl; empty when the clip is untouched. height: pixels of the image
+// for the height of the screen (0: the image fills it).
+std::vector<float> effectParams(const Project &, const Clip &, QSizeF image, int64_t frame, int lutSize, bool convert, double height = 0);
+// Wide blur and glow of a layer whose picture and parameters are ready.
+void addSoft(Layer &, double height = 0);
 std::vector<float> effectParams(const Clip &, QSizeF image, int64_t frame, int lutSize); // outside a project
 // The mask of a clip at a timeline frame, moved by the object it follows since the start of the clip.
 Mask maskAt(const Project &, const Clip &, int64_t frame);
