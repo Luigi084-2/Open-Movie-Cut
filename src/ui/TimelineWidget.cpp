@@ -526,7 +526,7 @@ void TimelineWidget::drawClip(QPainter &p, const Clip &c, const Track &t, const 
         const double tw = std::max(20.0, body.height() * (c.object ? 16 : std::max(1, m->width)) / (c.object ? 9 : std::max(1, m->height)));
         const double from = std::max(0.0, std::floor((vis.left() - r.left()) / tw)) * tw;
         for (double x = from; x < r.width() && r.left() + x < vis.right(); x += tw) {
-            const QImage im = m_assets->thumbnail(*m, pr.toSeconds(c.in) + x / m_ppf / pr.fps.value());
+            const QImage im = m_assets->thumbnail(*m, (pr.toSeconds(c.in) + x / m_ppf / pr.fps.value()) * c.speed);
             if (!im.isNull()) p.drawImage(QRectF(r.left() + x, body.top(), tw, body.height()), im);
         }
     } else if (m && !t.video) {
@@ -535,7 +535,7 @@ void TimelineWidget::drawClip(QPainter &p, const Clip &c, const Track &t, const 
             const int x0 = std::max(int(r.left()), vis.left()), x1 = std::min(int(r.right()), vis.right());
             std::vector<QLineF> lines;
             lines.reserve(size_t(std::max(0, x1 - x0 + 1)));
-            const double per = kPeaksPerSecond / (m_ppf * pr.fps.value()), off = pr.toSeconds(c.in) * kPeaksPerSecond;
+            const double per = kPeaksPerSecond * c.speed / (m_ppf * pr.fps.value()), off = pr.toSeconds(c.in) * c.speed * kPeaksPerSecond;
             for (int x = x0; x <= x1; ++x) {
                 const size_t a = size_t(std::max(0.0, off + (x - r.left()) * per)), b = std::max(a + 1, size_t(std::max(0.0, off + (x + 1 - r.left()) * per)));
                 float v = 0;
@@ -563,6 +563,7 @@ void TimelineWidget::drawClip(QPainter &p, const Clip &c, const Track &t, const 
             for (auto &a : cam->angles) { const auto *f = m_doc->project().findMedia(a.mediaId); if (f && f->kind != MediaKind::Audio) ++k; if (a.mediaId == c.mediaId) break; }
             n = QString("%1 · %2").arg(k).arg(n);
         }
+        if (c.speed != 1) n = QString("%1 % · %2").arg(std::round(c.speed * 1000) / 10).arg(n);
         if (t.video ? !c.grade.neutral() || !c.trackers.empty() || !c.followId.isEmpty() : !c.sound.neutral()) n.prepend(QString::fromUtf8("★ ")); // carries effects
         p.drawText(QRectF(nx, r.top(), r.right() - nx - 4, nameH), Qt::AlignVCenter, p.fontMetrics().elidedText(n, Qt::ElideRight, int(r.right() - nx - 6)));
     }

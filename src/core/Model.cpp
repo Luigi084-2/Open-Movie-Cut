@@ -10,7 +10,7 @@
 
 namespace omc {
 
-static constexpr int kFormatVersion = 5;
+static constexpr int kFormatVersion = 6;
 
 QString newId() { return QUuid::createUuid().toString(QUuid::Id128); }
 
@@ -90,7 +90,8 @@ int64_t Project::sourceLength(const Clip &c) const
 {
     const MediaItem *m = c.kind == ClipKind::Media ? findMedia(c.mediaId) : nullptr;
     if (!m || m->kind == MediaKind::Image || m->kind == MediaKind::Model) return INT64_MAX / 4;
-    return std::max<int64_t>(1, toFrames(m->duration));
+    // Every frame that begins before the end: a change of rhythm must not leave holes between clips.
+    return std::max<int64_t>(1, int64_t(std::ceil(m->duration / c.speed * fps.num / fps.den - 0.05)));
 }
 
 static QJsonObject clipToJson(const Clip &c)
@@ -100,6 +101,8 @@ static QJsonObject clipToJson(const Clip &c)
                   {"volume", c.volume}, {"x", c.x}, {"y", c.y}, {"scale", c.scale}, {"rotation", c.rotation}};
     if (!c.linkId.isEmpty()) o["link"] = c.linkId;
     if (!c.camId.isEmpty()) o["multicam"] = c.camId;
+    if (c.speed != 1) { o["speed"] = c.speed; o["keepPitch"] = c.keepPitch; }
+    if (c.fill != Fill::Repeat) o["fill"] = int(c.fill);
     if (c.key != Key()) o["key"] = toJson(c.key);
     if (c.mask.shape != MaskShape::None) o["mask"] = toJson(c.mask);
     if (!c.grade.neutral()) o["grade"] = toJson(c.grade);
@@ -126,6 +129,8 @@ static Clip clipFromJson(const QJsonObject &o)
     c.kind = o["type"].toString() == "title" ? ClipKind::Title : ClipKind::Media;
     c.mediaId = o["media"].toString(); c.camId = o["multicam"].toString();
     c.start = i("start"); c.length = std::max<int64_t>(1, i("length")); c.in = i("in");
+    c.speed = std::clamp(o["speed"].toDouble(1), kMinSpeed, kMaxSpeed); c.keepPitch = o["keepPitch"].toBool(true);
+    c.fill = Fill(std::clamp(o["fill"].toInt(), 0, 2));
     c.fadeIn = std::min(i("fadeIn"), c.length); c.fadeOut = std::min(i("fadeOut"), c.length - c.fadeIn);
     c.opacity = std::clamp(o["opacity"].toDouble(1), 0.0, 1.0);
     c.volume = std::clamp(o["volume"].toDouble(1), 0.0, 4.0);

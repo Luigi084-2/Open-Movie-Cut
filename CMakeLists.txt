@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(open-movie-cut VERSION 0.5.1 LANGUAGES C CXX)
+project(open-movie-cut VERSION 0.5.2 LANGUAGES C CXX)
 set(OMC_CHANNEL "beta" CACHE STRING "Shown after the version number")
 set(OMC_REPO "Luigi084-2/Open-Movie-Cut" CACHE STRING "GitHub repository used for updates")
 set(FFMPEG_ROOT "" CACHE PATH "Folder holding FFmpeg's include/ and lib/")
@@ -40,7 +40,16 @@ if(OMC_STEP)
   find_package(OpenCASCADE CONFIG REQUIRED)
 endif()
 
+# ncnn runs the network that draws the missing pictures (slow motion, 30 to 60 fps). Optional.
+option(OMC_FRAMEGEN "Generate the missing pictures (needs ncnn)" ON)
+set(NCNN_ROOT "" CACHE PATH "Folder holding ncnn's include/ and lib/")
+if(OMC_FRAMEGEN)
+  find_path(NCNN_INC net.h HINTS ${NCNN_ROOT}/include/ncnn PATH_SUFFIXES ncnn REQUIRED)
+  find_library(NCNN_LIB ncnn HINTS ${NCNN_ROOT}/lib REQUIRED)
+endif()
+
 add_library(omccore STATIC
+  src/render/FrameGen.cpp
   src/core/Object3D.cpp src/media/Mesh.cpp src/render/Renderer3D.cpp src/render/Trace.cpp
   src/core/Model.cpp src/core/Effects.cpp src/core/Edit.cpp src/core/Document.cpp src/core/Document.h
   src/media/Media.cpp src/media/AudioMixer.cpp src/media/AssetCache.cpp src/media/AssetCache.h src/media/Proxies.cpp src/media/Proxies.h
@@ -69,6 +78,11 @@ if(OMC_STEP)
     target_link_options(omccore INTERFACE -Wl,--disable-new-dtags)
   endif()
   target_compile_definitions(omccore PUBLIC OMC_STEP)
+endif()
+if(OMC_FRAMEGEN)
+  set_source_files_properties(src/render/FrameGen.cpp PROPERTIES INCLUDE_DIRECTORIES "${NCNN_INC}"
+    COMPILE_DEFINITIONS "OMC_FRAMEGEN;OMC_MODEL_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/third_party/rife\"")
+  target_link_libraries(omccore PRIVATE ${NCNN_LIB})
 endif()
 target_compile_definitions(omccore PUBLIC OMC_VERSION="${PROJECT_VERSION}" OMC_CHANNEL="${OMC_CHANNEL}" OMC_REPO="${OMC_REPO}"
   OMC_UPDATE_KEY="${OMC_UPDATE_KEY}" QT_NO_CAST_TO_ASCII)

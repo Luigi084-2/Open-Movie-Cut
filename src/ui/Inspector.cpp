@@ -2,6 +2,7 @@
 #include "Inspector.h"
 #include "ObjectPanel.h"
 #include "Theme.h"
+#include "render/FrameGen.h"
 #include "Widgets.h"
 #include "core/Edit.h"
 #include "render/ColourSpace.h"
@@ -22,6 +23,7 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSettings>
+#include <QStandardItemModel>
 #include <cmath>
 
 namespace omc {
@@ -135,6 +137,26 @@ void Inspector::buildPicture()
     auto *reset = new QPushButton(tr("Reset picture"));
     f->addRow(reset);
     connect(reset, &QPushButton::clicked, this, [this] { change(tr("Reset picture"), false, true, [](Clip &c, auto &) { c.x = c.y = c.rotation = 0; c.scale = c.opacity = 1; }); });
+
+    m_speedGroup = group(v, tr("Speed"), f);
+    m_speed = new QDoubleSpinBox;
+    m_speed->setRange(kMinSpeed * 100, kMaxSpeed * 100); m_speed->setDecimals(1); m_speed->setSingleStep(5); m_speed->setSuffix(" %"); m_speed->setKeyboardTracking(false);
+    m_speed->setToolTip(tr("50 %: twice as slow. What follows in the timeline moves along."));
+    m_fill = new QComboBox;
+    m_fill->addItem(tr("Repeat the previous one")); m_fill->addItem(tr("Mix both neighbours")); m_fill->addItem(tr("Generate them (smooth)"));
+    m_fill->setMinimumContentsLength(8); m_fill->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    m_fill->setToolTip(tr("In slow motion, or when the project has more pictures per second than the file.\nGenerated: every movement is followed and the pictures in between are drawn."));
+    if (!FrameGen::available()) if (auto *im = qobject_cast<QStandardItemModel *>(m_fill->model())) im->item(2)->setEnabled(false);
+    m_pitch = new QCheckBox(tr("Keep the pitch of the sound"));
+    m_speedNote = new QLabel; m_speedNote->setWordWrap(true); m_speedNote->setStyleSheet(QString("color:%1;").arg(theme::dim.name()));
+    f->addRow(tr("Speed"), m_speed); f->addRow(tr("Missing pictures"), m_fill); f->addRow(m_pitch); f->addRow(m_speedNote);
+    connect(m_speed, &QDoubleSpinBox::valueChanged, this, [this](double x) { if (!m_loading) setSpeed(x / 100); });
+    connect(m_fill, &QComboBox::activated, this, [this](int i) { change(tr("Missing pictures"), false, true, [&](Clip &c, auto &) { c.fill = Fill(i); }); });
+    connect(m_pitch, &QCheckBox::toggled, this, [this](bool b) {
+        if (m_loading) return;
+        const auto ids = edit::withLinked(m_doc->project(), m_ids);
+        m_doc->apply(tr("Keep the pitch of the sound"), [&](Project &p) { for (auto &id : ids) if (auto *c = p.findClip(id)) c->keepPitch = b; });
+    });
 
     m_followGroup = group(v, tr("Attached to an object"), f);
     m_follow = new QComboBox;
@@ -387,6 +409,20 @@ void Inspector::buildTracking()
     });
 }
 
+void Inspector::setSpeed(double speed)
+{
+    if (m_ids.isEmpty()) return;
+    m_doc->apply(tr("Speed"), [&](Project &p) {
+        edit::setSpeed(p, m_ids, speed);
+        // Slower than the file can follow: smooth by itself, unless chosen otherwise.
+        for (auto &id : edit::withLinked(p, m_ids)) {
+            Clip *c = p.findClip(id); const auto *m = c ? p.findMedia(c->mediaId) : nullptr;
+            if (!m || m->kind != MediaKind::Video || c->speed != speed || m_doc->project().findClip(id)->speed < 1) continue;
+            if (speed < 1 && c->fill == Fill::Repeat && FrameGen::available()) c->fill = Fill::Generate;
+        }
+    }, "speed" + m_ids.join(','));
+}
+
 MaskShape Inspector::trackShape() const { return MaskShape(m_newShape->currentIndex() + 1); }
 
 const Tracker *Inspector::currentTracker() const
@@ -435,6 +471,16 @@ void Inspector::load()
         const QString n = title ? tr("Title") : m ? m->name() : tr("Missing media");
         m_name->setText(m_name->fontMetrics().elidedText(n, Qt::ElideMiddle, 240));
         m_name->setToolTip(m ? m->path + (m->width ? QString("\n%1 × %2 · %3 bit").arg(m->width).arg(m->height).arg(m->depth) : QString()) + (m->hasAudio ? "\n" + m->soundInfo() : QString()) : QString());
+    }
+    const bool runs = vm && vm->kind == MediaKind::Video;
+    m_speedGroup->setVisible(runs);
+    if (runs) {
+        if (!m_speed->hasFocus() || std::abs(m_speed->value() - vc->speed * 100) > 0.05) m_speed->setValue(vc->speed * 100);
+        m_fill->setCurrentIndex(int(vc->fill)); m_pitch->setChecked(vc->keepPitch); m_pitch->setVisible(vm->hasAudio && vc->speed != 1);
+        const double real = vm->fps.value() * vc->speed;
+        const bool few = real < p.fps.value() * 0.995;
+        m_speedNote->setVisible(few);
+        if (few) m_speedNote->setText(vc->fill == Fill::Generate ? tr("%1 filmed pictures per second, the others are generated up to %2.").arg(real, 0, 'g', 3).arg(p.fps.value(), 0, 'g', 4) : tr("Only %1 filmed pictures per second for a project at %2.").arg(real, 0, 'g', 3).arg(p.fps.value(), 0, 'g', 4));
     }
     for (auto &b : m_bound) if (const Clip *c = b.audio ? ac : vc) if (!b.w->hasFocus() || std::abs(b.w->value() - b.get(*c, p)) > 1e-3) b.w->setValue(b.get(*c, p));
     static const Clip blank;

@@ -26,6 +26,9 @@ bool removeTrack(Project &, int track);
 
 // Puts a media item on the timeline (video + linked audio). Returns new clip ids.
 QStringList addMedia(Project &, const QString &mediaId, int64_t at, int nthTrack = 0);
+// Speed of clips and of what is linked to them. ripple: what follows is moved so that nothing is
+// covered and no hole appears; otherwise a slowed clip stops where the next one starts.
+void setSpeed(Project &, const QStringList &ids, double speed, bool ripple = true);
 // 3D object attached to a tracker of a clip, for as long as the clip lasts. Returns the new clip.
 QString addObjectOn(Project &, const QString &clip, const QString &tracker, const QString &mediaId);
 QString addTitle(Project &, const QString &text, int64_t at, int64_t length, int nthTrack = 1);

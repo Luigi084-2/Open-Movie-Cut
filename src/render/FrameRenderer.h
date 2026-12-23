@@ -27,7 +27,7 @@ public:
     void setUseProxies(bool on) { m_useProxies = on; } // light copies, for the preview only
     // Quality of the 3D objects. Draft gets finer by itself on a fast computer.
     void setQuality(Quality q, const std::atomic<bool> *cancel = nullptr) { m_quality = q; m_cancel = cancel; }
-    bool sawObjects() const { return m_sawObjects; } // in the last gather()
+    bool canBeFiner() const { return m_sawObjects || m_sawDrawn; } // after a draft
     QString backend() const { return m_comp->name(); }
 private:
     struct Dec { QString path; std::unique_ptr<VideoDecoder> dec; bool busy = false; uint64_t used = 0; };
@@ -45,7 +45,11 @@ private:
     Quality m_quality = Quality::Final;
     const std::atomic<bool> *m_cancel = nullptr;
     double m_draftMs = 1000;
-    bool m_sawObjects = false;
+    // Picture drawn between two others: the last ones are kept, a colour change must not cost them again.
+    struct Drawn { qint64 a = 0, b = 0; double part = 0; int how = 0; QImage image; uint64_t used = 0; };
+    std::vector<Drawn> m_drawn;
+    QImage between(const QImage &a, const QImage &b, double part, Fill);
+    bool m_sawObjects = false, m_sawDrawn = false;
     bool m_useProxies = false, m_deep = false;
 };
 

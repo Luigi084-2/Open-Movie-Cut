@@ -116,4 +116,61 @@ Loudness measureLoudness(const QString &path, double from, double seconds, const
     return {lufs(mean(std::max(-70.0, lufs(abs) - 10))), 20 * std::log10(std::max(peak, 1e-6)), true};
 }
 
+Stretch::Stretch(AudioDecoder &d, int rate, double speed)
+    : m_dec(d), m_speed(speed), m_hop(std::max(32, rate / 50)), m_search(std::max(8, rate / 90)), m_step(std::max(1, rate / 12000)), m_block(size_t(m_hop) * 2), m_window(size_t(m_hop))
+{
+    for (int i = 0; i < m_hop; ++i) { const double s = std::sin((i + .5) / m_hop * 1.5707963267948966); m_window[size_t(i)] = s * s; }
+}
+
+const double *Stretch::input(int64_t from, int n)
+{
+    int64_t end = m_at + int64_t(m_store.size() / 2);
+    if (m_store.empty() || from < m_at || from > end) { m_store.clear(); m_at = end = from; }
+    if (from + n > end) {
+        const size_t was = m_store.size();
+        m_store.resize(size_t(from + n - m_at) * 2);
+        m_dec.read(end, int(from + n - end), m_store.data() + was);
+    }
+    if (from - m_at > m_hop * 16) { m_store.erase(m_store.begin(), m_store.begin() + (from - m_at) * 2); m_at = from; }
+    return m_store.data() + (from - m_at) * 2;
+}
+
+void Stretch::block(int64_t k)
+{
+    if (k == m_k) return;
+    const auto place = [&](int64_t i) { return int64_t(std::llround(double(i) * m_hop * m_speed)); };
+    if (k != m_k + 1) m_prev = place(k - 1);
+    // What would come next without any jump: the new piece has to look like it.
+    const double *w = input(m_prev + m_hop, m_hop);
+    m_want.assign(w, w + m_hop * 2);
+    const int64_t aim = place(k);
+    const double *in = input(aim - m_search, m_hop + 2 * m_search);
+    auto score = [&](int d) {
+        double ab = 0, bb = 1e-9;
+        for (int i = 0; i < m_hop; i += m_step) { const double a = m_want[size_t(i) * 2] + m_want[size_t(i) * 2 + 1], b = in[(d + i) * 2] + in[(d + i) * 2 + 1]; ab += a * b; bb += b * b; }
+        return ab / std::sqrt(bb);
+    };
+    int best = m_search; double top = score(best) * 1.0001;
+    for (int d = 0; d <= 2 * m_search; d += m_step * 2) if (const double s = score(d); s > top) { top = s; best = d; }
+    const int mid = best;
+    for (int d = std::max(0, mid - m_step * 2); d <= std::min(2 * m_search, mid + m_step * 2); ++d) if (const double s = score(d); s > top) { top = s; best = d; }
+    for (int i = 0; i < m_hop; ++i) for (int c = 0; c < 2; ++c) {
+        const double u = m_window[size_t(i)];
+        m_block[size_t(i * 2 + c)] = m_want[size_t(i * 2 + c)] * (1 - u) + in[(best + i) * 2 + c] * u;
+    }
+    m_prev = aim - m_search + best;
+    m_k = k;
+}
+
+void Stretch::read(int64_t pos, int frames, double *out)
+{
+    while (frames > 0) {
+        const int64_t k = pos >= 0 ? pos / m_hop : -((-pos + m_hop - 1) / m_hop);
+        const int from = int(pos - k * m_hop), n = std::min(frames, m_hop - from);
+        block(k);
+        std::copy_n(m_block.data() + from * 2, size_t(n) * 2, out);
+        out += n * 2; pos += n; frames -= n;
+    }
+}
+
 } // namespace omc

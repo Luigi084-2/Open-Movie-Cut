@@ -352,11 +352,28 @@ QImage VideoDecoder::frameAt(double t, QSize maxSize, bool deep)
     }
     if (!m_haveCur) return m_last;
     if (m_lastTime == m_curTime && m_lastSize == maxSize && m_lastDeep == deep && !m_last.isNull()) return m_last;
-    m_last = convert(m_cur.get(), maxSize, deep);
+    // The picture prepared for pairAt() has become the current one.
+    m_last = m_aheadTime == m_curTime && m_aheadSize == maxSize && m_aheadDeep == deep && !m_ahead.isNull() ? m_ahead : convert(m_cur.get(), maxSize, deep);
     m_lastDeep = deep;
     m_lastTime = m_curTime;
     m_lastSize = maxSize;
     return m_last;
+}
+
+QImage VideoDecoder::pairAt(double t, QSize maxSize, bool deep, QImage &after, double &part)
+{
+    after = {}; part = 0;
+    const QImage now = frameAt(t, maxSize, deep);
+    const double gap = m_nextTime - m_curTime;
+    if (now.isNull() || !m_haveCur || !m_haveNext || gap <= 0 || gap > 1) return now;
+    const double x = (t - m_curTime) / gap;
+    if (x < 0.04) return now;
+    if (m_aheadTime != m_nextTime || m_aheadSize != maxSize || m_aheadDeep != deep || m_ahead.isNull()) {
+        m_ahead = convert(m_next.get(), maxSize, deep);
+        m_aheadTime = m_nextTime; m_aheadSize = maxSize; m_aheadDeep = deep;
+    }
+    after = m_ahead; part = std::min(x, 1.0);
+    return now;
 }
 
 bool VideoDecoder::next(QImage &out, double &time, QSize maxSize)

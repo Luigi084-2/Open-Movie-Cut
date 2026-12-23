@@ -3,6 +3,7 @@
 #include "Theme.h"
 #include "engine/Exporter.h"
 #include "media/Ff.h"
+#include <cmath>
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QFileInfo>
@@ -14,7 +15,7 @@
 using namespace omc;
 
 // open-movie-cut project.omc --export movie.mp4 [--encoder h264_nvenc]
-static int exportFromCommandLine(const QString &project, const QString &out, const QString &encoder)
+static int exportFromCommandLine(const QString &project, const QString &out, const QString &encoder, double fps)
 {
     QTextStream err(stderr);
     Project p; QString e;
@@ -22,6 +23,7 @@ static int exportFromCommandLine(const QString &project, const QString &out, con
     ExportSettings s;
     s.path = out; s.width = p.width; s.height = p.height;
     if (!encoder.isEmpty()) s.encoder = encoder;
+    if (fps > 0) s.fps = {int(std::lround(std::clamp(fps, 1.0, double(kMaxFps)) * 1000)), 1000};
     const QString ext = QFileInfo(out).suffix().toLower();
     s.video = QStringList{"mp4", "mov", "mkv"}.contains(ext);
     for (const char *q : {"seq_png", "seq_tiff", "seq_exr"}) if (ext == sequenceSuffix(q)) { s.video = true; s.encoder = q; } // numbered pictures
@@ -45,11 +47,11 @@ int main(int argc, char **argv)
     QCommandLineParser args;
     args.addHelpOption(); args.addVersionOption();
     args.addPositionalArgument("files", "Project (.omc) or media files");
-    const QCommandLineOption ex("export", "Export the project without opening a window", "file"), en("encoder", "Encoder name (see FFmpeg)", "name");
-    args.addOptions({ex, en});
+    const QCommandLineOption fr("fps", "Pictures per second of the exported film; the missing ones are generated", "number"), ex("export", "Export the project without opening a window", "file"), en("encoder", "Encoder name (see FFmpeg)", "name");
+    args.addOptions({ex, en, fr});
     args.process(app);
     const auto files = args.positionalArguments();
-    if (args.isSet(ex)) return files.isEmpty() ? 1 : exportFromCommandLine(files.first(), args.value(ex), args.value(en));
+    if (args.isSet(ex)) return files.isEmpty() ? 1 : exportFromCommandLine(files.first(), args.value(ex), args.value(en), args.value(fr).toDouble());
 
     QTranslator tr, qtTr;
     const QString lang = QSettings().value("language").toString();

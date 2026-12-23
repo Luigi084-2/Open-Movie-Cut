@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "Exporter.h"
 #include "Encoder.h"
+#include "core/Edit.h"
 #include "core/Subtitles.h"
 #include "media/Mesh.h"
 #include <QDir>
@@ -211,6 +212,13 @@ bool Exporter::run(const Project &project, ExportSettings s, QString *error)
     const SoundCodec *sound = SoundCodec::find(s.audioCodec);
     // The mix is made again from the source files at the export rate.
     if (sound) p.sampleRate = sound->rate(s.audioRate > 0 ? s.audioRate : p.sampleRate);
+    if (s.fps.num > 0 && !(s.fps == p.fps)) { // another rhythm than the project's
+        const double k = s.fps.value() / p.fps.value();
+        edit::setFormat(p, p.width, p.height, s.fps);
+        s.from = std::llround(double(s.from) * k); s.to = std::min<int64_t>(p.duration(), std::llround(double(s.to) * k));
+        for (auto &t : p.tracks) for (auto &c : t.clips) if (t.video && c.fill == Fill::Repeat) c.fill = s.fill;
+    }
+    s.fps = {0, 1};
     if (s.to <= 0) s.to = p.duration();
     const int64_t total = s.to - s.from;
     auto fail = [&](const QString &m) { if (error) *error = m; return false; };

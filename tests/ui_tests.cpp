@@ -340,6 +340,28 @@ private slots:
         while (doc->undoStack()->index() > steps) doc->undoStack()->undo();
     }
 
+    void slowMotion()
+    {
+        auto *in = w->findChild<Inspector *>();
+        const int steps = doc->undoStack()->index();
+        const Clip c = track("V1").clips[1], next = track("V1").clips[2];
+        tl->select({c.id}); in->setCurrentIndex(Inspector::Picture);
+        in->setSpeed(0.4);
+        const Clip s = *doc->project().findClip(c.id);
+        QCOMPARE(s.speed, 0.4); QCOMPARE(s.length, std::llround(double(c.length) / 0.4)); QCOMPARE(int(s.fill), int(Fill::Generate));
+        QCOMPARE(doc->project().findClip(next.id)->start, s.end());
+        QTest::mouseClick(vp, Qt::LeftButton, {}, {x(s.start + 61), 10});
+        tl->select({c.id});
+        QTest::qWait(2500);
+        shot("slow-motion");
+        in->setSpeed(1); QCOMPARE(doc->project().findClip(c.id)->length, c.length); QCOMPARE(doc->project().findClip(next.id)->start, next.start);
+        while (doc->undoStack()->index() > steps) doc->undoStack()->undo();
+        ExportDialog d(doc->snapshot(), "/tmp/x.mp4", w.get()); d.show();
+        for (auto *b : d.findChildren<QComboBox *>()) if (const int i = b->findText("60 fps"); i >= 0) b->setCurrentIndex(i);
+        QTest::qWait(1500);
+        if (const auto dir = qEnvironmentVariable("OMC_SHOTS"); !dir.isEmpty()) d.grab().save(dir + "/export-60.png");
+    }
+
     void playAndExport()
     {
         // The offscreen platform does not give the focus back when a dialog closes.

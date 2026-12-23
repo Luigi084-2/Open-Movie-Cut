@@ -2,6 +2,7 @@
 #pragma once
 #include "core/Model.h"
 #include <QDialog>
+#include <optional>
 class QComboBox;
 class QSpinBox;
 namespace omc {
@@ -13,8 +14,9 @@ public:
     Rational fps() const;
     int sampleRate() const;
     bool hdr() const;
+    std::optional<Fill> fill() const; // chosen for every clip, or nothing to change
 private:
-    QComboBox *m_preset, *m_fps, *m_rate, *m_colour;
+    QComboBox *m_preset, *m_fps, *m_rate, *m_colour, *m_fill;
     QSpinBox *m_w, *m_h;
 };
 } // namespace omc

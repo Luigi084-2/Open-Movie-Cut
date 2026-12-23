@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "FrameRenderer.h"
+#include "FrameGen.h"
 #include "Layout.h"
 #include "core/Edit.h"
 #include "media/Proxies.h"
@@ -115,9 +116,23 @@ QImage FrameRenderer::object(const Project &p, const Clip &c, const std::shared_
     return im;
 }
 
+QImage FrameRenderer::between(const QImage &a, const QImage &b, double part, Fill fill)
+{
+    if (part > 0.96) return b;
+    auto net = fill == Fill::Generate ? FrameGen::shared() : nullptr;
+    if (net && m_quality == Quality::Draft && !net->fast()) { net.reset(); m_sawDrawn = true; } // playing without a graphics card: a plain mix keeps up
+    const int how = net ? 1 + int(m_quality) : 0;
+    for (auto &d : m_drawn) if (d.a == a.cacheKey() && d.b == b.cacheKey() && d.part == part && d.how == how) { d.used = ++m_tick; return d.image; }
+    const QImage im = net ? net->between(a, b, part, m_quality == Quality::Draft ? 640 : m_quality == Quality::Preview ? 1280 : 1920, m_quality != Quality::Draft) : mixPictures(a, b, part);
+    if (net && m_quality == Quality::Draft) m_sawDrawn = true;
+    if (m_drawn.size() >= 4) m_drawn.erase(std::min_element(m_drawn.begin(), m_drawn.end(), [](auto &x, auto &y) { return x.used < y.used; }));
+    m_drawn.push_back({a.cacheKey(), b.cacheKey(), part, how, im, ++m_tick});
+    return im;
+}
+
 std::vector<Item> FrameRenderer::gather(const Project &p, int64_t frame, QSize out)
 {
-    struct Job { const Clip *clip; const MediaItem *media; Layer *target; Dec *dec = nullptr; double t = 0; QString key; QImage image; std::shared_ptr<const Mesh> mesh = {}; bool deep = false; };
+    struct Job { const Clip *clip; const MediaItem *media; Layer *target; Dec *dec = nullptr; double t = 0; QString key; QImage image; std::shared_ptr<const Mesh> mesh = {}; bool deep = false; QImage after = {}; double part = 0; };
     std::vector<Item> items;
     std::vector<Job> jobs;
     items.reserve(p.tracks.size());
@@ -147,7 +162,7 @@ std::vector<Item> FrameRenderer::gather(const Project &p, int64_t frame, QSize o
         }
         for (auto &c : t->clips) if (frame >= c.start && frame < c.end()) { add(&c, items.emplace_back().a); break; }
     }
-    m_sawObjects = false;
+    m_sawObjects = m_sawDrawn = false;
     for (auto &j : jobs) {
         const Clip &c = *j.clip;
         if (j.media && j.media->kind == MediaKind::Model) {
@@ -176,15 +191,19 @@ std::vector<Item> FrameRenderer::gather(const Project &p, int64_t frame, QSize o
         j.deep = m_deep || p.hdr || !c.grade.neutral() || j.media->colour != "rec709";
         const QString proxy = m_useProxies ? Proxies::find(j.media->path) : QString();
         j.dec = acquire(proxy.isEmpty() ? j.media->path : proxy, std::max(0.0, j.t));
-        m_pool.start([&j, want] {
+        // Pictures are only missing when the file has a rhythm of its own.
+        const double ratio = j.media->fps.value() * c.speed / p.fps.value();
+        const bool pair = c.fill != Fill::Repeat && std::abs(ratio - std::round(ratio)) > 0.002 * ratio;
+        m_pool.start([&j, want, pair] {
             if (!j.dec->dec) j.dec->dec = std::make_unique<VideoDecoder>(j.dec->path);
-            j.image = j.dec->dec->frameAt(std::max(0.0, j.t), want, j.deep);
+            j.image = pair ? j.dec->dec->pairAt(std::max(0.0, j.t), want, j.deep, j.after, j.part) : j.dec->dec->frameAt(std::max(0.0, j.t), want, j.deep);
         });
     }
     m_pool.waitForDone();
     if (m_stills.size() > 48) m_stills.clear();
     for (auto &j : jobs) {
         if (j.mesh) j.image = object(p, *j.clip, j.mesh, frame, out);
+        if (!j.after.isNull()) j.image = between(j.image, j.after, j.part, j.clip->fill);
         if (j.dec) j.dec->busy = false;
         else if (j.media && j.media->kind == MediaKind::Model) { if (j.mesh) m_meshes[j.media->path] = j.mesh; }
         else if (!j.image.isNull()) m_stills.insert(j.key, j.image);

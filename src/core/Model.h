@@ -46,6 +46,10 @@ struct MediaItem {
     bool operator==(const MediaItem &) const = default;
 };
 
+// What a clip shows between two pictures of its file: slow motion, or a project with more pictures per second.
+enum class Fill { Repeat, Mix, Generate };
+constexpr double kMinSpeed = 0.05, kMaxSpeed = 20;
+
 enum class ClipKind { Media, Title };
 
 struct Clip {
@@ -55,7 +59,10 @@ struct Clip {
     QString mediaId;
     QString camId;               // multicam it comes from; mediaId is then the chosen angle
     int64_t start = 0, length = 0; // timeline frames
-    int64_t in = 0;              // offset in the source, in timeline frames
+    int64_t in = 0;              // offset in the source, in timeline frames at this speed
+    double speed = 1;            // 0.5: twice as slow
+    bool keepPitch = true;       // sound at another speed: same pitch, or like a tape
+    Fill fill = Fill::Repeat;
     int64_t fadeIn = 0, fadeOut = 0;
     double opacity = 1, volume = 1;
     double x = 0, y = 0;         // offset from centre, as a fraction of the frame
@@ -111,6 +118,8 @@ struct Project {
     const Clip *findClip(const QString &id, int *track = nullptr) const;
     Clip *findClip(const QString &id, int *track = nullptr);
     int64_t duration() const;    // frames
+    // Second of the file shown at a timeline frame.
+    double sourceSeconds(const Clip &c, int64_t frame) const { return toSeconds(c.in + frame - c.start) * c.speed; }
     int64_t sourceLength(const Clip &) const; // frames, INT64_MAX/4 when unlimited
     int64_t toFrames(double seconds) const;
     double toSeconds(int64_t frame) const { return double(frame) * fps.den / fps.num; }

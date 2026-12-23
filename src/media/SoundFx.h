@@ -29,4 +29,22 @@ private:
 struct Loudness { double lufs = -120, peakDb = -120; bool ok = false; };
 Loudness measureLoudness(const QString &path, double fromSeconds, double seconds, const std::function<bool()> &cancelled);
 
+// Reads a sound faster or slower without changing its pitch (WSOLA): small overlapping pieces are
+// picked where they fit the previous one best. Positions are in the new time. Not thread-safe.
+class AudioDecoder;
+class Stretch {
+public:
+    Stretch(AudioDecoder &d, int rate, double speed);
+    void read(int64_t pos, int frames, double *out);
+private:
+    void block(int64_t k);                     // fills m_block with block k
+    const double *input(int64_t from, int n);  // samples of the file, from its own small store
+    AudioDecoder &m_dec;
+    const double m_speed;
+    const int m_hop, m_search, m_step;
+    int64_t m_k = INT64_MIN, m_prev = 0;       // last block made, where its piece started in the file
+    std::vector<double> m_block, m_store, m_want, m_window;
+    int64_t m_at = 0;                          // position of m_store[0]
+};
+
 } // namespace omc

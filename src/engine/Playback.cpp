@@ -276,7 +276,7 @@ void Playback::renderLoop()
         else if (!m_playing) { // scrubbing shows every finished picture
             l.unlock();
             emit frameReady(im, f);
-            if (r.sawObjects()) { // then a finer one, as long as nothing moves
+            if (r.canBeFiner()) { // then a finer one, as long as nothing moves
                 r.setQuality(Quality::Preview, &m_dirty);
                 im = m_dirty ? QImage() : r.render(*p, f, outSize(*p));
                 if (!m_dirty && !im.isNull()) emit frameReady(im, f);

@@ -30,6 +30,9 @@ public:
     // The picture shown at time t (seconds), fitted inside maxSize. deep: 16 bits
     // per channel if the file has more than 8.
     QImage frameAt(double t, QSize maxSize, bool deep = false);
+    // Same, and the picture that comes next in the file. part: where t falls between the two, 0..1.
+    // The second one is null when there is nothing to put in between.
+    QImage pairAt(double t, QSize maxSize, bool deep, QImage &after, double &part);
     // Next picture in file order, for transcoding. False at the end.
     bool next(QImage &out, double &time, QSize maxSize);
     double position() const { return m_curTime; }
@@ -48,6 +51,7 @@ private:
     int m_swsKey[7] = {};
     AVPixelFormat m_hw = AV_PIX_FMT_NONE; ff::Buffer m_device;
     int m_threads;
+    QImage m_ahead; double m_aheadTime = -1; QSize m_aheadSize; bool m_aheadDeep = false;
     QImage m_last; double m_lastTime = -1; QSize m_lastSize; bool m_lastDeep = false;
 };
 

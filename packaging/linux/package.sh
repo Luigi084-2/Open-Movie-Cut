@@ -1,13 +1,14 @@
 #!/bin/bash
 # Builds one self-contained tree in /opt, then a .deb and a .rpm from it.
-# usage: package.sh <build dir> <ffmpeg dir> <output dir> <opencascade dir>
+# usage: package.sh <build dir> <ffmpeg dir> <output dir> <opencascade dir> <ncnn dir>
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); root=$(cd "$here/../.." && pwd)
-build=$(realpath "$1"); ff=$(realpath "$2"); mkdir -p "$3"; out=$(realpath "$3"); occt=$(realpath "$4")
+build=$(realpath "$1"); ff=$(realpath "$2"); mkdir -p "$3"; out=$(realpath "$3"); occt=$(realpath "$4"); nc=$(realpath "$5")
 ver=$(sed -n 's/^project(open-movie-cut VERSION \([0-9.]*\).*/\1/p' "$root/CMakeLists.txt")
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 tree=$work/tree; app=$tree/opt/open-movie-cut
-mkdir -p "$app"/{bin,lib,plugins,translations,doc}
+mkdir -p "$app"/{bin,lib,plugins,translations,doc,models}
+cp "$root"/third_party/rife/* "$app/models/"; cp "$root/third_party/ncnn/LICENSE.txt" "$app/doc/ncnn-LICENSE.txt"
 
 install -m755 "$build/open-movie-cut" "$app/bin/"
 strip "$app/bin/open-movie-cut"
@@ -34,6 +35,7 @@ while [ -n "$queue" ]; do
       [ -e "$app/lib/$lib" ] && continue
       if [ -e "$ff/lib/$lib" ]; then src=$ff/lib/$lib
       elif [ -e "$occt/lib/$lib" ]; then src=$occt/lib/$lib
+      elif [ -e "$nc/lib/$lib" ]; then src=$nc/lib/$lib
       else src=$(ldconfig -p | awk -v l="$lib" '$1==l && /x86-64/ {print $NF; exit}'); fi
       [ -n "$src" ] || src=$(find /usr/lib/x86_64-linux-gnu -name "$lib" -print -quit) # private folders such as libproxy/
       [ -n "$src" ] || { echo "missing $lib (needed by $f)"; exit 1; }

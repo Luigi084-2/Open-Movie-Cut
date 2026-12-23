@@ -290,6 +290,11 @@ void MainWindow::buildActions()
     add(tl, nullptr, tr("Cross dissolve at the nearest cut"), QKeySequence("Ctrl+T"), [this] { applyEffect("transition:dissolve"); });
     add(tl, nullptr, tr("Follow an object…"), QKeySequence("K"), [this] { if (!m_inspector->videoClip().isEmpty()) emit m_inspector->trackRequested(m_inspector->videoClip(), m_inspector->trackShape()); else statusBar()->showMessage(tr("Select a video clip first."), 4000); });
     auto *unl = add(tl, nullptr, tr("Separate picture and sound"), QKeySequence("Ctrl+L"), [this] { const auto s = m_timeline->selection(); m_doc.apply(tr("Separate picture and sound"), [&](Project &p) { edit::unlink(p, s); }); });
+    auto *speeds = tl->addMenu(tr("Speed"));
+    for (int k : {10, 25, 50, 75, 100, 150, 200, 400, 1000}) {
+        QKeySequence key; if (k == 50) key = QKeySequence("Ctrl+Shift+R"); if (k == 100) key = QKeySequence("Ctrl+R");
+        add(speeds, nullptr, k == 100 ? tr("Normal speed") : QString("%1 %").arg(k), key, [this, k] { m_inspector->setSpeed(k / 100.0); });
+    }
     add(tl, "angles", tr("Create a multicam from the selected files…"), QKeySequence("Ctrl+M"), [this] { createMulticam(); });
     auto *cams = tl->addMenu(tr("Cut to angle"));
     for (int i = 0; i < 9; ++i) { // also while it plays, like a live director
@@ -374,6 +379,7 @@ void MainWindow::buildActions()
     m_clipMenu->addSeparator();
     m_clipMenu->addActions({cut, cp, ps});
     m_clipMenu->addSeparator();
+    m_clipMenu->addMenu(speeds);
     m_clipMenu->addAction(unl);
     m_needSelection = {cut, cp, del, rip, unl};
     rebuildRecent();
@@ -795,7 +801,7 @@ void MainWindow::matchLoudness(const QStringList &ids, double target)
     const auto p = m_doc.snapshot();
     struct Job { QString id, path; double from, length; };
     std::vector<Job> jobs;
-    for (auto &id : ids) if (const Clip *c = p->findClip(id)) if (const auto *m = p->findMedia(c->mediaId)) jobs.push_back({id, m->path, p->toSeconds(c->in), p->toSeconds(c->length)});
+    for (auto &id : ids) if (const Clip *c = p->findClip(id)) if (const auto *m = p->findMedia(c->mediaId)) jobs.push_back({id, m->path, p->sourceSeconds(*c, c->start), p->toSeconds(c->length) * c->speed});
     statusBar()->showMessage(tr("Measuring the loudness…"));
     QThreadPool::globalInstance()->start([this, jobs, target] {
         std::vector<Loudness> l;
@@ -958,7 +964,7 @@ void MainWindow::showProjectSettings()
     m_play.pause();
     const double k = d.fps().value() / m_doc.project().fps.value();
     const auto pos = int64_t(double(m_play.position()) * k);
-    m_doc.apply(tr("Project settings"), [&](Project &p) { edit::setFormat(p, d.size().width(), d.size().height(), d.fps()); p.sampleRate = d.sampleRate(); p.hdr = d.hdr(); });
+    m_doc.apply(tr("Project settings"), [&](Project &p) { edit::setFormat(p, d.size().width(), d.size().height(), d.fps()); if (d.fill()) for (auto &t : p.tracks) for (auto &c : t.clips) if (t.video && c.kind == ClipKind::Media) c.fill = *d.fill(); p.sampleRate = d.sampleRate(); p.hdr = d.hdr(); });
     m_play.seek(pos);
 }
 

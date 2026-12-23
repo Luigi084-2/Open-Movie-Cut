@@ -51,6 +51,8 @@ struct ExportSettings {
     bool alpha = false;          // numbered pictures: keep what is empty transparent
     int quality = 20;            // constant quality, lower is better (H.264 scale)
     int audioKbps = 256;         // compressed codecs
+    Rational fps{0, 1};          // pictures per second; 0: those of the project
+    Fill fill = Fill::Generate;  // with another fps: what goes between the pictures of the files
     int64_t from = 0, to = 0;    // frames, to = 0: whole project
 };
 

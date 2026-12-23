@@ -12,6 +12,10 @@
 
 ![Le studio direct / The live studio](docs/studio.png)
 
+![Ralenti fluide : les images manquantes sont générées / Smooth slow motion: the missing pictures are generated](docs/slow-motion.png)
+
+![Objet 3D accroché à un objet suivi / A 3D object attached to a tracked one](docs/tracking-3d.png)
+
 ![Multicaméra : les angles en direct / Multicam: every angle live](docs/multicam.png)
 
 ![Un masque sur une image HDR, avec un sous-titre / A mask on an HDR picture, with a subtitle](docs/mask.png)
@@ -30,17 +34,21 @@
 <td align="center"><img src="docs/export-flac.png" alt="Export FLAC"><br>Sans perte au choix, jusqu'à 32 bits / 384 kHz<br><i>Lossless on demand, up to 32 bit / 384 kHz</i></td></tr>
 <tr><td colspan="2" align="center"><img src="docs/export-hdr.png" alt="Export HDR"><br>Export HDR en 10 bits<br><i>10-bit HDR export</i></td></tr>
 <tr><td colspan="2" align="center"><img src="docs/free-mask.png" alt="Masque tracé à la main"><br>Masque tracé à la main<br><i>Hand-drawn mask</i></td></tr>
+<tr><td align="center"><img src="docs/export-60.png" alt="Export à 60 images par seconde"><br>De 30 à 60 ou 120 i/s à l'export<br><i>From 30 to 60 or 120 fps on export</i></td>
+<td><img src="docs/tracking-shape.png" alt="Zone de suivi tracée à la main"><br>Zone suivie et floutée tracée à la main<br><i>Tracked and blurred area drawn by hand</i></td></tr>
 </table>
 
 ![Les matériaux 3D / 3D materials](docs/materials.png)
 
 ![Les transitions / All the transitions](docs/transitions-all.png)
 
-> **Bêta 0.5.1** : utilisable, mais encore jeune. / **Beta 0.5.1**: usable, still young.
+> **Bêta 0.5.2** : utilisable, mais encore jeune. / **Beta 0.5.2**: usable, still young.
 
 ## Français
 
-**Ce que fait la 0.5.1**
+**Ce que fait la 0.5.2**
+- **Images générées** : de 30 à 60 ou 120 i/s, et ralentis fluides ; un réseau de neurones (RIFE, en Vulkan) suit chaque mouvement et dessine les images qui manquent, sur votre ordinateur
+- **Vitesse** de chaque clip, de 5 à 2000 %, en gardant la hauteur du son ou comme une bande magnétique
 - **Multicaméra** : les caméras se calent par leur son, et les touches 1 à 9 changent d'angle pendant la lecture
 - **Image de cinéma** : 10 et 12 bits de bout en bout, projet standard ou **HDR**, caméras **LOG** (Sony, Canon, Panasonic, Nikon, Fujifilm, DJI, Apple, ARRI, RED, Blackmagic), images **EXR** et DPX, suites d'images
 - **Masques** à tirer sur l'image ou tracés à la main, qui peuvent suivre un objet ; réduction du bruit ; **sous-titres** SRT et VTT
@@ -54,7 +62,7 @@
 - Montage multipiste : ciseaux, ajustement, aimantation, fondus, copier-coller, annulation illimitée
 - **91 transitions** prêtes à l'emploi, animées au survol, à glisser sur une coupe ; le son s'enchaîne tout seul
 - **Colorimétrie** : roues ombres / tons moyens / hautes lumières, exposition, contraste, balance des blancs, 20 styles, LUT `.cube`, réglage automatique, histogramme et forme d'onde
-- **Suivi d'objet** (position, taille, rotation) : flouter ou pixeliser une plaque ou un visage, attacher un titre, stabiliser
+- **Suivi d'objet** (position, taille, rotation) : zone rectangulaire, ellipse ou tracée à la main ; flouter ou pixeliser une plaque ou un visage, attacher un titre ou un **objet 3D**, stabiliser
 - **Retouche du son** : égaliseur 5 bandes, coupe-bas et coupe-haut, porte de bruit, compresseur, réverbération, volume perçu en LUFS, 15 styles
 - Titres, position, échelle, rotation, opacité, avec déplacement direct dans l'aperçu
 - Rendu **Vulkan**, repli automatique sur le processeur
@@ -69,18 +77,17 @@
 - Ubuntu 24.04+, Debian 13+ : `sudo apt install ./open-movie-cut_*.deb`
 - Fedora : `sudo dnf install ./open-movie-cut-*.rpm`
 
-**Raccourcis** : Espace lecture · S couper · C ciseaux · V sélection · T titre · Suppr / Maj+Suppr supprimer / refermer le trou · K suivre un objet · Ctrl+T fondu enchaîné · N aimant · Ctrl+molette zoom · Alt+molette hauteur des pistes · Alt+clic un seul clip d'une paire image + son
+**Raccourcis** : Espace lecture · S couper · C ciseaux · V sélection · T titre · Suppr / Maj+Suppr supprimer / refermer le trou · K suivre un objet · Ctrl+T fondu enchaîné · Ctrl+Maj+R moitié de la vitesse · Ctrl+R vitesse normale · N aimant · Ctrl+molette zoom · Alt+molette hauteur des pistes · Alt+clic un seul clip d'une paire image + son
 
 **Prévu**
-- 0.5.2 : génération d'images, de 30 à 60 ou 120 i/s, et ralentis fluides
 - 0.6, effets : images clés sur tous les réglages, calques d'effets, particules
 - 0.7, 3D animée : personnages et scènes glTF ou FBX, caméra virtuelle, plusieurs objets ensemble
 
 ## English
 
-**What 0.5.1 does**: **multicam** lined up by sound, cut live with keys 1 to 9; **cinema picture** (10 and 12 bit throughout, SDR or HDR projects, LOG cameras, EXR, DPX and image sequences, HLG, HDR10, ProRes and DNxHR export); masks, hand-drawn ones included, noise reduction, subtitles; **live studio** (scenes, screen, window and camera capture, green screen, sound mixer, streaming to several RTMP, RTMPS or SRT servers while recording); **3D objects** (STEP, IGES, BREP, STL, OBJ, PLY) ray traced into the video with 28 realistic materials, painting by click, handles on every axis, keyframes, ready-made animations and paths drawn in the picture; drag and drop import, multi-track editing (razor, trim, magnet, fades, unlimited undo), **91 transitions**, **colour grading** (wheels, LUTs, 20 styles, scopes), **object tracking** (hide a number plate, attach a title, stabilise), **sound tools** (equaliser, compressor, gate, reverb, loudness), titles, direct manipulation in the preview, **Vulkan** rendering with CPU fallback, H.264 / H.265 / AV1 export through **NVENC, AMF, Quick Sync, VAAPI** or the CPU, projects up to **8K** and **120 fps** with automatic proxies, **compressed or lossless sound** (AAC, MP3, Opus, FLAC, ALAC, WAV, up to 32 bit / 384 kHz, bit-perfect 64-bit mixing), sound-only export, autosave and crash recovery.
+**What 0.5.2 does**: **generated pictures** (30 to 60 or 120 fps, smooth slow motion, with the RIFE network on Vulkan, on your own computer); clip speed from 5 to 2000 % with the pitch kept; **multicam** lined up by sound, cut live with keys 1 to 9; **cinema picture** (10 and 12 bit throughout, SDR or HDR projects, LOG cameras, EXR, DPX and image sequences, HLG, HDR10, ProRes and DNxHR export); masks, hand-drawn ones included, noise reduction, subtitles; **live studio** (scenes, screen, window and camera capture, green screen, sound mixer, streaming to several RTMP, RTMPS or SRT servers while recording); **3D objects** (STEP, IGES, BREP, STL, OBJ, PLY) ray traced into the video with 28 realistic materials, painting by click, handles on every axis, keyframes, ready-made animations and paths drawn in the picture; drag and drop import, multi-track editing (razor, trim, magnet, fades, unlimited undo), **91 transitions**, **colour grading** (wheels, LUTs, 20 styles, scopes), **object tracking** (areas of any shape; hide a number plate, attach a title or a 3D object, stabilise), **sound tools** (equaliser, compressor, gate, reverb, loudness), titles, direct manipulation in the preview, **Vulkan** rendering with CPU fallback, H.264 / H.265 / AV1 export through **NVENC, AMF, Quick Sync, VAAPI** or the CPU, projects up to **8K** and **120 fps** with automatic proxies, **compressed or lossless sound** (AAC, MP3, Opus, FLAC, ALAC, WAV, up to 32 bit / 384 kHz, bit-perfect 64-bit mixing), sound-only export, autosave and crash recovery.
 
-**Planned**: frame generation (30 to 60 or 120 fps, smooth slow motion); keyframes everywhere, effect layers, particles (0.6); animated 3D scenes and characters (0.7).
+**Planned**: keyframes everywhere, effect layers, particles (0.6); animated 3D scenes and characters (0.7).
 
 ## Compiler / Build
 
@@ -89,12 +96,13 @@ Qt ≥ 6.4, CMake, Ninja, a C++20 compiler, Vulkan headers and FFmpeg 7+ develop
 
 ```sh
 python3 tools/get-occt.py occt      # OpenCASCADE for STEP files, or -DOMC_STEP=OFF
-cmake -B build -G Ninja -DFFMPEG_ROOT=/path/to/ffmpeg -DCMAKE_PREFIX_PATH=$PWD/occt
+python3 tools/get-ncnn.py ncnn      # generated pictures, or -DOMC_FRAMEGEN=OFF
+cmake -B build -G Ninja -DFFMPEG_ROOT=/path/to/ffmpeg -DCMAKE_PREFIX_PATH=$PWD/occt -DNCNN_ROOT=$PWD/ncnn
 cmake --build build
 ctest --test-dir build
 ```
 
-Command line export: `open-movie-cut film.omc --export film.mp4 --encoder h264_nvenc` (or `--export film.flac`)
+Command line export: `open-movie-cut film.omc --export film.mp4 --encoder h264_nvenc` (or `--export film.flac`; `--fps 60` to change the rhythm)
 
 ## Architecture
 

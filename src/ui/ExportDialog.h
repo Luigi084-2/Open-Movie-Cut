@@ -23,7 +23,7 @@ private:
     Exporter m_exporter;
     QCheckBox *m_alpha;
     QLineEdit *m_path;
-    QComboBox *m_kind, *m_encoder, *m_depth, *m_subtitles, *m_size, *m_sound, *m_kbps, *m_bits, *m_rate;
+    QComboBox *m_kind, *m_encoder, *m_depth, *m_subtitles, *m_size, *m_sound, *m_kbps, *m_bits, *m_rate, *m_fps, *m_fill;
     QList<QWidget *> m_videoRows;
     bool m_probed = false;
     QSlider *m_quality;

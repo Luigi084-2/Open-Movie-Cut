@@ -147,7 +147,7 @@ QStringList addMedia(Project &p, const QString &mediaId, int64_t at, int nth)
     c.mediaId = mediaId;
     c.start = std::max<int64_t>(0, at);
     const bool model = m.kind == MediaKind::Model;
-    c.length = m.kind == MediaKind::Image || model ? std::max<int64_t>(1, p.toFrames(5)) : std::max<int64_t>(1, p.toFrames(m.duration));
+    c.length = m.kind == MediaKind::Image || model ? std::max<int64_t>(1, p.toFrames(5)) : std::max<int64_t>(1, p.toFrames(m.duration + 0.05 / p.fps.value())); // containers round the time to the millisecond
     if (m.kind == MediaKind::Video && m.hasAudio) c.linkId = newId();
     if (model) {
         Object3D o;
@@ -183,7 +183,7 @@ QString addObjectOn(Project &p, const QString &clip, const QString &tracker, con
     for (auto &x : c->trackers) if (x.id == tracker && x.motion) k = &x;
     if (!k) return {};
     // As large as the followed object when the clip starts.
-    const auto at = k->motion->at(p.toSeconds(c->in));
+    const auto at = k->motion->at(p.sourceSeconds(*c, c->start));
     const QSizeF fit = QSizeF(film->width, film->height).scaled(QSizeF(p.width, p.height), Qt::KeepAspectRatio) * c->scale;
     const double size = std::clamp(std::max(at.w * fit.width(), at.h * fit.height()) / p.height, 0.03, 1.5), half = m->unitHeight;
     const int64_t start = c->start, length = c->length;
@@ -363,6 +363,51 @@ void remove(Project &p, const QStringList &idsIn, bool ripple)
     }
 }
 
+void setSpeed(Project &p, const QStringList &idsIn, double speed, bool ripple)
+{
+    speed = std::clamp(speed, kMinSpeed, kMaxSpeed);
+    auto moving = [&](const Clip &c) { const auto *m = c.kind == ClipKind::Media ? p.findMedia(c.mediaId) : nullptr; return m && (m->kind == MediaKind::Video || m->kind == MediaKind::Audio); };
+    QSet<QString> seen;
+    for (auto &id : idsIn) {
+        const Clip *ref = p.findClip(id);
+        if (!ref || !moving(*ref) || seen.contains(id)) continue;
+        const auto group = withLinked(p, {id});
+        int64_t from = INT64_MAX, to = 0;
+        bool locked = false;
+        for (auto &g : group) { int t = -1; const Clip *c = p.findClip(g, &t); seen << g; locked |= p.tracks[size_t(t)].locked; from = std::min(from, c->start); to = std::max(to, c->end()); }
+        if (locked || ref->speed == speed) continue;
+        const double k = ref->speed / speed;
+        auto at = [&](int64_t f) -> int64_t { return from + std::llround(double(f - from) * k); };
+        int64_t end = at(to);
+        const int64_t shift = end - to;
+        if (ripple) {
+            for (auto &t : p.tracks) {
+                if (t.locked) continue;
+                int64_t by = shift; // a clip that began earlier on another track is never covered
+                if (by < 0) { int64_t busy = 0, first = INT64_MAX; for (auto &c : t.clips) { if (c.start >= to) first = std::min(first, c.start); else if (!group.contains(c.id)) busy = std::max(busy, c.end()); } if (first < INT64_MAX) by = std::max(by, std::min<int64_t>(0, busy - first)); }
+                for (auto &c : t.clips) if (c.start >= to && !group.contains(c.id)) c.start += by;
+            }
+        } else for (auto &t : p.tracks) {
+            if (std::none_of(t.clips.begin(), t.clips.end(), [&](auto &c) { return group.contains(c.id); })) continue;
+            for (auto &c : t.clips) if (c.start >= to && !group.contains(c.id)) end = std::min(end, c.start);
+        }
+        for (auto &t : p.tracks) {
+            for (auto &c : t.clips) {
+                if (!group.contains(c.id)) continue;
+                const int64_t a = at(c.start), b = std::min(end, std::max(a + 1, at(c.end())));
+                c.start = a; c.length = b - a;
+                c.in = std::llround(double(c.in) * c.speed / speed); c.fadeIn = std::llround(double(c.fadeIn) * k); c.fadeOut = std::llround(double(c.fadeOut) * k);
+                c.speed = speed;
+                const int64_t src = p.sourceLength(c); // rounding may ask for one picture too many
+                c.in = std::clamp<int64_t>(std::min(c.in, src - c.length), 0, src - 1);
+                c.length = std::min(c.length, src - c.in);
+            }
+            std::erase_if(t.clips, [&](auto &c) { return group.contains(c.id) && c.length < 1; });
+            for (auto &c : t.clips) if (group.contains(c.id)) fitFades(c);
+        }
+    }
+}
+
 void unlink(Project &p, const QStringList &idsIn)
 {
     for (auto &id : withLinked(p, idsIn)) if (auto *c = p.findClip(id)) c->linkId.clear();
@@ -470,7 +515,8 @@ int64_t angleIn(const Project &p, const Clip &c, const Angle &a, int64_t f)
     const Multicam *m = p.findMulticam(c.camId);
     const Angle *now = m ? m->find(c.mediaId) : nullptr;
     // Rounded one by one: going through ten cameras and back never drifts.
-    const int64_t shift = now ? std::llround(now->offset * p.fps.value()) - std::llround(a.offset * p.fps.value()) : 0;
+    const double k = p.fps.value() / c.speed;
+    const int64_t shift = now ? std::llround(now->offset * k) - std::llround(a.offset * k) : 0;
     return c.in + f - c.start + shift;
 }
 
@@ -478,7 +524,7 @@ bool angleAvailable(const Project &p, const Clip &c, const Angle &a, int64_t f)
 {
     const MediaItem *m = p.findMedia(a.mediaId);
     const int64_t in = angleIn(p, c, a, f);
-    return m && m->kind != MediaKind::Audio && in >= 0 && in < std::max<int64_t>(1, p.toFrames(m->duration));
+    return m && m->kind != MediaKind::Audio && in >= 0 && in < std::max<int64_t>(1, p.toFrames(m->duration / c.speed));
 }
 
 static void copyLook(Clip &to, const Clip &from)
@@ -510,7 +556,7 @@ bool setAngle(Project &p, const QString &clipId, const QString &mediaId, int64_t
     from = std::clamp(from, c->start, c->end() - 1);
     // This camera may have started later or stopped earlier: keep to what it saw.
     const MediaItem *file = p.findMedia(mediaId);
-    const int64_t in = angleIn(p, *c, *a, from), length = std::max<int64_t>(1, p.toFrames(file->duration));
+    const int64_t in = angleIn(p, *c, *a, from), length = std::max<int64_t>(1, p.toFrames(file->duration / c->speed));
     int64_t begin = from, end = std::min(c->end(), from + length - in);
     if (in < 0) { if (from != c->start) return false; begin = from - in; }
     if (file->kind == MediaKind::Audio || begin >= end) return false;
@@ -594,7 +640,7 @@ void setMulticamSound(Project &p, const QString &clipId, const QString &mediaId)
         if (t.video || t.locked) continue;
         for (auto &k : t.clips) {
             if (k.camId != cam || k.linkId != link || k.mediaId == mediaId) continue;
-            const int64_t length = std::max<int64_t>(1, p.toFrames(f->duration));
+            const int64_t length = std::max<int64_t>(1, p.toFrames(f->duration / k.speed));
             int64_t in = angleIn(p, k, *a, k.start), start = k.start, end = std::min(k.end(), k.start + length - in);
             if (in < 0) { start -= in; in = 0; }
             if (end <= start) continue;
@@ -621,11 +667,14 @@ void shiftAngle(Project &p, const QString &camId, const QString &mediaId, double
         if (m.id != camId) continue;
         for (auto &a : m.angles) {
             if (a.mediaId != mediaId) continue;
-            const int64_t was = std::llround(a.offset * p.fps.value());
+            const double was = a.offset;
             a.offset += seconds;
-            const int64_t by = std::llround(a.offset * p.fps.value()) - was;
-            for (auto &t : p.tracks) for (auto &c : t.clips)
-                if (c.camId == camId && c.mediaId == mediaId) c.in = std::clamp<int64_t>(c.in - by, 0, std::max<int64_t>(0, p.sourceLength(c) - c.length));
+            for (auto &t : p.tracks) for (auto &c : t.clips) {
+                if (c.camId != camId || c.mediaId != mediaId) continue;
+                const double k = p.fps.value() / c.speed;
+                const int64_t by = std::llround(a.offset * k) - std::llround(was * k);
+                c.in = std::clamp<int64_t>(c.in - by, 0, std::max<int64_t>(0, p.sourceLength(c) - c.length));
+            }
         }
     }
 }

@@ -24,10 +24,16 @@ void AudioMixer::mix(const Project &p, int64_t pos, int frames, double *out)
             const auto *m = p.findMedia(c.mediaId);
             if (!m || !m->hasAudio) continue;
             auto &e = m_decoders[c.id];
-            if (!e.dec || e.path != m->path || e.rate != p.sampleRate) {
-                e.dec = std::make_unique<AudioDecoder>(m->path, p.sampleRate);
-                e.path = m->path; e.rate = p.sampleRate; e.next = INT64_MIN;
+            const bool other = c.speed != 1, tape = other && !c.keepPitch;
+            // Like a tape: the file is converted to another rate, then played at this one.
+            const int rate = tape ? int(std::lround(p.sampleRate / c.speed)) : p.sampleRate;
+            if (!e.dec || e.path != m->path || e.rate != rate || e.speed != c.speed || (other && !tape) != bool(e.slow)) {
+                e.slow.reset();
+                e.dec = std::make_unique<AudioDecoder>(m->path, rate);
+                if (other && !tape) e.slow = std::make_unique<Stretch>(*e.dec, rate, c.speed);
+                e.path = m->path; e.rate = rate; e.speed = c.speed; e.next = INT64_MIN;
             }
+            auto read = [&e](int64_t pos, int n, double *to) { if (e.slow) e.slow->read(pos, n, to); else e.dec->read(pos, n, to); };
             e.used = m_tick;
             const int64_t a = std::max(pos, first), b = std::min(pos + frames, ce), src = p.toSamples(c.in) - cs;
             const int n = int(b - a);
@@ -38,14 +44,14 @@ void AudioMixer::mix(const Project &p, int64_t pos, int frames, double *out)
                     for (int64_t s = from; s < a; s += 4096) {
                         const int len = int(std::min<int64_t>(4096, a - s));
                         m_tmp.resize(size_t(len) * 2);
-                        e.dec->read(src + s, len, m_tmp.data());
+                        read(src + s, len, m_tmp.data());
                         e.fx.process(c.sound, p.sampleRate, m_tmp.data(), len);
                     }
                 }
                 e.next = b;
             }
             m_tmp.resize(size_t(n) * 2);
-            e.dec->read(src + a, n, m_tmp.data());
+            read(src + a, n, m_tmp.data());
             e.fx.process(c.sound, p.sampleRate, m_tmp.data(), n);
             double *d = out + (a - pos) * 2;
             const bool faded = c.fadeIn > 0 || c.fadeOut > 0;

@@ -6,7 +6,7 @@
 namespace omc {
 
 // Second of the source shown at a timeline frame.
-inline double sourceSeconds(const Project &p, const Clip &c, int64_t frame) { return p.toSeconds(c.in + frame - c.start); }
+inline double sourceSeconds(const Project &p, const Clip &c, int64_t frame) { return p.sourceSeconds(c, frame); }
 // Where a picture of the given size lands in the output: fit, scale, position,
 // rotation, then the motion of a tracked object (attached or kept still).
 QTransform placement(const Project &, const Clip &, QSizeF image, QSize out, int64_t frame);

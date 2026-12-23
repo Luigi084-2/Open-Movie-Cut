@@ -2,6 +2,7 @@
 #include "ExportDialog.h"
 #include "Theme.h"
 #include "core/Subtitles.h"
+#include "render/FrameGen.h"
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
@@ -50,6 +51,14 @@ ExportDialog::ExportDialog(Snapshot p, const QString &path, QWidget *parent) : Q
         const int w = int(double(m_project->width) * h / m_project->height + 0.5) & ~1;
         if (h != m_project->height && w <= kMaxSide) m_size->addItem(QString("%1 × %2").arg(w).arg(h), QSize(w, h));
     }
+    m_fps = new QComboBox;
+    const Rational own = m_project->fps;
+    m_fps->addItem(tr("Project (%1 fps)").arg(own.value(), 0, 'g', 4), QPoint(0, 1));
+    for (const Rational r : {Rational{24, 1}, {25, 1}, {30, 1}, {50, 1}, {60, 1}, {100, 1}, {120, 1}}) if (!(r == own)) m_fps->addItem(QString("%1 fps").arg(r.num), QPoint(r.num, r.den));
+    m_fill = new QComboBox;
+    if (FrameGen::available()) m_fill->addItem(tr("Generate them (smooth)"), int(Fill::Generate));
+    m_fill->addItem(tr("Mix both neighbours"), int(Fill::Mix)); m_fill->addItem(tr("Repeat the previous one"), int(Fill::Repeat));
+    m_fill->setToolTip(tr("From 30 to 60 or 120 fps, the pictures that were not filmed have to come from somewhere.\nGenerated: every movement is followed and drawn in between. Much faster with a graphics card."));
     m_quality = new QSlider(Qt::Horizontal);
     m_quality->setRange(12, 34); m_quality->setInvertedAppearance(true); m_quality->setInvertedControls(true);
     m_quality->setValue(QSettings().value("exportQuality", 20).toInt());
@@ -93,6 +102,9 @@ ExportDialog::ExportDialog(Snapshot p, const QString &path, QWidget *parent) : Q
     f->addRow(tr("Picture"), m_depth);
     f->addRow(QString(), m_alpha);
     f->addRow(tr("Size"), m_size);
+    f->addRow(tr("Frame rate"), m_fps);
+    f->addRow(tr("Missing pictures"), m_fill);
+    connect(m_fps, &QComboBox::currentIndexChanged, this, &ExportDialog::sync);
     f->addRow(tr("Quality"), qr);
     f->addRow(tr("Sound"), sr);
     m_subtitles = new QComboBox;
@@ -100,7 +112,7 @@ ExportDialog::ExportDialog(Snapshot p, const QString &path, QWidget *parent) : Q
     m_subtitles->setCurrentIndex(QSettings().value("subtitleFile", false).toBool());
     f->addRow(tr("Subtitles"), m_subtitles);
     f->setRowVisible(m_subtitles, !subtitlesOf(*m_project).empty());
-    m_videoRows = {m_encoder, m_depth, m_subtitles, m_size, m_quality, m_qualityLabel};
+    m_videoRows = {m_encoder, m_depth, m_fps, m_fill, m_subtitles, m_size, m_quality, m_qualityLabel};
     connect(m_kind, &QComboBox::currentIndexChanged, this, &ExportDialog::sync);
     connect(m_sound, &QComboBox::currentIndexChanged, this, &ExportDialog::sync);
     connect(m_size, &QComboBox::currentIndexChanged, this, &ExportDialog::sync);
@@ -169,6 +181,7 @@ void ExportDialog::sync()
     const bool pictures = video && sequenceCodec(m_encoder->currentData().toString());
     const QString id = c->id;
     qobject_cast<QFormLayout *>(m_form->layout())->setRowVisible(m_alpha, pictures);
+    qobject_cast<QFormLayout *>(m_form->layout())->setRowVisible(m_fill, video && m_fps->currentData().toPoint().x() > m_project->fps.value() * m_fps->currentData().toPoint().y());
     m_sound->setEnabled(!pictures);
     m_kbps->setVisible(!c->lossless);
     m_bits->setVisible(c->lossless && id != "float");
@@ -234,6 +247,7 @@ void ExportDialog::begin()
     s.path = path;
     s.encoder = m_encoder->currentData().toString();
     s.width = m_size->currentData().toSize().width(); s.height = m_size->currentData().toSize().height();
+    s.fps = {m_fps->currentData().toPoint().x(), m_fps->currentData().toPoint().y()}; s.fill = Fill(m_fill->currentData().toInt());
     s.quality = m_quality->value();
     const QString depth = m_depth->currentData().toString();
     s.depth = depth == "8" ? 8 : 10;

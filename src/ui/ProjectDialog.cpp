@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ProjectDialog.h"
+#include "render/FrameGen.h"
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QFormLayout>
@@ -43,6 +44,11 @@ ProjectDialog::ProjectDialog(const Project &p, QWidget *parent) : QDialog(parent
     m_rate->setCurrentIndex(m_rate->findData(p.sampleRate));
     m_rate->setToolTip(tr("Playback rate. Each export can use its own."));
     f->addRow(tr("Frame rate"), m_fps);
+    m_fill = new QComboBox;
+    m_fill->addItem(tr("Leave the clips as they are"), -1); m_fill->addItem(tr("Repeat the previous one"), 0); m_fill->addItem(tr("Mix both neighbours"), 1);
+    if (FrameGen::available()) m_fill->addItem(tr("Generate them (smooth)"), 2);
+    m_fill->setToolTip(tr("For the videos that have fewer pictures per second than the project: 30 fps files in a 60 fps project, for example."));
+    f->addRow(tr("Missing pictures"), m_fill);
     m_colour = new QComboBox;
     m_colour->addItem(tr("Standard (Rec.709)"), false); m_colour->addItem(tr("HDR (Rec.2020)"), true);
     m_colour->setCurrentIndex(p.hdr);
@@ -63,6 +69,7 @@ ProjectDialog::ProjectDialog(const Project &p, QWidget *parent) : QDialog(parent
 }
 
 QSize ProjectDialog::size() const { return {m_w->value(), m_h->value()}; }
+std::optional<Fill> ProjectDialog::fill() const { const int i = m_fill->currentData().toInt(); return i < 0 ? std::nullopt : std::optional(Fill(i)); }
 int ProjectDialog::sampleRate() const { return m_rate->currentData().toInt(); }
 bool ProjectDialog::hdr() const { return m_colour->currentData().toBool(); }
 Rational ProjectDialog::fps() const { const auto p = m_fps->currentData().toPoint(); return {p.x(), p.y()}; }

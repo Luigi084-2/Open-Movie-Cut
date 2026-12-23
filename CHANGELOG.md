@@ -1,3 +1,13 @@
+## 0.5.2 beta
+
+- Images générées : un film à 30 i/s sort à 60 ou 120, chaque mouvement étant suivi et dessiné entre deux images (réseau RIFE, sur la carte graphique en Vulkan, sinon sur le processeur)
+- Vitesse des clips, de 5 à 2000 %, avec ralentis fluides ; le son garde sa hauteur, ou change comme une bande magnétique
+- Images par seconde au choix à l'export, et images manquantes générées, mélangées ou répétées
+- Suivi : quand l'objet sort de l'image, le flou, le titre ou l'objet 3D accroché s'en va avec lui, au lieu de rester au bord
+- Un objet 3D peut suivre un objet de la vidéo
+- Zone de suivi au choix : rectangle, ellipse ou tracée à la main ; le décor autour ne gêne plus le suivi
+- Changer les images par seconde d'un projet ne laisse plus de trou d'une image entre deux clips
+
 ## 0.5.1 beta
 
 - Multicaméra : plusieurs enregistrements du même moment se calent tout seuls par leur son, micro séparé compris

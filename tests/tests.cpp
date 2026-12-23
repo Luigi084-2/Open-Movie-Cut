@@ -13,6 +13,7 @@
 #include "render/ColourSpace.h"
 #include "render/FrameRenderer.h"
 #include "render/Layout.h"
+#include "render/FrameGen.h"
 #include "track/ObjectTracker.h"
 #include "update/Updater.h"
 #include "live/LiveEngine.h"
@@ -394,6 +395,96 @@ private slots:
         b.mix(p, 48000 * 4, 960, y.data());
         double err = 0, peak = 0; for (size_t i = 0; i < x.size(); ++i) { err = std::max(err, std::abs(x[i] - y[i])); peak = std::max(peak, std::abs(x[i])); }
         QVERIFY(peak > 0.01); QVERIFY2(err < peak * 0.05, qPrintable(QString("%1 / %2").arg(err).arg(peak)));
+    }
+
+    void speedOfClips()
+    {
+        QCOMPARE(QProcess::execute("ffmpeg", {"-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=25:d=4", "-f", "lavfi", "-i", "sine=440:r=48000:d=4", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "pcm_s16le", file("speed.mkv")}), 0);
+        Project p = Project::createDefault(); p.width = 320; p.height = 180;
+        p.media.push_back(probe(file("speed.mkv")));
+        const auto a = edit::addMedia(p, p.media[0].id, 0), b = edit::addMedia(p, p.media[0].id, 100);
+        const QString title = edit::addTitle(p, "x", 120, 20, 2);
+        edit::trim(p, a[0], edit::Edge::Left, 20); // starts 20 frames into the file
+        const Project before = p;
+        edit::setSpeed(p, {a[0]}, 0.5);
+        for (auto &id : a) { const Clip *c = p.findClip(id); QCOMPARE(c->start, 20); QCOMPARE(c->length, 160); QCOMPARE(c->in, 40); QCOMPARE(c->speed, 0.5); QVERIFY(c->in + c->length <= p.sourceLength(*c)); }
+        QCOMPARE(p.findClip(b[0])->start, 180); QCOMPARE(p.findClip(b[1])->start, 180); QCOMPARE(p.findClip(title)->start, 200);
+        QCOMPARE(p.sourceSeconds(*p.findClip(a[0]), 20), 0.8); QCOMPARE(p.sourceSeconds(*p.findClip(a[0]), 120), 2.8);
+        Project back; QString e; QVERIFY(Project::fromJson(p.toJson(), back, &e)); QVERIFY(back.tracks == p.tracks);
+        Project cutp = p; QVERIFY(edit::split(cutp, {}, 101)); // the right part goes on where the left one stops
+        for (auto &t : cutp.tracks) for (auto &c : t.clips) if (c.start == 101) QCOMPARE(cutp.sourceSeconds(c, 101), 0.8 + 81 * .02);
+        edit::setSpeed(p, {a[0]}, 1); QVERIFY(p.tracks == before.tracks);
+        edit::setSpeed(p, {a[1]}, 4); QCOMPARE(p.findClip(a[0])->length, 20); QCOMPARE(p.findClip(b[0])->start, 40);
+        p = before; edit::setSpeed(p, {a[0]}, 0.5, false); QCOMPARE(p.findClip(a[0])->length, 80); QCOMPARE(p.findClip(b[0])->start, 100);
+        // Sound: twice as slow, same note; or an octave lower, like a tape.
+        auto note = [&](const Project &q) {
+            std::vector<double> s(48000 * 2 * 2); AudioMixer m; m.mix(q, 48000, 96000, s.data());
+            int up = 0; double peak = 0, jump = 0;
+            for (size_t i = 1; i < 96000; ++i) { up += s[i * 2 - 2] < 0 && s[i * 2] >= 0; peak = std::max(peak, std::abs(s[i * 2])); jump = std::max(jump, std::abs(s[i * 2] - s[i * 2 - 2])); }
+            return std::array<double, 3>{up / 2.0, peak, jump / std::max(peak, 1e-9)};
+        };
+        p = before; const auto plain = note(p);
+        for (double v : {0.5, 0.8, 0.25}) {
+            p = before; edit::setSpeed(p, {a[0]}, v);
+            const auto kept = note(p);
+            QVERIFY2(std::abs(kept[0] - 440) < 3 && std::abs(kept[1] / plain[1] - 1) < .05 && kept[2] < plain[2] * 1.3, qPrintable(QString("%1: %2 Hz, level %3, jump %4 / %5").arg(v).arg(kept[0]).arg(kept[1]).arg(kept[2]).arg(plain[2])));
+            for (auto &id : a) p.findClip(id)->keepPitch = false;
+            const auto tape = note(p); QVERIFY2(std::abs(tape[0] - 440 * v) < 3, qPrintable(QString::number(tape[0])));
+        }
+        // The same place in the sound whether read in one go or after a jump.
+        edit::setSpeed(p, {a[0]}, 0.5); for (auto &id : a) p.findClip(id)->keepPitch = true;
+        QCOMPARE(QProcess::execute("ffmpeg", {"-v", "error", "-y", "-f", "lavfi", "-i", "aevalsrc='sin(2*PI*1000*t)*lt(mod(t,0.5),0.05)':s=48000:d=4", "-c:a", "pcm_s16le", file("beeps.wav")}), 0);
+        AudioDecoder d1(file("beeps.wav"), 48000), d2(file("beeps.wav"), 48000);
+        Stretch s1(d1, 48000, 0.5), s2(d2, 48000, 0.5);
+        std::vector<double> x(48000 * 4 * 2), y(48000 * 2);
+        s1.read(0, 48000 * 4, x.data()); s2.read(48000 * 2, 48000, y.data());
+        auto onset = [](const double *v, int from, int n) { for (int i = from; i < from + n; ++i) if (std::abs(v[i * 2]) > .3) return i; return -1; };
+        for (int k = 1; k < 4; ++k) { const int o = onset(x.data(), 48000 * k - 9600, 19200); QVERIFY2(std::abs(o - 48000 * k) < 1500, qPrintable(QString("beep %1 at %2").arg(k).arg(o))); }
+        QVERIFY(std::abs(onset(y.data(), 0, 9600)) < 1500);
+    }
+
+    void missingPicturesAreGenerated()
+    {
+        const auto net = FrameGen::shared();
+        QVERIFY2(net, "the network or its model is missing");
+        std::srand(4);
+        QImage back(700, 400, QImage::Format_RGB32), ball(90, 90, QImage::Format_ARGB32_Premultiplied);
+        back.fill(QColor(90, 120, 150)); { QPainter q(&back); for (int i = 0; i < 300; ++i) q.fillRect(std::rand() % 700, std::rand() % 400, 6 + std::rand() % 50, 6 + std::rand() % 50, QColor(80 + std::rand() % 120, 80 + std::rand() % 120, 80 + std::rand() % 120)); }
+        ball.fill(Qt::transparent); { QPainter q(&ball); q.setRenderHint(QPainter::Antialiasing); q.setPen(Qt::NoPen); q.setBrush(QColor(230, 60, 30)); q.drawEllipse(ball.rect()); q.setBrush(Qt::white); for (int i = 0; i < 4; ++i) q.drawPie(ball.rect().adjusted(8, 8, -8, -8), i * 1440, 720); }
+        auto scene = [&](double n) { // the camera pans, the ball flies the other way
+            QImage f(512, 288, QImage::Format_RGB32); QPainter q(&f); q.setRenderHints(QPainter::SmoothPixmapTransform | QPainter::Antialiasing);
+            q.drawImage(QPointF(-20 - 3 * n, -30), back); q.translate(100 + 9 * n, 150 - 4 * n); q.rotate(4 * n); q.drawImage(QPointF(-45, -45), ball); return f.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
+        };
+        auto noise = [](const QImage &a, const QImage &b) { double s = 0; for (int y = 0; y < a.height(); ++y) { const uchar *p = a.constScanLine(y), *q = b.constScanLine(y); for (int x = 0; x < a.width() * 4; ++x) s += double(p[x] - q[x]) * (p[x] - q[x]); } return -10 * std::log10(s / (double(a.width()) * a.height() * 3) / 65025 + 1e-9); };
+        for (double t : {.25, .5, .75}) {
+            const QImage a = scene(5), b = scene(6), truth = scene(5 + t);
+            const double drawn = noise(net->between(a, b, t), truth), mixed = noise(mixPictures(a, b, t), truth);
+            qInfo("%.2f: generated %.1f dB, mixed %.1f dB", t, drawn, mixed);
+            QVERIFY(drawn > mixed + 5);
+        }
+        { // 16 bits stay 16 bits, and a cut is not melted
+            const QImage a = scene(5).convertToFormat(QImage::Format_RGBA64_Premultiplied), b = scene(6).convertToFormat(QImage::Format_RGBA64_Premultiplied);
+            const QImage o = net->between(a, b, .5); QCOMPARE(o.format(), QImage::Format_RGBA64_Premultiplied); QVERIFY(noise(o.convertToFormat(QImage::Format_RGBA8888_Premultiplied), scene(5.5)) > 25);
+            QImage other = back.copy(150, 90, 512, 288).mirrored(true, true); other.invertPixels(); other = other.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
+            const QImage s = scene(5); QVERIFY(net->between(s, other, .3) == s); QVERIFY(net->between(s, other, .7) == other);
+        }
+        // A whole film: 12 pictures per second exported at 24, and slowed down.
+        QDir().mkpath(file("fg"));
+        for (int n = 0; n < 16; ++n) scene(n).convertToFormat(QImage::Format_RGB32).save(file(qPrintable(QString("fg/%1.png").arg(n, 3, 10, QChar('0')))));
+        QCOMPARE(QProcess::execute("ffmpeg", {"-v", "error", "-y", "-framerate", "12", "-i", file("fg/%03d.png"), "-c:v", "libx264", "-qp", "4", "-pix_fmt", "yuv444p", file("fg.mkv")}), 0);
+        Project p = Project::createDefault(); p.width = 512; p.height = 288; p.fps = {12, 1};
+        p.media.push_back(probe(file("fg.mkv")));
+        const QString id = edit::addMedia(p, p.media[0].id, 0)[0];
+        ExportSettings s; s.path = file("fg24.mp4"); s.width = 512; s.height = 288; s.quality = 8; s.fps = {24, 1};
+        Exporter x; QString e; QVERIFY2(x.run(p, s, &e), qPrintable(e));
+        MediaItem out; QVERIFY(probeMedia(s.path, out, &e)); QCOMPARE(out.fps.value(), 24.0); QVERIFY2(std::abs(out.duration - 16 / 12.) < .03, qPrintable(QString("%1 %2").arg(out.duration).arg(p.media[0].duration)));
+        VideoDecoder dec(s.path);
+        for (int n : {4, 5, 13, 21}) QVERIFY2(noise(dec.frameAt((n + .5) / 24., {512, 288}), scene(n / 2.)) > 24, qPrintable(QString("picture %1: %2 dB").arg(n).arg(noise(dec.frameAt((n + .5) / 24., {512, 288}), scene(n / 2.)))));
+        p.fps = {24, 1}; p.findClip(id)->length = 32;
+        edit::setSpeed(p, {id}, 0.5); p.findClip(id)->fill = Fill::Generate;
+        FrameRenderer r(Compositor::createCpu());
+        for (int n : {8, 9, 10, 11, 12}) QVERIFY(noise(r.render(p, n, {512, 288}).convertToFormat(QImage::Format_RGBA8888_Premultiplied), scene(n / 4.)) > 24);
+        r.setQuality(Quality::Draft); r.render(p, 9, {512, 288}); QVERIFY(r.canBeFiner()); r.render(p, 8, {512, 288}); QVERIFY(!r.canBeFiner());
     }
 
     // A sign crosses the picture, goes out on the right, and the background moves the other way.
