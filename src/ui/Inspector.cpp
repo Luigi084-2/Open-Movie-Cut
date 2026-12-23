@@ -218,6 +218,19 @@ void Inspector::buildColour()
     slider(f, false, tr("Sharpness"), -100, 100, 0, 0, "", G(sharpen));
     slider(f, false, tr("Vignette"), -100, 100, 0, 0, "", G(vignette));
     slider(f, false, tr("Film grain"), 0, 100, 0, 0, "", G(grain));
+    group(v, tr("Green screen"), f);
+    m_key = new QCheckBox(tr("Remove the background")); m_keyColour = new QPushButton;
+    f->addRow(m_key); f->addRow(tr("Background colour"), m_keyColour);
+    slider(f, false, tr("Strength"), 0, 100, 18, 0, " %", [](const Clip &c) { return c.key.tolerance * 100; }, [](Clip &c, double x) { c.key.tolerance = x / 100; });
+    slider(f, false, tr("Soft edge"), 0, 100, 8, 0, " %", [](const Clip &c) { return c.key.softness * 100; }, [](Clip &c, double x) { c.key.softness = x / 100; });
+    slider(f, false, tr("Colour cast"), 0, 100, 70, 0, " %", [](const Clip &c) { return c.key.spill * 100; }, [](Clip &c, double x) { c.key.spill = x / 100; });
+    connect(m_key, &QCheckBox::toggled, this, [this](bool b) { change(tr("Green screen"), false, false, [&](Clip &c, auto &) { c.key.on = b; }); });
+    connect(m_keyColour, &QPushButton::clicked, this, [this] {
+        const Clip *c = m_doc->project().findClip(m_video);
+        if (!c) return;
+        const QColor k = QColorDialog::getColor(QColor(QRgb(c->key.colour)), this, tr("Background colour"));
+        if (k.isValid()) change(tr("Green screen"), false, true, [&](Clip &x, auto &) { x.key.colour = int(k.rgb() & 0xffffff); });
+    });
     group(v, tr("Colour table (LUT)"), f);
     m_lut = new QPushButton(tr("Load a .cube file…")); m_lutClear = new QPushButton(tr("Remove"));
     auto *lr = new QHBoxLayout; lr->addWidget(m_lut, 1); lr->addWidget(m_lutClear);
@@ -366,6 +379,8 @@ void Inspector::load()
     for (auto &b : m_bound) if (const Clip *c = b.audio ? ac : vc) if (!b.w->hasFocus() || std::abs(b.w->value() - b.get(*c, p)) > 1e-3) b.w->setValue(b.get(*c, p));
     static const Clip blank;
     for (auto &b : m_sliders) b.w->setValue(b.get(b.audio ? (ac ? *ac : blank) : (vc ? *vc : blank)));
+    m_key->setChecked(vc && vc->key.on);
+    { QPixmap px(40, 16); px.fill(QColor(QRgb(vc ? vc->key.colour : Key().colour))); m_keyColour->setIcon(px); m_keyColour->setIconSize(px.size()); }
     const Grade g = vc ? vc->grade : Grade();
     for (int i = 0; i < 3; ++i) {
         Rgb o; const double k[3] = {0.22, 0.45, 0.35}, lv[3] = {0.3, 0.9, 0.7};

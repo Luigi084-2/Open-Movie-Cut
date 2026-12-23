@@ -30,8 +30,11 @@ jobs:
           cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DFFMPEG_ROOT=$PWD/ff -DCMAKE_PREFIX_PATH=$PWD/occt -DOMC_REPO=${{ github.repository }}
           cmake --build build
       - name: Test
-        run: ctest --test-dir build --output-on-failure --timeout 400
-        env: { QT_QPA_PLATFORM: offscreen }
+        run: |
+          QT_QPA_PLATFORM=offscreen ctest --test-dir build --output-on-failure --timeout 600
+          # Real screen capture, on a virtual screen.
+          sudo apt-get install -y -qq xvfb libxcb-cursor0 >/dev/null
+          QT_QPA_PLATFORM=xcb xvfb-run -a -s "-screen 0 1280x720x24" build/omc-tests studioCapturesScreen
       - name: Package
         run: OMC_REPO=${{ github.repository }} packaging/linux/package.sh build ff dist occt
       - name: Try the packages
@@ -99,7 +102,7 @@ jobs:
           Copy-Item build\open-movie-cut.exe app
           windeployqt --release --no-compiler-runtime --no-opengl-sw --no-system-d3d-compiler --translations fr,en app\open-movie-cut.exe
           if ($LASTEXITCODE) { exit 1 }
-          Copy-Item ff\bin\avcodec-*.dll, ff\bin\avformat-*.dll, ff\bin\avutil-*.dll, ff\bin\swscale-*.dll, ff\bin\swresample-*.dll app
+          Copy-Item ff\bin\avdevice-*.dll, ff\bin\avfilter-*.dll, ff\bin\avcodec-*.dll, ff\bin\avformat-*.dll, ff\bin\avutil-*.dll, ff\bin\swscale-*.dll, ff\bin\swresample-*.dll app
           # OpenCASCADE: the program names a few libraries, which name the others.
           $todo = @('app\open-movie-cut.exe'); $done = @{}
           while ($todo) {

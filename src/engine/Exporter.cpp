@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "Exporter.h"
+#include "Encoder.h"
 #include "media/Mesh.h"
 #include <QDir>
 #include "Queue.h"
@@ -23,96 +24,6 @@ const Spec kEncoders[] = {
     {"hevc_vaapi", "H.265 (VAAPI)", true}, {"libx265", "H.265 (x265, CPU)", false},
     {"av1_nvenc", "AV1 (NVIDIA NVENC)", true}, {"av1_amf", "AV1 (AMD AMF)", true}, {"av1_qsv", "AV1 (Intel Quick Sync)", true},
     {"av1_vaapi", "AV1 (VAAPI)", true}, {"libsvtav1", "AV1 (SVT-AV1, CPU)", false},
-};
-
-struct VideoEncoder {
-    ff::Codec ctx;
-    ff::Buffer hwDevice, hwFrames;
-    AVPixelFormat swFormat = AV_PIX_FMT_YUV420P;
-
-    int open(const QString &id, int w, int h, Rational fps, int q, bool globalHeader)
-    {
-        const AVCodec *enc = avcodec_find_encoder_by_name(id.toUtf8().constData());
-        if (!enc) return AVERROR_ENCODER_NOT_FOUND;
-        ctx.reset(avcodec_alloc_context3(enc));
-        auto *c = ctx.get();
-        const bool gpu = !id.startsWith("lib"), vaapi = id.endsWith("vaapi"), av1 = id.contains("av1");
-        swFormat = gpu ? AV_PIX_FMT_NV12 : AV_PIX_FMT_YUV420P;
-        c->width = w; c->height = h;
-        c->time_base = {fps.den, fps.num};
-        c->framerate = {fps.num, fps.den};
-        c->pix_fmt = vaapi ? AV_PIX_FMT_VAAPI : swFormat;
-        c->gop_size = std::max(1, int(fps.value() * 2));
-        c->colorspace = AVCOL_SPC_BT709; c->color_primaries = AVCOL_PRI_BT709;
-        c->color_trc = AVCOL_TRC_BT709; c->color_range = AVCOL_RANGE_MPEG;
-        c->thread_count = 0;
-        if (globalHeader) c->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
-        // Unknown options are simply ignored by the encoders that lack them.
-        auto set = [&](const char *k, const QString &v) { av_opt_set(c, k, v.toUtf8().constData(), AV_OPT_SEARCH_CHILDREN); };
-        const QString qs = QString::number(q), aq = QString::number(std::min(255, q * 5));
-        if (id.endsWith("nvenc")) { set("preset", "p5"); set("rc", "vbr"); set("cq", av1 ? QString::number(std::min(63, q * 3 / 2)) : qs); c->bit_rate = 0; }
-        else if (id.endsWith("amf")) {
-            set("usage", "transcoding"); set("quality", "balanced"); set("rc", "cqp");
-            for (const char *k : {"qp_i", "qp_p", "qp_b"}) set(k, av1 ? aq : qs);
-        } else if (id.endsWith("qsv")) { c->global_quality = av1 ? q * 5 : q; set("preset", "medium"); }
-        else if (vaapi) { set("rc_mode", "CQP"); c->global_quality = av1 ? q * 5 : q; if (!av1) set("qp", qs); }
-        else if (id == "libx264") { set("preset", "medium"); set("crf", qs); }
-        else if (id == "libx265") { set("preset", "medium"); set("crf", QString::number(q + 3)); set("x265-params", "log-level=error"); }
-        else if (id == "libsvtav1") { set("preset", "7"); set("crf", QString::number(std::min(63, q * 3 / 2 + 2))); }
-        if (vaapi) {
-            AVBufferRef *d = nullptr;
-            int r = av_hwdevice_ctx_create(&d, AV_HWDEVICE_TYPE_VAAPI, nullptr, nullptr, 0);
-            if (r < 0) return r;
-            hwDevice.reset(d);
-            hwFrames.reset(av_hwframe_ctx_alloc(d));
-            if (!hwFrames) return AVERROR(ENOMEM);
-            auto *f = reinterpret_cast<AVHWFramesContext *>(hwFrames->data);
-            f->format = AV_PIX_FMT_VAAPI; f->sw_format = AV_PIX_FMT_NV12; f->width = w; f->height = h; f->initial_pool_size = 24;
-            if ((r = av_hwframe_ctx_init(hwFrames.get())) < 0) return r;
-            c->hw_frames_ctx = av_buffer_ref(hwFrames.get());
-        }
-        return avcodec_open2(c, enc, nullptr);
-    }
-
-    int send(AVFrame *f)
-    {
-        if (!f || !hwFrames) return avcodec_send_frame(ctx.get(), f);
-        ff::Frame hw(av_frame_alloc());
-        int r = av_hwframe_get_buffer(hwFrames.get(), hw.get(), 0);
-        if (r >= 0) r = av_hwframe_transfer_data(hw.get(), f, 0);
-        if (r < 0) return r;
-        av_frame_copy_props(hw.get(), f);
-        return avcodec_send_frame(ctx.get(), hw.get());
-    }
-};
-
-// Writes interleaved doubles in the sample format of the encoder.
-struct SampleWriter {
-    AVSampleFormat fmt; int bits;
-    uint64_t rng = 0x9E3779B97F4A7C15ull;
-    double noise() { rng ^= rng << 13; rng ^= rng >> 7; rng ^= rng << 17; return double(rng >> 11) / double(1ull << 53) - 0.5; }
-    // Samples that already fit in the target depth are kept as they are, so an
-    // untouched source stays bit-perfect; the others get triangular dither.
-    int64_t quantize(double v)
-    {
-        const double full = double(1ll << (bits - 1)), x = v * full;
-        double r = std::nearbyint(x);
-        if (bits < 32 && x != r) r = std::nearbyint(x + noise() + noise());
-        return int64_t(std::clamp(r, -full, full - 1));
-    }
-    void write(AVFrame *f, const double *in, int n)
-    {
-        const bool planar = av_sample_fmt_is_planar(fmt);
-        for (int i = 0; i < n * 2; ++i) {
-            uint8_t *d = planar ? f->data[i & 1] : f->data[0];
-            const int k = planar ? i >> 1 : i;
-            switch (av_get_packed_sample_fmt(fmt)) {
-            case AV_SAMPLE_FMT_S16: reinterpret_cast<int16_t *>(d)[k] = int16_t(quantize(in[i])); break;
-            case AV_SAMPLE_FMT_S32: reinterpret_cast<int32_t *>(d)[k] = int32_t(quantize(in[i]) * (int64_t(1) << (32 - bits))); break;
-            default: reinterpret_cast<float *>(d)[k] = float(in[i]);
-            }
-        }
-    }
 };
 
 const SoundCodec kSound[] = {
@@ -291,18 +202,11 @@ bool Exporter::run(const Project &project, ExportSettings s, QString *error)
         pictures.close();
     });
     std::thread convert([&] {
-        auto sws = ff::makeSws(s.width, s.height, AV_PIX_FMT_RGBA, s.width, s.height, ve.swFormat, 0, SWS_BILINEAR | SWS_ACCURATE_RND);
-        if (sws) sws_setColorspaceDetails(sws.get(), sws_getCoefficients(SWS_CS_DEFAULT), 1, sws_getCoefficients(SWS_CS_ITU709), 0, 0, 1 << 16, 1 << 16);
+        PictureConverter conv(s.width, s.height, ve.swFormat);
         int64_t n = 0;
         while (auto im = pictures.pop()) {
-            ff::Frame src(av_frame_alloc()), f(av_frame_alloc());
-            f->format = ve.swFormat; f->width = s.width; f->height = s.height; f->pts = n++;
-            f->colorspace = AVCOL_SPC_BT709; f->color_range = AVCOL_RANGE_MPEG;
-            f->color_primaries = AVCOL_PRI_BT709; f->color_trc = AVCOL_TRC_BT709;
-            src->format = AV_PIX_FMT_RGBA; src->width = s.width; src->height = s.height;
-            src->data[0] = const_cast<uint8_t *>(im->constBits()); src->linesize[0] = int(im->bytesPerLine());
-            src->buf[0] = im->isNull() ? nullptr : av_buffer_create(src->data[0], size_t(im->sizeInBytes()), [](void *, uint8_t *) {}, nullptr, AV_BUFFER_FLAG_READONLY);
-            if (!sws || !src->buf[0] || av_frame_get_buffer(f.get(), 0) < 0 || sws_scale_frame(sws.get(), f.get(), src.get()) < 0) { bad = true; break; }
+            ff::Frame f = conv(*im, n++);
+            if (!f) { bad = true; break; }
             if (!frames.push(std::move(f))) break;
         }
         if (bad) stopAll();

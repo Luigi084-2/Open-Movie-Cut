@@ -8,6 +8,7 @@
 #include "PreviewPanel.h"
 #include "ProjectDialog.h"
 #include "Theme.h"
+#include "StudioWindow.h"
 #include "UpdateDialog.h"
 #include "media/Media.h"
 #include "media/SoundFx.h"
@@ -217,6 +218,7 @@ void MainWindow::buildActions()
     file->addSeparator();
     add(file, "import", tr("&Import media…"), QKeySequence("Ctrl+I"), [this] { emit m_bin->importRequested(); }, 0);
     add(file, "export", tr("&Export the movie…"), QKeySequence("Ctrl+E"), [this] { showExport(); }, 60);
+    add(file, "live", tr("&Live studio…"), QKeySequence("Ctrl+Shift+D"), [this] { openStudio(); }, 61);
     file->addSeparator();
     add(file, nullptr, tr("&Project settings…"), {}, [this] { showProjectSettings(); });
     file->addSeparator();
@@ -769,6 +771,16 @@ void MainWindow::setLanguage(const QString &code)
 {
     QSettings().setValue("language", code);
     QMessageBox::information(this, tr("Language"), tr("The language will change the next time you start Open-Movie-Cut."));
+}
+
+void MainWindow::openStudio()
+{
+    if (!m_studio) {
+        m_play.pause();
+        m_studio = new StudioWindow([this] { return m_doc.snapshot(); });
+        connect(m_studio, &StudioWindow::recorded, this, [this](const QString &f) { importFiles({f}); }); // ready to be edited
+    }
+    m_studio->show(); m_studio->raise(); m_studio->activateWindow();
 }
 
 void MainWindow::onUpdate(const QString &version, const QString &notes, const QUrl &page)

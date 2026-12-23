@@ -93,6 +93,7 @@ static QJsonObject clipToJson(const Clip &c)
                   {"fadeIn", double(c.fadeIn)}, {"fadeOut", double(c.fadeOut)}, {"opacity", c.opacity},
                   {"volume", c.volume}, {"x", c.x}, {"y", c.y}, {"scale", c.scale}, {"rotation", c.rotation}};
     if (!c.linkId.isEmpty()) o["link"] = c.linkId;
+    if (c.key != Key()) o["key"] = toJson(c.key);
     if (!c.grade.neutral()) o["grade"] = toJson(c.grade);
     if (!c.sound.neutral()) o["sound"] = toJson(c.sound);
     if (!c.in_.type.isEmpty()) { o["transitionIn"] = c.in_.type; o["transitionInLength"] = double(c.in_.length); }
@@ -125,6 +126,7 @@ static Clip clipFromJson(const QJsonObject &o)
     c.text = o["text"].toString(); c.font = o["font"].toString();
     c.textSize = std::clamp(o["textSize"].toDouble(0.09), 0.01, 1.0);
     if (QColor col(o["color"].toString()); col.isValid()) c.color = col;
+    if (o.contains("key")) c.key = keyFromJson(o["key"].toObject());
     if (o.contains("grade")) c.grade = gradeFromJson(o["grade"].toObject());
     if (o.contains("sound")) c.sound = soundFromJson(o["sound"].toObject());
     c.in_ = {o["transitionIn"].toString(), i("transitionInLength")};

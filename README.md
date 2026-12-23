@@ -10,6 +10,8 @@
 <br><a href="../../releases">Toutes les versions / All versions</a>
 </p>
 
+![Le studio direct / The live studio](docs/studio.png)
+
 ![Objet 3D peint et posé dans une vidéo / A painted 3D object in a video](docs/3d.png)
 
 <table>
@@ -28,11 +30,14 @@
 
 ![Les transitions / All the transitions](docs/transitions-all.png)
 
-> **Bêta 0.3.1** : utilisable, mais encore jeune. / **Beta 0.3**: usable, still young.
+> **Bêta 0.4** : utilisable, mais encore jeune. / **Beta 0.4**: usable, still young.
 
 ## Français
 
-**Ce que fait la 0.3.1**
+**Ce que fait la 0.4**
+- **Studio direct** : scènes, capture d'écran et de fenêtre, webcam, fond vert, textes, vidéos et montage en cours, disposés à la souris
+- **Diffusion** vers Twitch, YouTube, Kick, Facebook ou toute adresse RTMP, RTMPS et SRT, plusieurs à la fois, avec reconnexion automatique
+- **Enregistrement en même temps**, son sans perte au choix, placé tout seul dans la bibliothèque ; mixeur avec retouche du son par micro ; 91 transitions entre les scènes
 - **Objets 3D** : STEP, IGES, BREP, STL, OBJ et PLY, posés dans la vidéo avec ombres, reflets et flou de mouvement
 - **Peinture réaliste** : 28 matériaux (peinture auto, métaux, bois, carbone, verre, impression 3D…), sur tout l'objet, une pièce ou une surface, en cliquant dessus
 - **Déplacement et rotation sur tous les axes** à la souris, images clés, 10 animations toutes prêtes, **chemin dessiné dans l'image**, 5 ambiances lumineuses
@@ -58,14 +63,15 @@
 **Raccourcis** : Espace lecture · S couper · C ciseaux · V sélection · T titre · Suppr / Maj+Suppr supprimer / refermer le trou · K suivre un objet · Ctrl+T fondu enchaîné · N aimant · Ctrl+molette zoom · Alt+molette hauteur des pistes · Alt+clic un seul clip d'une paire image + son
 
 **Prévu**
-- 0.4 : mode stream (scènes, capture d'écran, webcam, micro, RTMP)
-- 0.5 et + : couleurs 10 bits et HDR, décodage par la carte graphique, masques, réduction de bruit
+- 0.5, image de cinéma : 10 bits et HDR, images EXR et vidéos LOG, décodage par la carte graphique, masques, réduction de bruit, multicaméra, sous-titres
+- 0.6, effets : images clés sur tous les réglages, calques d'effets, particules
+- 0.7, 3D animée : personnages et scènes glTF ou FBX, caméra virtuelle, plusieurs objets ensemble
 
 ## English
 
-**What 0.3 does**: **3D objects** (STEP, IGES, BREP, STL, OBJ, PLY) ray traced into the video with 28 realistic materials, painting by click, handles on every axis, keyframes, ready-made animations and paths drawn in the picture; drag and drop import, multi-track editing (razor, trim, magnet, fades, unlimited undo), **91 transitions**, **colour grading** (wheels, LUTs, 20 styles, scopes), **object tracking** (hide a number plate, attach a title, stabilise), **sound tools** (equaliser, compressor, gate, reverb, loudness), titles, direct manipulation in the preview, **Vulkan** rendering with CPU fallback, H.264 / H.265 / AV1 export through **NVENC, AMF, Quick Sync, VAAPI** or the CPU, projects up to **8K** and **120 fps** with automatic proxies, **compressed or lossless sound** (AAC, MP3, Opus, FLAC, ALAC, WAV, up to 32 bit / 384 kHz, bit-perfect 64-bit mixing), sound-only export, autosave and crash recovery.
+**What 0.4 does**: **live studio** (scenes, screen, window and camera capture, green screen, sound mixer, streaming to several RTMP, RTMPS or SRT servers while recording); **3D objects** (STEP, IGES, BREP, STL, OBJ, PLY) ray traced into the video with 28 realistic materials, painting by click, handles on every axis, keyframes, ready-made animations and paths drawn in the picture; drag and drop import, multi-track editing (razor, trim, magnet, fades, unlimited undo), **91 transitions**, **colour grading** (wheels, LUTs, 20 styles, scopes), **object tracking** (hide a number plate, attach a title, stabilise), **sound tools** (equaliser, compressor, gate, reverb, loudness), titles, direct manipulation in the preview, **Vulkan** rendering with CPU fallback, H.264 / H.265 / AV1 export through **NVENC, AMF, Quick Sync, VAAPI** or the CPU, projects up to **8K** and **120 fps** with automatic proxies, **compressed or lossless sound** (AAC, MP3, Opus, FLAC, ALAC, WAV, up to 32 bit / 384 kHz, bit-perfect 64-bit mixing), sound-only export, autosave and crash recovery.
 
-**Planned**: live streaming (0.4), 10-bit and HDR colour, GPU decoding, noise reduction (0.5+).
+**Planned**: 10-bit, HDR, EXR and LOG pictures, masks, noise reduction, multicam, subtitles (0.5); keyframes everywhere, effect layers, particles (0.6); animated 3D scenes and characters (0.7).
 
 ## Compiler / Build
 

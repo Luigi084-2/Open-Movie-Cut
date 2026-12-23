@@ -7,6 +7,8 @@
 #include "ui/MainWindow.h"
 #include "ui/MediaBin.h"
 #include "ui/ObjectPanel.h"
+#include "ui/StudioCanvas.h"
+#include "ui/StudioWindow.h"
 #include "ui/UpdateDialog.h"
 #include "update/Updater.h"
 #include "ui/PreviewPanel.h"
@@ -29,6 +31,7 @@
 #include <QMessageBox>
 #include <QTextBrowser>
 #include <QTimer>
+#include <QPainter>
 #include <QToolButton>
 #include <QTranslator>
 #include <QtTest>
@@ -504,6 +507,85 @@ private slots:
         QCOMPARE(doc->project().duration(), length); QCOMPARE(doc->path(), path);
         QTRY_COMPARE(int(tl->playhead()), 30);
         QVERIFY(!QSettings().contains("reopen"));
+    }
+
+    // The studio, from an empty scene to a recording placed in the library.
+    void studio()
+    {
+        QFile::remove(LiveSetup::file());
+        StudioWindow *st = nullptr;
+        {
+            auto *k = new StudioWindow([this] { return doc->snapshot(); }, false);
+            st = k;
+        }
+        connect(st, &StudioWindow::recorded, w.get(), [this](const QString &f) { w->importFiles({f}); });
+        st->edit([&](LiveSetup &l) { l.width = 1280; l.height = 720; l.fps = 30; l.folder = m_dir.path(); l.audio = {{"mic", "Voix", {}, false}}; });
+        st->resize(1400, 880); st->show();
+        auto *canvas = st->findChild<StudioCanvas *>();
+        const auto videos = QDir(m_dir.path()).entryList({"*.mp4"}, QDir::Files);
+        QVERIFY(!videos.isEmpty());
+        st->addFiles({QDir(m_dir.path()).filePath(videos.contains("Sunset.mp4") ? "Sunset.mp4" : videos.first())});
+        // A "camera" in front of a green sheet.
+        QImage cam(640, 360, QImage::Format_RGB32); cam.fill(QColor(0, 177, 64));
+        { QPainter p(&cam); p.setRenderHint(QPainter::Antialiasing); p.setBrush(QColor(224, 172, 140)); p.setPen(Qt::NoPen); p.drawEllipse(QPoint(320, 150), 80, 100); p.setBrush(QColor(60, 80, 160)); p.drawEllipse(QPoint(320, 370), 170, 130); }
+        QVERIFY(cam.save(m_dir.filePath("cam.png")));
+        st->addFiles({m_dir.filePath("cam.png")});
+        auto scene = [&]() -> const Scene & { return *st->setup().scene(st->engine()->scene()); };
+        QCOMPARE(int(scene().sources.size()), 2); QCOMPARE(scene().sources[0].kind, SourceKind::Movie); QCOMPARE(scene().sources[1].kind, SourceKind::Image);
+        QTRY_VERIFY_WITH_TIMEOUT(!st->engine()->size(scene().sources[0].id).isEmpty(), 10000);
+        // Mouse: the corner resizes, the opposite one does not move; then the source goes to the right.
+        auto at = [&](double x, double y) { // fractions of the picture
+            const QSizeF f = QSizeF(1280, 720).scaled(QSizeF(canvas->size()) - QSizeF(16, 16), Qt::KeepAspectRatio);
+            return QPointF((canvas->width() - f.width()) / 2 + x * f.width(), (canvas->height() - f.height()) / 2 + y * f.height());
+        };
+        auto mouse = [&](QPointF a, QPointF b, Qt::KeyboardModifiers m = {}) {
+            QTest::mousePress(canvas, Qt::LeftButton, m, a.toPoint());
+            for (int i = 1; i <= 5; ++i) { const QPointF p = a + (b - a) * i / 5; QMouseEvent e(QEvent::MouseMove, p, canvas->mapToGlobal(p), Qt::NoButton, Qt::LeftButton, m); QApplication::sendEvent(canvas, &e); }
+            QTest::mouseRelease(canvas, Qt::LeftButton, m, b.toPoint());
+        };
+        mouse(at(0, 0), at(0.4, 0.4));
+        QVERIFY2(qAbs(scene().sources[1].scale - 0.6) < 0.02, qPrintable(QString::number(scene().sources[1].scale)));
+        QVERIFY(qAbs(scene().sources[1].x - 0.2) < 0.02 && qAbs(scene().sources[1].y - 0.2) < 0.02);
+        mouse(at(0.7, 0.8), at(0.75, 0.74), Qt::ControlModifier);
+        QVERIFY(qAbs(scene().sources[1].x - 0.25) < 0.02 && qAbs(scene().sources[1].y - 0.14) < 0.02);
+        mouse(at(0.72, 0.8), at(0.695, 0.855)); // sticks to the bottom
+        QVERIFY2(qAbs(scene().sources[1].y - 0.2) < 0.006, qPrintable(QString::number(scene().sources[1].y)));
+        const auto before = scene().sources[1];
+        mouse(at(0.5 + before.x, 0.4), at(0.5 + before.x, 0.46)); // upper side: crop
+        QVERIFY(scene().sources[1].cropTop > 0.05); QCOMPARE(scene().sources[1].y, before.y);
+        QTest::keyClick(st, Qt::Key_Z, Qt::ControlModifier); QCOMPARE(scene().sources[1] == before, true);
+        // Green screen from the panel.
+        for (auto *c : st->findChildren<QCheckBox *>()) if (c->text().contains("fond") || c->text().contains("background")) { c->click(); break; }
+        QVERIFY(scene().sources[1].key.on);
+        LiveSource t; t.kind = SourceKind::Text; t.target = "Open-Movie-Cut en direct"; t.colour = Qt::white; t.y = -0.38; t.textSize = 0.08; st->addSource(t);
+        QCOMPARE(int(scene().sources.size()), 3);
+        // A second scene, and back, with the function keys.
+        const QString first = scene().id;
+        for (auto *b : st->findChildren<QToolButton *>()) if (b->toolTip() == StudioWindow::tr("Duplicate this scene")) b->click();
+        QCOMPARE(int(st->setup().scenes.size()), 2); QVERIFY(scene().id != first); QCOMPARE(int(scene().sources.size()), 3); QVERIFY(scene().sources[0].id != st->setup().scenes[0].sources[0].id);
+        st->activateWindow(); QTest::qWait(50);
+        QTest::keyClick(st, Qt::Key_F1); QTRY_COMPARE(scene().id, first);
+        // Recording.
+        const int had = int(doc->project().media.size());
+        auto *rec = st->findChild<QPushButton *>("record");
+        rec->click(); QVERIFY(st->engine()->recording());
+        AudioInput *mic = st->engine()->input("mic"); QVERIFY(mic);
+        double phase = 0; QElapsedTimer clock; clock.start(); int64_t sent = 0;
+        while (clock.elapsed() < 2500) {
+            const int64_t due = clock.elapsed() * 48; std::vector<float> b(size_t(due - sent) * 2);
+            for (int64_t i = sent; i < due; ++i) { b[size_t(i - sent) * 2] = float(0.5 * std::sin(phase)); b[size_t(i - sent) * 2 + 1] = float(0.2 * std::sin(phase)); phase += 0.06; }
+            mic->push(b.data(), int(due - sent)); sent = due; QTest::qWait(8);
+            if (clock.elapsed() > 1500) { static bool once = [&] { shot("studio", st); return true; }(); Q_UNUSED(once); }
+        }
+        rec->click(); QVERIFY(!st->engine()->recording());
+        QTRY_COMPARE_WITH_TIMEOUT(int(doc->project().media.size()), had + 1, 15000);
+        const auto &m = doc->project().media.back();
+        QCOMPARE(m.kind, MediaKind::Video); QCOMPARE(m.width, 1280); QVERIFY(m.hasAudio); QVERIFY2(m.duration > 1.8, qPrintable(QString::number(m.duration)));
+        // Closed and opened again: everything is still there.
+        const LiveSetup kept = st->setup();
+        delete st;
+        QCOMPARE(LiveSetup::load() == kept, true);
+        QFile::remove(LiveSetup::file());
     }
 
     void cleanupTestCase() { doc->undoStack()->setClean(); w.reset(); }

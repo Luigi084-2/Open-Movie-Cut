@@ -82,7 +82,7 @@ std::vector<float> effectParams(const Clip &c, QSizeF im, double sec, int64_t fr
     int masks = 0;
     for (auto &t : c.trackers) masks += t.hide != Hide::None && t.motion && !t.motion->points.empty();
     const Grade &g = c.grade;
-    if (!masks && g.neutral()) return {};
+    if (!masks && g.neutral() && !c.key.on) return {};
     std::vector<float> v(kParams, 0.f);
     auto set = [&](int i, double x) { v[size_t(i)] = float(x); };
     Grade colour = g; colour.sharpen = 0;
@@ -101,6 +101,7 @@ std::vector<float> effectParams(const Clip &c, QSizeF im, double sec, int64_t fr
         set(b + 5, p.rotation); set(b + 6, t.amount); set(b + 7, t.ellipse);
     }
     set(28, n);
+    if (c.key.on) { set(61, c.key.colour); set(62, 0.001 + c.key.tolerance * 0.6); set(63, std::floor(c.key.softness * 100) + std::min(0.99, c.key.spill)); }
     return v;
 }
 

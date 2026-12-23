@@ -59,6 +59,7 @@ struct Clip {
     QColor color = Qt::white;
     bool bold = true, shadow = true;
     Grade grade;
+    Key key;
     Sound sound;
     Transition in_, out_;        // with the previous clip (or nothing), and at the end when alone
     std::vector<Tracker> trackers;

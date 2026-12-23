@@ -23,6 +23,14 @@ struct Grade {
     bool neutral() const { return *this == Grade(); }
 };
 
+// Removes a background of one colour (green screen).
+struct Key {
+    bool on = false;
+    int colour = 0x00b140;                     // 0xRRGGBB
+    double tolerance = 0.18, softness = 0.08, spill = 0.7; // spill: green cast removed from the subject
+    bool operator==(const Key &) const = default;
+};
+
 struct Sound {
     std::array<double, 5> eq{0, 0, 0, 0, 0};   // dB at kEqFreq
     double lowCut = 0, highCut = 0;            // Hz, 0 = off
@@ -66,6 +74,7 @@ struct Tracker {
 };
 
 QJsonObject toJson(const Grade &);  Grade gradeFromJson(const QJsonObject &);
+QJsonObject toJson(const Key &);    Key keyFromJson(const QJsonObject &);
 QJsonObject toJson(const Sound &);  Sound soundFromJson(const QJsonObject &);
 QJsonObject toJson(const Tracker &); Tracker trackerFromJson(const QJsonObject &);
 

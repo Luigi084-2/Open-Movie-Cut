@@ -12,6 +12,9 @@
 #include "render/Layout.h"
 #include "track/ObjectTracker.h"
 #include "update/Updater.h"
+#include "live/LiveEngine.h"
+#include "media/Media.h"
+#include <QTcpServer>
 #include <QCryptographicHash>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -729,6 +732,193 @@ private slots:
         u.setSource(QUrl(base + "/releases"), key, Updater::Package::Windows); error.clear();
         u.download(); u.cancel(); QTest::qWait(200); QVERIFY(error.isEmpty() && !ready);
         u.download(); QTRY_VERIFY(ready);
+    }
+
+    // ---- live studio
+
+    void greenScreen()
+    {
+        QImage im(64, 64, QImage::Format_RGBA8888_Premultiplied);
+        im.fill(QColor(0, 177, 64));
+        for (int y = 16; y < 48; ++y) for (int x = 16; x < 48; ++x) im.setPixelColor(x, y, QColor(200, 150, 130)); // skin
+        for (int x = 0; x < 64; ++x) im.setPixelColor(x, 2, QColor(0, 120, 44)); // a shadow on the background
+        Clip c; c.key.on = true;
+        Layer red; red.image = QImage(64, 64, QImage::Format_RGBA8888_Premultiplied); red.image.fill(Qt::red);
+        Layer l; l.image = im; l.params = effectParams(c, {64, 64}, 0, 0, 0);
+        for (auto &comp : {std::shared_ptr<Compositor>(Compositor::createCpu()), std::shared_ptr<Compositor>(Compositor::createVulkan())}) {
+            if (!comp) continue;
+            const QImage o = comp->compose({64, 64}, {{red, {}}, {l, {}}});
+            QCOMPARE(o.pixelColor(5, 30), QColor(Qt::red)); QCOMPARE(o.pixelColor(30, 2), QColor(Qt::red));
+            const QColor k = o.pixelColor(32, 32);
+            QVERIFY2(qAbs(k.red() - 200) < 8 && qAbs(k.green() - 150) < 8 && qAbs(k.blue() - 130) < 8, qPrintable(k.name()));
+        }
+        QVERIFY(keyFromJson(toJson(c.key)) == c.key);
+    }
+
+    void soundCardDrift()
+    {
+        // A card that runs 0.1 % fast, by bursts: no hole, no jump, right pitch.
+        AudioInput in(44100);
+        std::vector<float> burst; std::vector<double> out(960), all;
+        double phase = 0, owed = 0;
+        for (int i = 0; i < 4000; ++i) { // 40 s
+            owed += 441 * 1.001;
+            if (i % 2) {
+                const int n = int(owed); owed -= n;
+                burst.resize(size_t(n) * 2);
+                for (int k = 0; k < n; ++k) { burst[size_t(k) * 2] = burst[size_t(k) * 2 + 1] = float(0.5 * std::sin(phase)); phase += 2 * M_PI * 1000 / 44100; }
+                in.push(burst.data(), n);
+            }
+            in.read(out.data(), 480);
+            for (int k = 0; k < 480; ++k) all.push_back(out[size_t(k) * 2]);
+        }
+        QVERIFY2(qAbs(in.speed() - 1.001) < 0.0003, qPrintable(QString::number(in.speed(), 'f', 6)));
+        double worst = 0; int silent = 0;
+        for (size_t i = 48000 * 5; i + 2 < all.size(); ++i) { // a sine obeys x[n+1] + x[n-1] = 2 cos(w) x[n]
+            worst = std::max(worst, std::abs(all[i + 1] + all[i - 1] - 2 * std::cos(2 * M_PI * 1001.0 / 48000) * all[i]));
+            silent += all[i] == 0 && all[i + 1] == 0;
+        }
+        QCOMPARE(silent, 0);
+        QVERIFY2(worst < 2e-4, qPrintable(QString::number(worst)));
+    }
+
+    void studioSetup()
+    {
+        LiveSetup s = LiveSetup::createDefault();
+        LiveSource x; x.id = "a"; x.name = "cam"; x.kind = SourceKind::Camera; x.target = "Webcam"; x.key.on = true; x.cropLeft = 0.25; x.grade.exposure = 1;
+        s.scenes[0].sources.push_back(x); s.scenes.push_back({"b", "two", {}}); s.audio[0].sound.lowCut = 80; s.destinations[1].on = true;
+        const LiveSetup t = LiveSetup::fromJson(QJsonDocument::fromJson(QJsonDocument(s.toJson()).toJson()).object());
+        QCOMPARE(t == s, true);
+        QVERIFY(!LiveSetup::fromJson({}).scenes.empty());
+        QVERIFY(!QJsonDocument(s.toJson()).toJson().contains("key\": \"")); // stream keys never land there
+        // Cropping leaves the rest in place.
+        const QTransform m = livePlacement(x, {1920, 1080}, {1920, 1080});
+        QCOMPARE(m.map(QPointF(960, 540)), QPointF(960, 540)); QCOMPARE(liveCrop(x, {1920, 1080}), QRectF(480, 0, 1440, 1080));
+        QStandardPaths::setTestModeEnabled(true);
+        QVERIFY(KeyStore::save("Test", "abc_123")); QCOMPARE(KeyStore::load("Test"), QString("abc_123"));
+        QFile f(QFileInfo(LiveSetup::file()).absolutePath() + "/stream-keys");
+        QVERIFY(f.open(QIODevice::ReadOnly)); QVERIFY(!f.readAll().contains("abc_123"));
+#ifndef Q_OS_WIN
+        QCOMPARE(int(f.permissions() & (QFile::ReadGroup | QFile::ReadOther)), 0);
+#endif
+        QVERIFY(KeyStore::save("Test", "")); QVERIFY(KeyStore::load("Test").isEmpty());
+        QStandardPaths::setTestModeEnabled(false);
+    }
+
+    // Records and streams at once, changes scene, and checks what came out.
+    void studioRecordsAndStreams()
+    {
+        LiveSetup s = LiveSetup::createDefault();
+        s.width = 640; s.height = 360; s.fps = 30; s.videoKbps = 1500; s.transition.clear(); s.losslessSound = true;
+        s.audio = {{"mic", "mic", {}, false}};
+        LiveSource blue; blue.id = "blue"; blue.colour = QColor(0, 0, 255);
+        LiveSource red; red.id = "red"; red.colour = QColor(255, 0, 0); red.scale = 0.5; red.x = 0.25; red.y = 0.25; // bottom right quarter
+        LiveSource text; text.id = "t"; text.kind = SourceKind::Text; text.target = "LIVE"; text.colour = Qt::white; text.y = -0.3;
+        s.scenes = {{"one", "one", {blue}}, {"two", "two", {blue, red, text}}};
+        LiveEngine e(nullptr, false);
+        e.setSetup(std::make_shared<LiveSetup>(s));
+        QString err;
+        // A server on this machine.
+        QTcpServer probe; QVERIFY(probe.listen(QHostAddress::LocalHost)); const int port = probe.serverPort(); probe.close();
+        const QString streamed = file("streamed.mkv"), recorded = file("recorded.mkv"), url = QString("rtmp://127.0.0.1:%1/live/secret").arg(port);
+        QProcess server;
+        server.start("ffmpeg", {"-v", "error", "-y", "-listen", "1", "-i", url, "-c", "copy", streamed});
+        QVERIFY(server.waitForStarted());
+        QTest::qWait(700);
+        QSignalSpy done(&e, &LiveEngine::recorded);
+        QVERIFY2(e.record(recorded, &err), qPrintable(err));
+        QVERIFY2(e.goLive({{"here", url}}, &err), qPrintable(err));
+        // Sound and picture change at the same instant, two seconds later.
+        AudioInput *mic = nullptr;
+        QTRY_VERIFY(mic = e.input("mic"));
+        const int64_t t0 = liveNow();
+        int64_t sent = 0; bool switched = false; double phase = 0;
+        while (liveNow() - t0 < 5'000'000) {
+            const int64_t due = (liveNow() - t0) * 48000 / 1'000'000;
+            std::vector<float> b(size_t(due - sent) * 2, 0.f);
+            for (int64_t i = sent; i < due; ++i) if (i >= 96000) { b[size_t(i - sent) * 2] = b[size_t(i - sent) * 2 + 1] = float(0.4 * std::sin(phase)); phase += 2 * M_PI * 440 / 48000; }
+            mic->push(b.data(), int(due - sent)); sent = due;
+            if (!switched && due >= 96000) { e.show("two"); switched = true; }
+            QTest::qWait(5);
+        }
+        const LiveStats st = e.stats();
+        QCOMPARE(int(st.live.size()), 1);
+        QVERIFY2(st.live[0].s.state == Sink::State::Running, qPrintable(st.live[0].s.error));
+        QVERIFY2(st.fps > 25, qPrintable(QString::number(st.fps)));
+        const auto lv = e.levels(); QVERIFY(lv.channels["mic"].first > 0.3f);
+        e.endLive(); QVERIFY(!e.live()); QVERIFY(e.recording()); // the recording goes on
+        QTest::qWait(500);
+        e.endRecord();
+        QCOMPARE(done.size(), 1); QCOMPARE(done[0][1].toString(), QString());
+        QVERIFY(server.state() == QProcess::NotRunning || server.waitForFinished(15000));
+        for (const QString &f : {recorded, streamed}) {
+            MediaItem m; QVERIFY2(probeMedia(f, m, &err), qPrintable(f + err));
+            QCOMPARE(QSize(m.width, m.height), QSize(640, 360)); QVERIFY(m.hasAudio); QCOMPARE(m.sampleRate, 48000);
+            if (f == recorded) QCOMPARE(m.bits, 24); // lossless on disk, compressed on line
+            QVERIFY2(m.duration > (f == recorded ? 5.0 : 3.0), qPrintable(QString::number(m.duration)));
+            VideoDecoder v(f);
+            const double end = m.duration - 0.3;
+            const QImage last = v.frameAt(end, {640, 360});
+            auto alike = [](QColor a, QColor b) { return qAbs(a.red() - b.red()) < 14 && qAbs(a.green() - b.green()) < 14 && qAbs(a.blue() - b.blue()) < 14; };
+            QVERIFY2(alike(last.pixelColor(20, 340), Qt::blue), qPrintable(last.pixelColor(20, 340).name())); QVERIFY2(alike(last.pixelColor(480, 270), Qt::red), qPrintable(last.pixelColor(480, 270).name()));
+            int white = 0; for (int y = 40; y < 110; ++y) for (int x = 200; x < 440; ++x) white += last.pixelColor(x, y).green() > 200;
+            QVERIFY2(white > 200, qPrintable(QString::number(white)));
+            double picture = -1, sound = -1; // when each of them changed
+            VideoDecoder w(f);
+            for (double t = 0; t < end && picture < 0; t += 1.0 / 60) if (w.frameAt(t, {640, 360}).pixelColor(480, 270).red() > 128) picture = t;
+            AudioDecoder a(f, 48000); std::vector<double> x(960);
+            for (int i = 0; i < int(end * 100) && sound < 0; ++i) { a.read(i * 480, 480, x.data()); for (double q : x) if (std::abs(q) > 0.1) { sound = i / 100.0; break; } }
+            QVERIFY2(picture > 0 && std::abs(sound - picture) < 0.07, qPrintable(QString("picture %1 sound %2").arg(picture).arg(sound)));
+        }
+    }
+
+    // A server that does not answer: the recording does not suffer, and it is called again.
+    void studioSurvivesDeadServer()
+    {
+        LiveSetup s = LiveSetup::createDefault();
+        s.width = 320; s.height = 180; s.fps = 30; s.audio.clear();
+        LiveEngine e(nullptr, false); e.setSetup(std::make_shared<LiveSetup>(s));
+        QString err;
+        QVERIFY(e.record(file("alone.mkv"), &err)); QVERIFY(e.goLive({{"nobody", "rtmp://127.0.0.1:9/app/key"}}, &err));
+        QTRY_VERIFY_WITH_TIMEOUT(e.stats().live[0].s.state == Sink::State::Retrying, 12000);
+        QVERIFY(!e.stats().live[0].s.error.isEmpty()); QVERIFY(!e.stats().live[0].s.error.contains("key"));
+        QTest::qWait(1500);
+        QCOMPARE(e.stats().record->state, Sink::State::Running);
+        QElapsedTimer t; t.start();
+        e.endLive(); QVERIFY(t.elapsed() < 6000);
+        e.endRecord();
+        MediaItem m; QVERIFY(probeMedia(file("alone.mkv"), m, &err)); QVERIFY(m.duration > 1.2);
+    }
+
+    // A real screen, the MP4 file and the SRT protocol.
+    void studioCapturesScreen()
+    {
+        if (screenChoices().isEmpty()) QSKIP("no screen");
+#ifndef Q_OS_WIN
+        if (QGuiApplication::platformName() != "xcb") QSKIP("needs an X11 screen");
+#endif
+        QWidget win; win.setStyleSheet("background:#20c040"); win.setWindowFlags(Qt::FramelessWindowHint | Qt::WindowStaysOnTopHint);
+        win.setGeometry(QRect(QPoint(0, 0), QGuiApplication::primaryScreen()->size())); win.show(); QTest::qWait(800);
+        LiveSetup s = LiveSetup::createDefault();
+        s.width = 640; s.height = 360; s.fps = 30; s.audio.clear();
+        LiveSource x; x.id = "screen"; x.kind = SourceKind::Screen; x.target = screenChoices().first().target; x.cursor = false;
+        s.scenes[0].sources = {x};
+        LiveEngine e(nullptr, false); e.setSetup(std::make_shared<LiveSetup>(s));
+        QTRY_VERIFY2_WITH_TIMEOUT(!e.size("screen").isEmpty(), qPrintable(e.error("screen")), 20000);
+        QString err;
+        const QString mp4 = file("screen.mp4"), ts = file("srt.mkv");
+        QProcess server; server.start("ffmpeg", {"-v", "error", "-y", "-i", "srt://127.0.0.1:19987?mode=listener", "-c", "copy", ts});
+        QVERIFY(server.waitForStarted()); QTest::qWait(600);
+        QVERIFY2(e.record(mp4, &err), qPrintable(err)); QVERIFY(e.goLive({{"srt", "srt://127.0.0.1:19987"}}, &err));
+        QTest::qWait(1200); win.setStyleSheet("background:#c02040"); QTest::qWait(1800); // what moves on the screen moves in the film
+        e.endLive(); e.endRecord();
+        QVERIFY(server.state() == QProcess::NotRunning || server.waitForFinished(15000));
+        for (const QString &f : {mp4, ts}) {
+            MediaItem m; QVERIFY2(probeMedia(f, m, &err), qPrintable(f + err));
+            VideoDecoder v(f);
+            const QColor a = v.frameAt(0.2, {640, 360}).pixelColor(320, 180), b = v.frameAt(m.duration - 0.2, {640, 360}).pixelColor(320, 180);
+            QVERIFY2(a.green() > 150 && a.red() < 70, qPrintable(a.name())); QVERIFY2(b.red() > 150 && b.green() < 70, qPrintable(b.name()));
+        }
     }
 
     // ---- 3D objects

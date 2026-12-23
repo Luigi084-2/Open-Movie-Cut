@@ -1,3 +1,12 @@
+## 0.4.0 beta
+
+- Studio direct (menu Fichier, Ctrl+Maj+D) : scènes et sources disposées à la souris, écran, fenêtre, webcam, image, vidéo, texte, montage en cours
+- Diffusion vers Twitch, YouTube, Kick, Facebook, RTMP, RTMPS et SRT, plusieurs à la fois ; si un serveur coupe, il est rappelé tout seul
+- Enregistrement MKV ou MP4 pendant le direct, son compressé ou FLAC 24 bits, placé dans la bibliothèque
+- Mixeur : micro et son de l'ordinateur, retouche, retard, niveaux ; les horloges des cartes son sont recalées en continu
+- Transitions entre les scènes, touches F1 à F12
+- Fond vert, dans le studio et au montage
+
 ## 0.3.1 beta
 
 - Mise à jour en un clic : une seule fenêtre montre les nouveautés, télécharge, installe et relance le logiciel sur le projet en cours

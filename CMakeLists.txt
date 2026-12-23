@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(open-movie-cut VERSION 0.3.1 LANGUAGES C CXX)
+project(open-movie-cut VERSION 0.4.0 LANGUAGES C CXX)
 set(OMC_CHANNEL "beta" CACHE STRING "Shown after the version number")
 set(OMC_REPO "Luigi084-2/Open-Movie-Cut" CACHE STRING "GitHub repository used for updates")
 set(FFMPEG_ROOT "" CACHE PATH "Folder holding FFmpeg's include/ and lib/")
@@ -18,7 +18,7 @@ qt_standard_project_setup()
 add_library(ffmpeg INTERFACE)
 find_path(FFMPEG_INC libavcodec/avcodec.h HINTS ${FFMPEG_ROOT}/include REQUIRED)
 target_include_directories(ffmpeg SYSTEM INTERFACE ${FFMPEG_INC})
-foreach(l avformat avcodec swscale swresample avutil)
+foreach(l avdevice avfilter avformat avcodec swscale swresample avutil)
   find_library(FF_${l} ${l} HINTS ${FFMPEG_ROOT}/lib REQUIRED)
   target_link_libraries(ffmpeg INTERFACE ${FF_${l}})
 endforeach()
@@ -47,7 +47,11 @@ add_library(omccore STATIC
   src/render/CpuCompositor.cpp src/render/VulkanCompositor.cpp src/render/FrameRenderer.cpp src/render/Layout.cpp
   src/media/SoundFx.cpp src/track/ObjectTracker.cpp
   src/engine/Exporter.cpp src/engine/Exporter.h src/engine/Playback.cpp src/engine/Playback.h
+  src/live/LiveModel.cpp src/live/AudioInput.cpp src/live/Feed.cpp src/live/Sink.cpp src/live/LiveEngine.cpp src/live/LiveEngine.h
   src/update/Updater.cpp src/update/Updater.h)
+if(WIN32)
+  target_link_libraries(omccore PUBLIC crypt32 dwmapi user32)
+endif()
 target_include_directories(omccore PUBLIC src)
 target_include_directories(omccore SYSTEM PRIVATE ${VULKAN_INC})
 target_link_libraries(omccore PUBLIC Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network ffmpeg thirdparty)
@@ -89,7 +93,7 @@ endif()
 add_library(omcui STATIC
   src/ui/Theme.cpp src/ui/Theme.h src/ui/MainWindow.cpp src/ui/MainWindow.h
   src/ui/TimelineWidget.cpp src/ui/TimelineWidget.h src/ui/MediaBin.cpp src/ui/MediaBin.h
-  src/ui/Inspector.cpp src/ui/Inspector.h src/ui/UpdateDialog.cpp src/ui/UpdateDialog.h src/ui/ObjectPanel.cpp src/ui/ObjectPanel.h src/ui/ObjectHandles.cpp src/ui/ObjectHandles.h src/ui/Widgets.cpp src/ui/Widgets.h src/ui/EffectsPanel.cpp src/ui/EffectsPanel.h src/ui/PreviewPanel.cpp src/ui/PreviewPanel.h
+  src/ui/Inspector.cpp src/ui/Inspector.h src/ui/StudioWindow.cpp src/ui/StudioWindow.h src/ui/StudioCanvas.cpp src/ui/StudioCanvas.h src/ui/UpdateDialog.cpp src/ui/UpdateDialog.h src/ui/ObjectPanel.cpp src/ui/ObjectPanel.h src/ui/ObjectHandles.cpp src/ui/ObjectHandles.h src/ui/Widgets.cpp src/ui/Widgets.h src/ui/EffectsPanel.cpp src/ui/EffectsPanel.h src/ui/PreviewPanel.cpp src/ui/PreviewPanel.h
   src/ui/ExportDialog.cpp src/ui/ExportDialog.h src/ui/ProjectDialog.cpp src/ui/ProjectDialog.h)
 target_link_libraries(omcui PUBLIC omccore Qt6::Svg)
 qt_add_executable(open-movie-cut WIN32 src/ui/main.cpp)

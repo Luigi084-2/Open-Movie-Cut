@@ -4,681 +4,730 @@
 <context>
     <name>Effects</name>
     <message>
-        <location filename="../src/core/Effects.cpp" line="95"/>
+        <location filename="../src/core/Effects.cpp" line="105"/>
         <source>Fades</source>
         <translation>Fondus</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="95"/>
+        <location filename="../src/core/Effects.cpp" line="105"/>
         <source>Wipes</source>
         <translation>Volets</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="95"/>
+        <location filename="../src/core/Effects.cpp" line="105"/>
         <source>Shapes</source>
         <translation>Formes</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="95"/>
+        <location filename="../src/core/Effects.cpp" line="105"/>
         <source>Movements</source>
         <translation>Mouvements</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="95"/>
+        <location filename="../src/core/Effects.cpp" line="105"/>
         <source>Zooms and rotations</source>
         <translation>Zooms et rotations</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="95"/>
+        <location filename="../src/core/Effects.cpp" line="105"/>
         <source>3D</source>
         <translation>3D</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="95"/>
+        <location filename="../src/core/Effects.cpp" line="105"/>
         <source>Light and glitch</source>
         <translation>Lumière et glitch</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="95"/>
+        <location filename="../src/core/Effects.cpp" line="105"/>
         <source>Artistic</source>
         <translation>Artistiques</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="97"/>
+        <location filename="../src/core/Effects.cpp" line="107"/>
         <source>Cross dissolve</source>
         <translation>Fondu enchaîné</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="97"/>
+        <location filename="../src/core/Effects.cpp" line="107"/>
         <source>Fade through black</source>
         <translation>Fondu au noir</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="97"/>
+        <location filename="../src/core/Effects.cpp" line="107"/>
         <source>Fade through white</source>
         <translation>Fondu au blanc</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="98"/>
+        <location filename="../src/core/Effects.cpp" line="108"/>
         <source>Additive dissolve</source>
         <translation>Fondu additif</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="98"/>
+        <location filename="../src/core/Effects.cpp" line="108"/>
         <source>Blur dissolve</source>
         <translation>Fondu flou</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="98"/>
+        <location filename="../src/core/Effects.cpp" line="108"/>
         <source>Dark areas first</source>
         <translation>Zones sombres d’abord</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="98"/>
+        <location filename="../src/core/Effects.cpp" line="108"/>
         <source>Bright areas first</source>
         <translation>Zones claires d’abord</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="99"/>
+        <location filename="../src/core/Effects.cpp" line="109"/>
         <source>Wipe left</source>
         <translation>Volet vers la gauche</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="99"/>
+        <location filename="../src/core/Effects.cpp" line="109"/>
         <source>Wipe right</source>
         <translation>Volet vers la droite</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="99"/>
+        <location filename="../src/core/Effects.cpp" line="109"/>
         <source>Wipe up</source>
         <translation>Volet vers le haut</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="99"/>
+        <location filename="../src/core/Effects.cpp" line="109"/>
         <source>Wipe down</source>
         <translation>Volet vers le bas</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="100"/>
+        <location filename="../src/core/Effects.cpp" line="110"/>
         <source>Diagonal wipe</source>
         <translation>Volet diagonal</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="100"/>
+        <location filename="../src/core/Effects.cpp" line="110"/>
         <source>Reverse diagonal wipe</source>
         <translation>Volet diagonal inversé</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="101"/>
+        <location filename="../src/core/Effects.cpp" line="111"/>
         <source>Soft wipe left</source>
         <translation>Volet doux vers la gauche</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="101"/>
+        <location filename="../src/core/Effects.cpp" line="111"/>
         <source>Soft wipe right</source>
         <translation>Volet doux vers la droite</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="101"/>
+        <location filename="../src/core/Effects.cpp" line="111"/>
         <source>Soft wipe down</source>
         <translation>Volet doux vers le bas</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="101"/>
+        <location filename="../src/core/Effects.cpp" line="111"/>
         <source>Soft diagonal wipe</source>
         <translation>Volet diagonal doux</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="102"/>
+        <location filename="../src/core/Effects.cpp" line="112"/>
         <source>Curtains open</source>
         <translation>Rideaux qui s’ouvrent</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="102"/>
+        <location filename="../src/core/Effects.cpp" line="112"/>
         <source>Curtains close</source>
         <translation>Rideaux qui se ferment</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="102"/>
+        <location filename="../src/core/Effects.cpp" line="112"/>
         <source>Letterbox open</source>
         <translation>Volets horizontaux qui s’ouvrent</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="102"/>
+        <location filename="../src/core/Effects.cpp" line="112"/>
         <source>Letterbox close</source>
         <translation>Volets horizontaux qui se ferment</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="103"/>
+        <location filename="../src/core/Effects.cpp" line="113"/>
         <source>Clock</source>
         <translation>Horloge</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="103"/>
+        <location filename="../src/core/Effects.cpp" line="113"/>
         <source>Counter-clock</source>
         <translation>Horloge inversée</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="103"/>
+        <location filename="../src/core/Effects.cpp" line="113"/>
         <source>Two hands</source>
         <translation>Deux aiguilles</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="103"/>
+        <location filename="../src/core/Effects.cpp" line="113"/>
         <source>Windmill</source>
         <translation>Moulin</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="104"/>
+        <location filename="../src/core/Effects.cpp" line="114"/>
         <source>Horizontal blinds</source>
         <translation>Stores horizontaux</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="104"/>
+        <location filename="../src/core/Effects.cpp" line="114"/>
         <source>Vertical blinds</source>
         <translation>Stores verticaux</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="104"/>
+        <location filename="../src/core/Effects.cpp" line="114"/>
         <source>Diagonal stripes</source>
         <translation>Rayures diagonales</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="105"/>
+        <location filename="../src/core/Effects.cpp" line="115"/>
         <source>Circle opens</source>
         <translation>Cercle qui s’ouvre</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="105"/>
+        <location filename="../src/core/Effects.cpp" line="115"/>
         <source>Circle closes</source>
         <translation>Cercle qui se ferme</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="105"/>
+        <location filename="../src/core/Effects.cpp" line="115"/>
         <source>Diamond</source>
         <translation>Losange</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="105"/>
+        <location filename="../src/core/Effects.cpp" line="115"/>
         <source>Rectangle</source>
         <translation>Rectangle</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="106"/>
+        <location filename="../src/core/Effects.cpp" line="116"/>
         <source>Star</source>
         <translation>Étoile</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="106"/>
+        <location filename="../src/core/Effects.cpp" line="116"/>
         <source>Heart</source>
         <translation>Cœur</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="106"/>
+        <location filename="../src/core/Effects.cpp" line="116"/>
         <source>Heart closes</source>
         <translation>Cœur qui se ferme</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="106"/>
+        <location filename="../src/core/Effects.cpp" line="116"/>
         <source>Hexagon</source>
         <translation>Hexagone</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="107"/>
+        <location filename="../src/core/Effects.cpp" line="117"/>
         <source>Checkerboard</source>
         <translation>Damier</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="107"/>
+        <location filename="../src/core/Effects.cpp" line="117"/>
         <source>Random blocks</source>
         <translation>Blocs aléatoires</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="107"/>
+        <location filename="../src/core/Effects.cpp" line="117"/>
         <source>Pixel dust</source>
         <translation>Poussière de pixels</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="107"/>
+        <location filename="../src/core/Effects.cpp" line="117"/>
         <source>Honeycomb</source>
         <translation>Nid d’abeille</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="107"/>
+        <location filename="../src/core/Effects.cpp" line="117"/>
         <source>Dots</source>
         <translation>Points</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="108"/>
+        <location filename="../src/core/Effects.cpp" line="118"/>
         <source>Spiral</source>
         <translation>Spirale</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="108"/>
+        <location filename="../src/core/Effects.cpp" line="118"/>
         <source>Inward spiral</source>
         <translation>Spirale rentrante</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="109"/>
+        <location filename="../src/core/Effects.cpp" line="119"/>
         <source>Slide left</source>
         <translation>Glisser vers la gauche</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="109"/>
+        <location filename="../src/core/Effects.cpp" line="119"/>
         <source>Slide right</source>
         <translation>Glisser vers la droite</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="109"/>
+        <location filename="../src/core/Effects.cpp" line="119"/>
         <source>Slide up</source>
         <translation>Glisser vers le haut</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="109"/>
+        <location filename="../src/core/Effects.cpp" line="119"/>
         <source>Slide down</source>
         <translation>Glisser vers le bas</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="110"/>
+        <location filename="../src/core/Effects.cpp" line="120"/>
         <source>Push left</source>
         <translation>Pousser vers la gauche</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="110"/>
+        <location filename="../src/core/Effects.cpp" line="120"/>
         <source>Push right</source>
         <translation>Pousser vers la droite</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="110"/>
+        <location filename="../src/core/Effects.cpp" line="120"/>
         <source>Push up</source>
         <translation>Pousser vers le haut</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="110"/>
+        <location filename="../src/core/Effects.cpp" line="120"/>
         <source>Push down</source>
         <translation>Pousser vers le bas</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="111"/>
+        <location filename="../src/core/Effects.cpp" line="121"/>
         <source>Reveal left</source>
         <translation>Découvrir vers la gauche</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="111"/>
+        <location filename="../src/core/Effects.cpp" line="121"/>
         <source>Reveal right</source>
         <translation>Découvrir vers la droite</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="111"/>
+        <location filename="../src/core/Effects.cpp" line="121"/>
         <source>Split sideways</source>
         <translation>Séparation horizontale</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="111"/>
+        <location filename="../src/core/Effects.cpp" line="121"/>
         <source>Split up and down</source>
         <translation>Séparation verticale</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="112"/>
+        <location filename="../src/core/Effects.cpp" line="122"/>
         <source>Sliding strips</source>
         <translation>Bandes coulissantes</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="112"/>
+        <location filename="../src/core/Effects.cpp" line="122"/>
         <source>Falling strips</source>
         <translation>Bandes qui tombent</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="112"/>
+        <location filename="../src/core/Effects.cpp" line="122"/>
         <source>Squeeze sideways</source>
         <translation>Écraser horizontalement</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="112"/>
+        <location filename="../src/core/Effects.cpp" line="122"/>
         <source>Squeeze down</source>
         <translation>Écraser verticalement</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="113"/>
+        <location filename="../src/core/Effects.cpp" line="123"/>
         <source>Bounce</source>
         <translation>Rebond</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="113"/>
+        <location filename="../src/core/Effects.cpp" line="123"/>
         <source>Whip pan left</source>
         <translation>Filé vers la gauche</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="113"/>
+        <location filename="../src/core/Effects.cpp" line="123"/>
         <source>Whip pan right</source>
         <translation>Filé vers la droite</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="113"/>
+        <location filename="../src/core/Effects.cpp" line="123"/>
         <source>Whip pan up</source>
         <translation>Filé vers le haut</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="113"/>
+        <location filename="../src/core/Effects.cpp" line="123"/>
         <source>Whip pan down</source>
         <translation>Filé vers le bas</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="114"/>
+        <location filename="../src/core/Effects.cpp" line="124"/>
         <source>Film roll</source>
         <translation>Pellicule qui défile</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="115"/>
+        <location filename="../src/core/Effects.cpp" line="125"/>
         <source>Zoom in</source>
         <translation>Zoom avant</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="115"/>
+        <location filename="../src/core/Effects.cpp" line="125"/>
         <source>Zoom out</source>
         <translation>Zoom arrière</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="115"/>
+        <location filename="../src/core/Effects.cpp" line="125"/>
         <source>Blurred zoom</source>
         <translation>Zoom flouté</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="115"/>
+        <location filename="../src/core/Effects.cpp" line="125"/>
         <source>Fly through</source>
         <translation>Traversée</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="116"/>
+        <location filename="../src/core/Effects.cpp" line="126"/>
         <source>Spin</source>
         <translation>Rotation</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="116"/>
+        <location filename="../src/core/Effects.cpp" line="126"/>
         <source>Spin back</source>
         <translation>Rotation inverse</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="116"/>
+        <location filename="../src/core/Effects.cpp" line="126"/>
         <source>Swirl</source>
         <translation>Tourbillon</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="117"/>
+        <location filename="../src/core/Effects.cpp" line="127"/>
         <source>Cube left</source>
         <translation>Cube vers la gauche</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="117"/>
+        <location filename="../src/core/Effects.cpp" line="127"/>
         <source>Cube right</source>
         <translation>Cube vers la droite</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="117"/>
+        <location filename="../src/core/Effects.cpp" line="127"/>
         <source>Cube up</source>
         <translation>Cube vers le haut</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="117"/>
+        <location filename="../src/core/Effects.cpp" line="127"/>
         <source>Card flip</source>
         <translation>Carte retournée</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="117"/>
+        <location filename="../src/core/Effects.cpp" line="127"/>
         <source>Vertical card flip</source>
         <translation>Carte retournée verticale</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="118"/>
+        <location filename="../src/core/Effects.cpp" line="128"/>
         <source>Page turn</source>
         <translation>Page tournée</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="118"/>
+        <location filename="../src/core/Effects.cpp" line="128"/>
         <source>Page corner</source>
         <translation>Coin de page</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="119"/>
+        <location filename="../src/core/Effects.cpp" line="129"/>
         <source>Flash</source>
         <translation>Flash</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="119"/>
+        <location filename="../src/core/Effects.cpp" line="129"/>
         <source>Light leak</source>
         <translation>Fuite de lumière</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="119"/>
+        <location filename="../src/core/Effects.cpp" line="129"/>
         <source>Glitch</source>
         <translation>Glitch</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="119"/>
+        <location filename="../src/core/Effects.cpp" line="129"/>
         <source>RGB split</source>
         <translation>Décalage RVB</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="119"/>
+        <location filename="../src/core/Effects.cpp" line="129"/>
         <source>Old television</source>
         <translation>Vieille télévision</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="119"/>
+        <location filename="../src/core/Effects.cpp" line="129"/>
         <source>Shake</source>
         <translation>Secousse</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="120"/>
+        <location filename="../src/core/Effects.cpp" line="130"/>
         <source>Ink</source>
         <translation>Encre</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="120"/>
+        <location filename="../src/core/Effects.cpp" line="130"/>
         <source>Burning paper</source>
         <translation>Papier brûlé</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="120"/>
+        <location filename="../src/core/Effects.cpp" line="130"/>
         <source>Ripple</source>
         <translation>Ondulation</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="120"/>
+        <location filename="../src/core/Effects.cpp" line="130"/>
         <source>Waves</source>
         <translation>Vagues</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="120"/>
+        <location filename="../src/core/Effects.cpp" line="130"/>
         <source>Mosaic</source>
         <translation>Mosaïque</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="120"/>
+        <location filename="../src/core/Effects.cpp" line="130"/>
         <source>Kaleidoscope</source>
         <translation>Kaléidoscope</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="139"/>
+        <location filename="../src/core/Effects.cpp" line="149"/>
         <source>Natural</source>
         <translation>Naturel</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="140"/>
+        <location filename="../src/core/Effects.cpp" line="150"/>
         <source>Vivid</source>
         <translation>Éclatant</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="141"/>
+        <location filename="../src/core/Effects.cpp" line="151"/>
         <source>Cinema teal and orange</source>
         <translation>Cinéma bleu et orange</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="142"/>
+        <location filename="../src/core/Effects.cpp" line="152"/>
         <source>Blockbuster</source>
         <translation>Blockbuster</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="143"/>
+        <location filename="../src/core/Effects.cpp" line="153"/>
         <source>Golden hour</source>
         <translation>Heure dorée</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="144"/>
+        <location filename="../src/core/Effects.cpp" line="154"/>
         <source>Warm</source>
         <translation>Chaud</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="145"/>
+        <location filename="../src/core/Effects.cpp" line="155"/>
         <source>Cold</source>
         <translation>Froid</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="146"/>
+        <location filename="../src/core/Effects.cpp" line="156"/>
         <source>Day for night</source>
         <translation>Nuit américaine</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="147"/>
+        <location filename="../src/core/Effects.cpp" line="157"/>
         <source>Black and white</source>
         <translation>Noir et blanc</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="148"/>
+        <location filename="../src/core/Effects.cpp" line="158"/>
         <source>Film noir</source>
         <translation>Film noir</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="149"/>
+        <location filename="../src/core/Effects.cpp" line="159"/>
         <source>Sepia</source>
         <translation>Sépia</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="150"/>
+        <location filename="../src/core/Effects.cpp" line="160"/>
         <source>Vintage</source>
         <translation>Rétro</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="151"/>
+        <location filename="../src/core/Effects.cpp" line="161"/>
         <source>Seventies film</source>
         <translation>Film des années 70</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="152"/>
+        <location filename="../src/core/Effects.cpp" line="162"/>
         <source>Faded matte</source>
         <translation>Mat délavé</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="153"/>
+        <location filename="../src/core/Effects.cpp" line="163"/>
         <source>Pastel</source>
         <translation>Pastel</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="154"/>
+        <location filename="../src/core/Effects.cpp" line="164"/>
         <source>Bleach bypass</source>
         <translation>Sans blanchiment</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="155"/>
+        <location filename="../src/core/Effects.cpp" line="165"/>
         <source>Cyberpunk</source>
         <translation>Cyberpunk</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="156"/>
+        <location filename="../src/core/Effects.cpp" line="166"/>
         <source>Forest</source>
         <translation>Forêt</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="157"/>
+        <location filename="../src/core/Effects.cpp" line="167"/>
         <source>Soft HDR</source>
         <translation>HDR doux</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="158"/>
+        <location filename="../src/core/Effects.cpp" line="168"/>
         <source>Dream</source>
         <translation>Rêve</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="169"/>
+        <location filename="../src/core/Effects.cpp" line="179"/>
         <source>Untouched</source>
         <translation>Sans retouche</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="170"/>
+        <location filename="../src/core/Effects.cpp" line="180"/>
         <source>Clear voice</source>
         <translation>Voix claire</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="171"/>
+        <location filename="../src/core/Effects.cpp" line="181"/>
         <source>Radio voice</source>
         <translation>Voix radio</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="172"/>
+        <location filename="../src/core/Effects.cpp" line="182"/>
         <source>Interview outdoors</source>
         <translation>Interview en extérieur</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="173"/>
+        <location filename="../src/core/Effects.cpp" line="183"/>
         <source>Music, more punch</source>
         <translation>Musique, plus de punch</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="174"/>
+        <location filename="../src/core/Effects.cpp" line="184"/>
         <source>Deep bass</source>
         <translation>Basses profondes</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="175"/>
+        <location filename="../src/core/Effects.cpp" line="185"/>
         <source>Bright</source>
         <translation>Brillant</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="176"/>
+        <location filename="../src/core/Effects.cpp" line="186"/>
         <source>Warm sound</source>
         <translation>Son chaud</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="177"/>
+        <location filename="../src/core/Effects.cpp" line="187"/>
         <source>Less wind and rumble</source>
         <translation>Moins de vent et de grondement</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="178"/>
+        <location filename="../src/core/Effects.cpp" line="188"/>
         <source>Telephone</source>
         <translation>Téléphone</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="179"/>
+        <location filename="../src/core/Effects.cpp" line="189"/>
         <source>Loudspeaker</source>
         <translation>Haut-parleur</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="180"/>
+        <location filename="../src/core/Effects.cpp" line="190"/>
         <source>Room</source>
         <translation>Pièce</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="180"/>
+        <location filename="../src/core/Effects.cpp" line="190"/>
         <source>Concert hall</source>
         <translation>Salle de concert</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="180"/>
+        <location filename="../src/core/Effects.cpp" line="190"/>
         <source>Cathedral</source>
         <translation>Cathédrale</translation>
     </message>
     <message>
-        <location filename="../src/core/Effects.cpp" line="181"/>
+        <location filename="../src/core/Effects.cpp" line="191"/>
         <source>Behind a door</source>
         <translation>Derrière une porte</translation>
     </message>
 </context>
 <context>
+    <name>Feed</name>
+    <message>
+        <location filename="../src/live/Feed.cpp" line="61"/>
+        <location filename="../src/live/Feed.cpp" line="344"/>
+        <source>Nothing to capture.</source>
+        <translation>Rien à capturer.</translation>
+    </message>
+    <message>
+        <location filename="../src/live/Feed.cpp" line="65"/>
+        <source>The capture stopped, trying again…</source>
+        <translation>La capture s&apos;est arrêtée, nouvel essai…</translation>
+    </message>
+    <message>
+        <location filename="../src/live/Feed.cpp" line="110"/>
+        <source>This capture does not exist on this system.</source>
+        <translation>Cette capture n&apos;existe pas sur ce système.</translation>
+    </message>
+    <message>
+        <location filename="../src/live/Feed.cpp" line="213"/>
+        <source>Screen %1 · %2 × %3</source>
+        <translation>Écran %1 · %2 × %3</translation>
+    </message>
+    <message>
+        <location filename="../src/live/Feed.cpp" line="213"/>
+        <source>main</source>
+        <translation>principal</translation>
+    </message>
+    <message>
+        <location filename="../src/live/Feed.cpp" line="337"/>
+        <source>This montage is empty.</source>
+        <translation>Ce montage est vide.</translation>
+    </message>
+    <message>
+        <location filename="../src/live/Feed.cpp" line="368"/>
+        <source>Under Wayland the screen cannot be captured yet: open an &quot;Xorg&quot; session at login.</source>
+        <translation>Sous Wayland, l&apos;écran ne peut pas encore être capturé : ouvrez une session « Xorg » à la connexion.</translation>
+    </message>
+    <message>
+        <location filename="../src/live/Feed.cpp" line="377"/>
+        <source>This window is not open.</source>
+        <translation>Cette fenêtre n&apos;est pas ouverte.</translation>
+    </message>
+    <message>
+        <location filename="../src/live/Feed.cpp" line="382"/>
+        <source>Capturing one window only works on Windows for now: capture the screen and crop it.</source>
+        <translation>La capture d&apos;une seule fenêtre ne marche que sous Windows pour l&apos;instant : capturez l&apos;écran, puis recadrez.</translation>
+    </message>
+</context>
+<context>
     <name>Lut</name>
     <message>
-        <location filename="../src/render/Layout.cpp" line="112"/>
-        <location filename="../src/render/Layout.cpp" line="127"/>
+        <location filename="../src/render/Layout.cpp" line="113"/>
+        <location filename="../src/render/Layout.cpp" line="128"/>
         <source>This is not a valid .cube file.</source>
         <translation>Ce n’est pas un fichier .cube valide.</translation>
     </message>
@@ -1045,17 +1094,17 @@
 <context>
     <name>Project</name>
     <message>
-        <location filename="../src/core/Model.cpp" line="165"/>
+        <location filename="../src/core/Model.cpp" line="167"/>
         <source>This is not an Open-Movie-Cut project.</source>
         <translation>Ce n’est pas un projet Open-Movie-Cut.</translation>
     </message>
     <message>
-        <location filename="../src/core/Model.cpp" line="167"/>
+        <location filename="../src/core/Model.cpp" line="169"/>
         <source>This project was created with a newer version of Open-Movie-Cut.</source>
         <translation>Ce projet a été créé avec une version plus récente d’Open-Movie-Cut.</translation>
     </message>
     <message>
-        <location filename="../src/core/Model.cpp" line="202"/>
+        <location filename="../src/core/Model.cpp" line="204"/>
         <source>The project file is damaged (overlapping clips).</source>
         <translation>Le fichier de projet est endommagé (clips superposés).</translation>
     </message>
@@ -1297,68 +1346,68 @@
 <context>
     <name>omc::Exporter</name>
     <message>
-        <location filename="../src/engine/Exporter.cpp" line="199"/>
+        <location filename="../src/engine/Exporter.cpp" line="110"/>
         <source>The timeline is empty.</source>
         <translation>Le montage est vide.</translation>
     </message>
     <message>
-        <location filename="../src/engine/Exporter.cpp" line="202"/>
+        <location filename="../src/engine/Exporter.cpp" line="113"/>
         <source>This file is used in the project; choose another name.</source>
         <translation>Ce fichier est utilisé dans le projet ; choisissez un autre nom.</translation>
     </message>
     <message>
-        <location filename="../src/engine/Exporter.cpp" line="206"/>
+        <location filename="../src/engine/Exporter.cpp" line="117"/>
         <source>File not found: %1</source>
         <translation>Fichier introuvable : %1</translation>
     </message>
     <message>
-        <location filename="../src/engine/Exporter.cpp" line="226"/>
+        <location filename="../src/engine/Exporter.cpp" line="137"/>
         <source>Cannot start the video encoder: %1</source>
         <translation>Impossible de démarrer l’encodeur vidéo : %1</translation>
     </message>
     <message>
-        <location filename="../src/engine/Exporter.cpp" line="248"/>
-        <location filename="../src/engine/Exporter.cpp" line="259"/>
+        <location filename="../src/engine/Exporter.cpp" line="159"/>
+        <location filename="../src/engine/Exporter.cpp" line="170"/>
         <source>Cannot start the audio encoder: %1</source>
         <translation>Impossible de démarrer l’encodeur audio : %1</translation>
     </message>
     <message>
-        <location filename="../src/engine/Exporter.cpp" line="265"/>
+        <location filename="../src/engine/Exporter.cpp" line="176"/>
         <source>Cannot write the file: %1</source>
         <translation>Impossible d’écrire le fichier : %1</translation>
     </message>
     <message>
-        <location filename="../src/engine/Exporter.cpp" line="379"/>
+        <location filename="../src/engine/Exporter.cpp" line="283"/>
         <source>Export cancelled.</source>
         <translation>Export annulé.</translation>
     </message>
     <message>
-        <location filename="../src/engine/Exporter.cpp" line="380"/>
+        <location filename="../src/engine/Exporter.cpp" line="284"/>
         <source>Not enough memory to render the pictures.</source>
         <translation>Mémoire insuffisante pour calculer les images.</translation>
     </message>
     <message>
-        <location filename="../src/engine/Exporter.cpp" line="385"/>
+        <location filename="../src/engine/Exporter.cpp" line="289"/>
         <source>Export failed: %1</source>
         <translation>Échec de l’export : %1</translation>
     </message>
     <message>
-        <location filename="../src/engine/Exporter.cpp" line="388"/>
+        <location filename="../src/engine/Exporter.cpp" line="292"/>
         <source>Cannot replace the file: %1</source>
         <translation>Impossible de remplacer le fichier : %1</translation>
     </message>
     <message>
-        <location filename="../src/engine/Exporter.cpp" line="211"/>
+        <location filename="../src/engine/Exporter.cpp" line="122"/>
         <source>This sound format does not fit in a .%1 file.</source>
         <translation>Ce format de son ne tient pas dans un fichier .%1.</translation>
     </message>
     <message>
-        <location filename="../src/engine/Exporter.cpp" line="227"/>
+        <location filename="../src/engine/Exporter.cpp" line="138"/>
         <source>Graphics cards do not encode H.264 above 4096 pixels: choose H.265 or AV1.</source>
         <translation>Les cartes graphiques n’encodent pas le H.264 au-delà de 4096 pixels : choisissez H.265 ou AV1.</translation>
     </message>
     <message>
-        <location filename="../src/engine/Exporter.cpp" line="238"/>
+        <location filename="../src/engine/Exporter.cpp" line="149"/>
         <source>There is no sound in the timeline.</source>
         <translation>Le montage ne contient aucun son.</translation>
     </message>
@@ -1464,33 +1513,33 @@
     </message>
     <message>
         <location filename="../src/ui/Inspector.cpp" line="157"/>
-        <location filename="../src/ui/Inspector.cpp" line="259"/>
+        <location filename="../src/ui/Inspector.cpp" line="272"/>
         <source>Fade in</source>
         <translation>Fondu d’entrée</translation>
     </message>
     <message>
         <location filename="../src/ui/Inspector.cpp" line="158"/>
-        <location filename="../src/ui/Inspector.cpp" line="260"/>
+        <location filename="../src/ui/Inspector.cpp" line="273"/>
         <source>Fade out</source>
         <translation>Fondu de sortie</translation>
     </message>
     <message>
-        <location filename="../src/ui/Inspector.cpp" line="240"/>
+        <location filename="../src/ui/Inspector.cpp" line="253"/>
         <source>Sound</source>
         <translation>Son</translation>
     </message>
     <message>
-        <location filename="../src/ui/Inspector.cpp" line="248"/>
+        <location filename="../src/ui/Inspector.cpp" line="261"/>
         <source>Volume</source>
         <translation>Volume</translation>
     </message>
     <message>
-        <location filename="../src/ui/Inspector.cpp" line="362"/>
+        <location filename="../src/ui/Inspector.cpp" line="375"/>
         <source>Title</source>
         <translation>Titre</translation>
     </message>
     <message>
-        <location filename="../src/ui/Inspector.cpp" line="362"/>
+        <location filename="../src/ui/Inspector.cpp" line="375"/>
         <source>Missing media</source>
         <translation>Média manquant</translation>
     </message>
@@ -1669,621 +1718,668 @@
         <translation>Grain de film</translation>
     </message>
     <message>
-        <location filename="../src/ui/Inspector.cpp" line="221"/>
-        <location filename="../src/ui/Inspector.cpp" line="232"/>
-        <location filename="../src/ui/Inspector.cpp" line="233"/>
-        <location filename="../src/ui/Inspector.cpp" line="235"/>
+        <location filename="../src/ui/Inspector.cpp" line="234"/>
+        <location filename="../src/ui/Inspector.cpp" line="245"/>
+        <location filename="../src/ui/Inspector.cpp" line="246"/>
+        <location filename="../src/ui/Inspector.cpp" line="248"/>
         <source>Colour table (LUT)</source>
         <translation>Table de couleurs (LUT)</translation>
     </message>
     <message>
-        <location filename="../src/ui/Inspector.cpp" line="222"/>
-        <location filename="../src/ui/Inspector.cpp" line="378"/>
+        <location filename="../src/ui/Inspector.cpp" line="235"/>
+        <location filename="../src/ui/Inspector.cpp" line="393"/>
         <source>Load a .cube file…</source>
         <translation>Charger un fichier .cube…</translation>
     </message>
     <message>
-        <location filename="../src/ui/Inspector.cpp" line="222"/>
+        <location filename="../src/ui/Inspector.cpp" line="235"/>
         <source>Remove</source>
         <translation>Retirer</translation>
     </message>
     <message>
-        <location filename="../src/ui/Inspector.cpp" line="225"/>
-        <location filename="../src/ui/Inspector.cpp" line="302"/>
-        <location filename="../src/ui/Inspector.cpp" line="305"/>
+        <location filename="../src/ui/Inspector.cpp" line="224"/>
+        <location filename="../src/ui/Inspector.cpp" line="238"/>
+        <location filename="../src/ui/Inspector.cpp" line="315"/>
+        <location filename="../src/ui/Inspector.cpp" line="318"/>
         <source>Strength</source>
         <translation>Intensité</translation>
     </message>
     <message>
-        <location filename="../src/ui/Inspector.cpp" line="228"/>
+        <location filename="../src/ui/Inspector.cpp" line="221"/>
+        <location filename="../src/ui/Inspector.cpp" line="227"/>
+        <location filename="../src/ui/Inspector.cpp" line="232"/>
+        <source>Green screen</source>
+        <translation>Fond vert</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/Inspector.cpp" line="222"/>
+        <source>Remove the background</source>
+        <translation>Retirer le fond</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/Inspector.cpp" line="223"/>
+        <location filename="../src/ui/Inspector.cpp" line="231"/>
+        <source>Background colour</source>
+        <translation>Couleur de fond</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/Inspector.cpp" line="225"/>
+        <source>Soft edge</source>
+        <translation>Bord doux</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/Inspector.cpp" line="226"/>
+        <source>Colour cast</source>
+        <translation>Reflets du fond</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/Inspector.cpp" line="241"/>
         <source>Load a colour table</source>
         <translation>Charger une table de couleurs</translation>
     </message>
     <message>
-        <location filename="../src/ui/Inspector.cpp" line="247"/>
+        <location filename="../src/ui/Inspector.cpp" line="260"/>
         <source>Level</source>
         <translation>Niveau</translation>
     </message>
     <message>
-        <location filename="../src/ui/Inspector.cpp" line="249"/>
+        <location filename="../src/ui/Inspector.cpp" line="262"/>
         <source>Balance</source>
         <translation>Balance</translation>
     </message>
     <message>
-        <location filename="../src/ui/Inspector.cpp" line="251"/>
+        <location filename="../src/ui/Inspector.cpp" line="264"/>
         <source>Web, YouTube (-14 LUFS)</source>
         <translation>Web, YouTube (-14 LUFS)</translation>
     </message>
     <message>
-        <location filename="../src/ui/Inspector.cpp" line="251"/>
+        <location filename="../src/ui/Inspector.cpp" line="264"/>
         <source>Podcast (-16 LUFS)</source>
         <translation>Podcast (-16 LUFS)</translation>
     </message>
     <message>
-        <location filename="../src/ui/Inspector.cpp" line="251"/>
+        <location filename="../src/ui/Inspector.cpp" line="264"/>
         <source>Television (-23 LUFS)</source>
         <translation>Télévision (-23 LUFS)</translation>
     </message>
     <message>
-        <location filename="../src/ui/Inspector.cpp" line="253"/>
+        <location filename="../src/ui/Inspector.cpp" line="266"/>
         <source>Match</source>
         <translation>Ajuster</translation>
     </message>
     <message>
-        <location filename="../src/ui/Inspector.cpp" line="254"/>
+        <location filename="../src/ui/Inspector.cpp" line="267"/>
         <source>Measures the loudness and brings it to the chosen level</source>
         <translation>Mesure le volume perçu et l’amène au niveau choisi</translation>
     </message>
     <message>
-        <location filename="../src/ui/Inspector.cpp" line="256"/>
+        <location filename="../src/ui/Inspector.cpp" line="269"/>
         <source>Loudness</source>
         <translation>Volume perçu</translation>
     </message>
     <message>
-        <location filename="../src/ui/Inspector.cpp" line="257"/>
+        <location filename="../src/ui/Inspector.cpp" line="270"/>
         <source>Gain</source>
         <translation>Gain</translation>
     </message>
     <message>
-        <location filename="../src/ui/Inspector.cpp" line="261"/>
+        <location filename="../src/ui/Inspector.cpp" line="274"/>
         <source>Equaliser</source>
         <translation>Égaliseur</translation>
     </message>
     <message>
-        <location filename="../src/ui/Inspector.cpp" line="262"/>
+        <location filename="../src/ui/Inspector.cpp" line="275"/>
         <source>Bass 80 Hz</source>
         <translation>Graves 80 Hz</translation>
     </message>
     <message>
-        <location filename="../src/ui/Inspector.cpp" line="262"/>
+        <location filename="../src/ui/Inspector.cpp" line="275"/>
         <source>Treble 12 kHz</source>
         <translation>Aigus 12 kHz</translation>
     </message>
     <message>
-        <location filename="../src/ui/Inspector.cpp" line="264"/>
+        <location filename="../src/ui/Inspector.cpp" line="277"/>
         <source>Low cut</source>
         <translation>Coupe-bas</translation>
     </message>
     <message>
-        <location filename="../src/ui/Inspector.cpp" line="265"/>
+        <location filename="../src/ui/Inspector.cpp" line="278"/>
         <source>High cut</source>
         <translation>Coupe-haut</translation>
     </message>
     <message>
-        <location filename="../src/ui/Inspector.cpp" line="266"/>
+        <location filename="../src/ui/Inspector.cpp" line="279"/>
         <source>Dynamics</source>
         <translation>Dynamique</translation>
     </message>
     <message>
-        <location filename="../src/ui/Inspector.cpp" line="267"/>
+        <location filename="../src/ui/Inspector.cpp" line="280"/>
         <source>Noise gate</source>
         <translation>Porte de bruit</translation>
     </message>
     <message>
-        <location filename="../src/ui/Inspector.cpp" line="268"/>
+        <location filename="../src/ui/Inspector.cpp" line="281"/>
         <source>Compressor</source>
         <translation>Compresseur</translation>
     </message>
     <message>
-        <location filename="../src/ui/Inspector.cpp" line="269"/>
+        <location filename="../src/ui/Inspector.cpp" line="282"/>
         <source>Ratio</source>
         <translation>Taux</translation>
     </message>
     <message>
-        <location filename="../src/ui/Inspector.cpp" line="270"/>
+        <location filename="../src/ui/Inspector.cpp" line="283"/>
         <source>Make-up gain</source>
         <translation>Compensation</translation>
     </message>
     <message>
-        <location filename="../src/ui/Inspector.cpp" line="271"/>
+        <location filename="../src/ui/Inspector.cpp" line="284"/>
         <source>Space</source>
         <translation>Espace</translation>
     </message>
     <message>
-        <location filename="../src/ui/Inspector.cpp" line="272"/>
+        <location filename="../src/ui/Inspector.cpp" line="285"/>
         <source>Reverb</source>
         <translation>Réverbération</translation>
     </message>
     <message>
-        <location filename="../src/ui/Inspector.cpp" line="273"/>
-        <location filename="../src/ui/Inspector.cpp" line="275"/>
+        <location filename="../src/ui/Inspector.cpp" line="286"/>
+        <location filename="../src/ui/Inspector.cpp" line="288"/>
         <source>Reset the sound</source>
         <translation>Réinitialiser le son</translation>
     </message>
     <message>
-        <location filename="../src/ui/Inspector.cpp" line="280"/>
+        <location filename="../src/ui/Inspector.cpp" line="293"/>
         <source>Tracking</source>
         <translation>Suivi</translation>
     </message>
     <message>
-        <location filename="../src/ui/Inspector.cpp" line="286"/>
+        <location filename="../src/ui/Inspector.cpp" line="299"/>
         <source>Follow a face, a car, a number plate… then hide it, attach a title to it or keep it still.</source>
         <translation>Suivez un visage, une voiture, une plaque… puis masquez-le, attachez-lui un titre ou gardez-le immobile.</translation>
     </message>
     <message>
-        <location filename="../src/ui/Inspector.cpp" line="288"/>
+        <location filename="../src/ui/Inspector.cpp" line="301"/>
         <source>Follow an object…</source>
         <translation>Suivre un objet…</translation>
     </message>
     <message>
-        <location filename="../src/ui/Inspector.cpp" line="293"/>
+        <location filename="../src/ui/Inspector.cpp" line="306"/>
         <source>Rename</source>
         <translation>Renommer</translation>
     </message>
     <message>
-        <location filename="../src/ui/Inspector.cpp" line="295"/>
+        <location filename="../src/ui/Inspector.cpp" line="308"/>
         <source>Followed object</source>
         <translation>Objet suivi</translation>
     </message>
     <message>
-        <location filename="../src/ui/Inspector.cpp" line="297"/>
+        <location filename="../src/ui/Inspector.cpp" line="310"/>
         <source>Visible</source>
         <translation>Visible</translation>
     </message>
     <message>
-        <location filename="../src/ui/Inspector.cpp" line="297"/>
+        <location filename="../src/ui/Inspector.cpp" line="310"/>
         <source>Pixelated</source>
         <translation>Pixelisé</translation>
     </message>
     <message>
-        <location filename="../src/ui/Inspector.cpp" line="297"/>
+        <location filename="../src/ui/Inspector.cpp" line="310"/>
         <source>Blurred</source>
         <translation>Flouté</translation>
     </message>
     <message>
-        <location filename="../src/ui/Inspector.cpp" line="297"/>
+        <location filename="../src/ui/Inspector.cpp" line="310"/>
         <source>Black</source>
         <translation>Noir</translation>
     </message>
     <message>
-        <location filename="../src/ui/Inspector.cpp" line="299"/>
+        <location filename="../src/ui/Inspector.cpp" line="312"/>
         <source>Rounded area (faces)</source>
         <translation>Zone arrondie (visages)</translation>
     </message>
     <message>
-        <location filename="../src/ui/Inspector.cpp" line="300"/>
+        <location filename="../src/ui/Inspector.cpp" line="313"/>
         <source>Keep this object still (stabilise)</source>
         <translation>Garder cet objet immobile (stabiliser)</translation>
     </message>
     <message>
-        <location filename="../src/ui/Inspector.cpp" line="301"/>
+        <location filename="../src/ui/Inspector.cpp" line="314"/>
         <source>Add a title that follows it</source>
         <translation>Ajouter un titre qui le suit</translation>
     </message>
     <message>
-        <location filename="../src/ui/Inspector.cpp" line="301"/>
         <location filename="../src/ui/Inspector.cpp" line="314"/>
+        <location filename="../src/ui/Inspector.cpp" line="327"/>
         <source>Delete the tracking</source>
         <translation>Supprimer le suivi</translation>
     </message>
     <message>
-        <location filename="../src/ui/Inspector.cpp" line="302"/>
+        <location filename="../src/ui/Inspector.cpp" line="315"/>
         <source>Object</source>
         <translation>Objet</translation>
     </message>
     <message>
-        <location filename="../src/ui/Inspector.cpp" line="302"/>
-        <location filename="../src/ui/Inspector.cpp" line="306"/>
-        <location filename="../src/ui/Inspector.cpp" line="307"/>
+        <location filename="../src/ui/Inspector.cpp" line="315"/>
+        <location filename="../src/ui/Inspector.cpp" line="319"/>
+        <location filename="../src/ui/Inspector.cpp" line="320"/>
         <source>Area</source>
         <translation>Zone</translation>
     </message>
     <message>
-        <location filename="../src/ui/Inspector.cpp" line="304"/>
+        <location filename="../src/ui/Inspector.cpp" line="317"/>
         <source>Hide the object</source>
         <translation>Masquer l’objet</translation>
     </message>
     <message>
-        <location filename="../src/ui/Inspector.cpp" line="308"/>
+        <location filename="../src/ui/Inspector.cpp" line="321"/>
         <source>Stabilise</source>
         <translation>Stabiliser</translation>
     </message>
     <message>
-        <location filename="../src/ui/Inspector.cpp" line="391"/>
+        <location filename="../src/ui/Inspector.cpp" line="406"/>
         <source>Nothing</source>
         <translation>Rien</translation>
     </message>
 </context>
 <context>
+    <name>omc::LiveEngine</name>
+    <message>
+        <location filename="../src/live/LiveEngine.cpp" line="421"/>
+        <source>Cannot start the video encoder: %1</source>
+        <translation>Impossible de démarrer l’encodeur vidéo : %1</translation>
+    </message>
+    <message>
+        <location filename="../src/live/LiveEngine.cpp" line="445"/>
+        <source>%1 only accepts H.264: change the encoder in the settings.</source>
+        <translation>%1 n&apos;accepte que le H.264 : changez l&apos;encodeur dans les réglages.</translation>
+    </message>
+</context>
+<context>
     <name>omc::MainWindow</name>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="66"/>
+        <location filename="../src/ui/MainWindow.cpp" line="67"/>
         <source>Library</source>
         <translation>Bibliothèque</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="71"/>
+        <location filename="../src/ui/MainWindow.cpp" line="72"/>
         <source>Settings of the clip</source>
         <translation>Réglages du clip</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="72"/>
+        <location filename="../src/ui/MainWindow.cpp" line="73"/>
         <source>Timeline</source>
         <translation>Montage</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="100"/>
+        <location filename="../src/ui/MainWindow.cpp" line="101"/>
         <source>Rendering: %1</source>
         <translation>Rendu : %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="116"/>
+        <location filename="../src/ui/MainWindow.cpp" line="117"/>
         <source>Import media</source>
         <translation>Importer des médias</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="122"/>
-        <location filename="../src/ui/MainWindow.cpp" line="456"/>
+        <location filename="../src/ui/MainWindow.cpp" line="123"/>
+        <location filename="../src/ui/MainWindow.cpp" line="458"/>
         <source>Add to timeline</source>
         <translation>Ajouter au montage</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="165"/>
         <location filename="../src/ui/MainWindow.cpp" line="166"/>
+        <location filename="../src/ui/MainWindow.cpp" line="167"/>
         <source>Updates</source>
         <translation>Mises à jour</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="166"/>
+        <location filename="../src/ui/MainWindow.cpp" line="167"/>
         <source>You have the latest version.</source>
         <translation>Vous avez la dernière version.</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="207"/>
+        <location filename="../src/ui/MainWindow.cpp" line="208"/>
         <source>&amp;File</source>
         <translation>&amp;Fichier</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="208"/>
+        <location filename="../src/ui/MainWindow.cpp" line="209"/>
         <source>&amp;New project</source>
         <translation>&amp;Nouveau projet</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="209"/>
+        <location filename="../src/ui/MainWindow.cpp" line="210"/>
         <source>&amp;Open…</source>
         <translation>&amp;Ouvrir…</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="210"/>
-        <location filename="../src/ui/MainWindow.cpp" line="368"/>
+        <location filename="../src/ui/MainWindow.cpp" line="211"/>
+        <location filename="../src/ui/MainWindow.cpp" line="370"/>
         <source>Open a project</source>
         <translation>Ouvrir un projet</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="213"/>
+        <location filename="../src/ui/MainWindow.cpp" line="214"/>
         <source>Open &amp;recent</source>
         <translation>Projets &amp;récents</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="215"/>
+        <location filename="../src/ui/MainWindow.cpp" line="216"/>
         <source>&amp;Save</source>
         <translation>&amp;Enregistrer</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="216"/>
+        <location filename="../src/ui/MainWindow.cpp" line="217"/>
         <source>Save &amp;as…</source>
         <translation>Enregistrer &amp;sous…</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="218"/>
+        <location filename="../src/ui/MainWindow.cpp" line="219"/>
         <source>&amp;Import media…</source>
         <translation>&amp;Importer des médias…</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="219"/>
+        <location filename="../src/ui/MainWindow.cpp" line="220"/>
         <source>&amp;Export the movie…</source>
         <translation>&amp;Exporter le film…</translation>
     </message>
     <message>
         <location filename="../src/ui/MainWindow.cpp" line="221"/>
+        <source>&amp;Live studio…</source>
+        <translation>Studio &amp;direct…</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/MainWindow.cpp" line="223"/>
         <source>&amp;Project settings…</source>
         <translation>&amp;Réglages du projet…</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="223"/>
+        <location filename="../src/ui/MainWindow.cpp" line="225"/>
         <source>&amp;Quit</source>
         <translation>&amp;Quitter</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="225"/>
+        <location filename="../src/ui/MainWindow.cpp" line="227"/>
         <source>&amp;Edit</source>
         <translation>&amp;Édition</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="226"/>
+        <location filename="../src/ui/MainWindow.cpp" line="228"/>
         <source>Undo</source>
         <translation>Annuler</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="226"/>
+        <location filename="../src/ui/MainWindow.cpp" line="228"/>
         <source>Redo</source>
         <translation>Rétablir</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="232"/>
-        <location filename="../src/ui/MainWindow.cpp" line="695"/>
+        <location filename="../src/ui/MainWindow.cpp" line="234"/>
+        <location filename="../src/ui/MainWindow.cpp" line="697"/>
         <source>Cut to clipboard</source>
         <translation>Couper vers le presse-papiers</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="233"/>
+        <location filename="../src/ui/MainWindow.cpp" line="235"/>
         <source>Copy</source>
         <translation>Copier</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="234"/>
+        <location filename="../src/ui/MainWindow.cpp" line="236"/>
         <source>Paste at the playhead</source>
         <translation>Coller à la tête de lecture</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="236"/>
-        <location filename="../src/ui/MainWindow.cpp" line="515"/>
+        <location filename="../src/ui/MainWindow.cpp" line="238"/>
+        <location filename="../src/ui/MainWindow.cpp" line="517"/>
         <source>Delete</source>
         <translation>Supprimer</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="237"/>
-        <location filename="../src/ui/MainWindow.cpp" line="515"/>
+        <location filename="../src/ui/MainWindow.cpp" line="239"/>
+        <location filename="../src/ui/MainWindow.cpp" line="517"/>
         <source>Delete and close the gap</source>
         <translation>Supprimer et refermer le trou</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="239"/>
+        <location filename="../src/ui/MainWindow.cpp" line="241"/>
         <source>Select all</source>
         <translation>Tout sélectionner</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="241"/>
+        <location filename="../src/ui/MainWindow.cpp" line="243"/>
         <source>&amp;Timeline</source>
         <translation>&amp;Montage</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="243"/>
+        <location filename="../src/ui/MainWindow.cpp" line="245"/>
         <source>Selection tool</source>
         <translation>Outil de sélection</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="244"/>
+        <location filename="../src/ui/MainWindow.cpp" line="246"/>
         <source>Cutting tool</source>
         <translation>Outil ciseaux</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="248"/>
+        <location filename="../src/ui/MainWindow.cpp" line="250"/>
         <source>Cut at the playhead</source>
         <translation>Couper à la tête de lecture</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="251"/>
+        <location filename="../src/ui/MainWindow.cpp" line="253"/>
         <source>Cut</source>
         <translation>Couper</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="253"/>
-        <location filename="../src/ui/MainWindow.cpp" line="502"/>
+        <location filename="../src/ui/MainWindow.cpp" line="255"/>
+        <location filename="../src/ui/MainWindow.cpp" line="504"/>
         <source>Add a title</source>
         <translation>Ajouter un titre</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="257"/>
+        <location filename="../src/ui/MainWindow.cpp" line="259"/>
         <source>Separate picture and sound</source>
         <translation>Dissocier l’image et le son</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="259"/>
+        <location filename="../src/ui/MainWindow.cpp" line="261"/>
         <source>Add a video track</source>
         <translation>Ajouter une piste vidéo</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="260"/>
+        <location filename="../src/ui/MainWindow.cpp" line="262"/>
         <source>Add an audio track</source>
         <translation>Ajouter une piste audio</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="261"/>
-        <location filename="../src/ui/MainWindow.cpp" line="262"/>
+        <location filename="../src/ui/MainWindow.cpp" line="263"/>
+        <location filename="../src/ui/MainWindow.cpp" line="264"/>
         <source>Remove empty tracks</source>
         <translation>Supprimer les pistes vides</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="265"/>
+        <location filename="../src/ui/MainWindow.cpp" line="267"/>
         <source>Play / pause</source>
         <translation>Lecture / pause</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="266"/>
+        <location filename="../src/ui/MainWindow.cpp" line="268"/>
         <source>Previous frame</source>
         <translation>Image précédente</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="267"/>
+        <location filename="../src/ui/MainWindow.cpp" line="269"/>
         <source>Next frame</source>
         <translation>Image suivante</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="268"/>
+        <location filename="../src/ui/MainWindow.cpp" line="270"/>
         <source>Back one second</source>
         <translation>Reculer d’une seconde</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="269"/>
+        <location filename="../src/ui/MainWindow.cpp" line="271"/>
         <source>Forward one second</source>
         <translation>Avancer d’une seconde</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="270"/>
+        <location filename="../src/ui/MainWindow.cpp" line="272"/>
         <source>Previous cut</source>
         <translation>Coupe précédente</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="271"/>
+        <location filename="../src/ui/MainWindow.cpp" line="273"/>
         <source>Next cut</source>
         <translation>Coupe suivante</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="272"/>
+        <location filename="../src/ui/MainWindow.cpp" line="274"/>
         <source>Go to start</source>
         <translation>Aller au début</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="273"/>
+        <location filename="../src/ui/MainWindow.cpp" line="275"/>
         <source>Go to end</source>
         <translation>Aller à la fin</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="275"/>
+        <location filename="../src/ui/MainWindow.cpp" line="277"/>
         <source>&amp;View</source>
         <translation>&amp;Affichage</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="276"/>
+        <location filename="../src/ui/MainWindow.cpp" line="278"/>
         <source>Magnet</source>
         <translation>Aimantation</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="278"/>
+        <location filename="../src/ui/MainWindow.cpp" line="280"/>
         <source>Zoom in</source>
         <translation>Zoom avant</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="279"/>
+        <location filename="../src/ui/MainWindow.cpp" line="281"/>
         <source>Zoom out</source>
         <translation>Zoom arrière</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="280"/>
+        <location filename="../src/ui/MainWindow.cpp" line="282"/>
         <source>See the whole movie</source>
         <translation>Voir tout le film</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="281"/>
+        <location filename="../src/ui/MainWindow.cpp" line="283"/>
         <source>Full screen</source>
         <translation>Plein écran</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="296"/>
-        <location filename="../src/ui/MainWindow.cpp" line="771"/>
+        <location filename="../src/ui/MainWindow.cpp" line="298"/>
+        <location filename="../src/ui/MainWindow.cpp" line="773"/>
         <source>Language</source>
         <translation>Langue</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="299"/>
+        <location filename="../src/ui/MainWindow.cpp" line="301"/>
         <source>System language</source>
         <translation>Langue du système</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="305"/>
+        <location filename="../src/ui/MainWindow.cpp" line="307"/>
         <source>&amp;Help</source>
         <translation>&amp;Aide</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="306"/>
+        <location filename="../src/ui/MainWindow.cpp" line="308"/>
         <source>Check for updates…</source>
         <translation>Rechercher des mises à jour…</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="310"/>
+        <location filename="../src/ui/MainWindow.cpp" line="312"/>
         <source>Check at start-up</source>
         <translation>Vérifier au démarrage</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="313"/>
+        <location filename="../src/ui/MainWindow.cpp" line="315"/>
         <source>Website</source>
         <translation>Site web</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="315"/>
         <location filename="../src/ui/MainWindow.cpp" line="317"/>
+        <location filename="../src/ui/MainWindow.cpp" line="319"/>
         <source>About Open-Movie-Cut</source>
         <translation>À propos d’Open-Movie-Cut</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="320"/>
+        <location filename="../src/ui/MainWindow.cpp" line="322"/>
         <source>Free software under the GNU GPL version 3 or later. It comes with no warranty.</source>
         <translation>Logiciel libre sous licence GNU GPL version 3 ou ultérieure, fourni sans aucune garantie.</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="797"/>
+        <location filename="../src/ui/MainWindow.cpp" line="809"/>
         <source>Open-Movie-Cut is now up to date: version %1.</source>
         <translation>Open-Movie-Cut est à jour : version %1.</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="344"/>
+        <location filename="../src/ui/MainWindow.cpp" line="346"/>
         <source>Untitled</source>
         <translation>Sans titre</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="368"/>
+        <location filename="../src/ui/MainWindow.cpp" line="370"/>
         <source>Cannot open %1:
 %2</source>
         <translation>Impossible d’ouvrir %1 :
 %2</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="377"/>
+        <location filename="../src/ui/MainWindow.cpp" line="379"/>
         <source>Missing files</source>
         <translation>Fichiers manquants</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="377"/>
+        <location filename="../src/ui/MainWindow.cpp" line="379"/>
         <source>These files cannot be found:
 %1</source>
         <translation>Ces fichiers sont introuvables :
 %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="385"/>
+        <location filename="../src/ui/MainWindow.cpp" line="387"/>
         <source>Save</source>
         <translation>Enregistrer</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="393"/>
+        <location filename="../src/ui/MainWindow.cpp" line="395"/>
         <source>Save the project</source>
         <translation>Enregistrer le projet</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="393"/>
-        <location filename="../src/ui/MainWindow.cpp" line="740"/>
+        <location filename="../src/ui/MainWindow.cpp" line="395"/>
+        <location filename="../src/ui/MainWindow.cpp" line="742"/>
         <source>My movie</source>
         <translation>Mon film</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="406"/>
+        <location filename="../src/ui/MainWindow.cpp" line="408"/>
         <source>Save the changes to this project?</source>
         <translation>Enregistrer les modifications de ce projet ?</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="425"/>
-        <location filename="../src/ui/MainWindow.cpp" line="428"/>
+        <location filename="../src/ui/MainWindow.cpp" line="427"/>
+        <location filename="../src/ui/MainWindow.cpp" line="430"/>
         <source>Recovery</source>
         <translation>Récupération</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="425"/>
+        <location filename="../src/ui/MainWindow.cpp" line="427"/>
         <source>Open-Movie-Cut did not close properly. Restore your last work?</source>
         <translation>Open-Movie-Cut ne s’est pas fermé correctement. Restaurer votre dernier travail ?</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/ui/MainWindow.cpp" line="451"/>
+        <location filename="../src/ui/MainWindow.cpp" line="453"/>
         <source>Analysing %n file(s)…</source>
         <translation>
             <numerusform>Analyse de %n fichier…</numerusform>
@@ -2291,203 +2387,203 @@
         </translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="456"/>
-        <location filename="../src/ui/MainWindow.cpp" line="488"/>
+        <location filename="../src/ui/MainWindow.cpp" line="458"/>
+        <location filename="../src/ui/MainWindow.cpp" line="490"/>
         <source>Import</source>
         <translation>Importer</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="488"/>
+        <location filename="../src/ui/MainWindow.cpp" line="490"/>
         <source>Some files could not be imported:
 %1</source>
         <translation>Certains fichiers n’ont pas pu être importés :
 %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="156"/>
-        <location filename="../src/ui/MainWindow.cpp" line="502"/>
+        <location filename="../src/ui/MainWindow.cpp" line="157"/>
+        <location filename="../src/ui/MainWindow.cpp" line="504"/>
         <source>My title</source>
         <translation>Mon titre</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="705"/>
+        <location filename="../src/ui/MainWindow.cpp" line="707"/>
         <source>Paste</source>
         <translation>Coller</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="737"/>
+        <location filename="../src/ui/MainWindow.cpp" line="739"/>
         <source>Export the movie</source>
         <translation>Exporter le film</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="737"/>
+        <location filename="../src/ui/MainWindow.cpp" line="739"/>
         <source>The timeline is empty.</source>
         <translation>Le montage est vide.</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="751"/>
+        <location filename="../src/ui/MainWindow.cpp" line="753"/>
         <source>Project settings</source>
         <translation>Réglages du projet</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="761"/>
-        <location filename="../src/ui/MainWindow.cpp" line="762"/>
+        <location filename="../src/ui/MainWindow.cpp" line="763"/>
+        <location filename="../src/ui/MainWindow.cpp" line="764"/>
         <source>Remove from project</source>
         <translation>Retirer du projet</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="761"/>
+        <location filename="../src/ui/MainWindow.cpp" line="763"/>
         <source>These media are used in the timeline. Remove their clips too?</source>
         <translation>Ces médias sont utilisés dans le montage. Supprimer aussi leurs clips ?</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="771"/>
+        <location filename="../src/ui/MainWindow.cpp" line="773"/>
         <source>The language will change the next time you start Open-Movie-Cut.</source>
         <translation>La langue changera au prochain démarrage d’Open-Movie-Cut.</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="101"/>
+        <location filename="../src/ui/MainWindow.cpp" line="102"/>
         <source>No sound card</source>
         <translation>Aucune carte son</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="101"/>
+        <location filename="../src/ui/MainWindow.cpp" line="102"/>
         <source>Sound output: %1</source>
         <translation>Sortie son : %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="283"/>
+        <location filename="../src/ui/MainWindow.cpp" line="285"/>
         <source>Light copies of heavy videos (4K60, 8K…)</source>
         <translation>Copies légères des vidéos lourdes (4K60, 8K…)</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="285"/>
+        <location filename="../src/ui/MainWindow.cpp" line="287"/>
         <source>Smooth preview; exports always use the original files.</source>
         <translation>Aperçu fluide ; les exports utilisent toujours les fichiers d’origine.</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="288"/>
+        <location filename="../src/ui/MainWindow.cpp" line="290"/>
         <source>Delete the light copies</source>
         <translation>Supprimer les copies légères</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="290"/>
+        <location filename="../src/ui/MainWindow.cpp" line="292"/>
         <source>Exclusive sound output (bypasses the Windows mixer)</source>
         <translation>Sortie son exclusive (contourne le mélangeur de Windows)</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="67"/>
+        <location filename="../src/ui/MainWindow.cpp" line="68"/>
         <source>Effects</source>
         <translation>Effets</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="150"/>
+        <location filename="../src/ui/MainWindow.cpp" line="151"/>
         <source>Add a title that follows it</source>
         <translation>Ajouter un titre qui le suit</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="255"/>
+        <location filename="../src/ui/MainWindow.cpp" line="257"/>
         <source>Cross dissolve at the nearest cut</source>
         <translation>Fondu enchaîné sur la coupe la plus proche</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="256"/>
+        <location filename="../src/ui/MainWindow.cpp" line="258"/>
         <source>Follow an object…</source>
         <translation>Suivre un objet…</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="256"/>
+        <location filename="../src/ui/MainWindow.cpp" line="258"/>
         <source>Select a video clip first.</source>
         <translation>Sélectionnez d’abord un clip vidéo.</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="321"/>
+        <location filename="../src/ui/MainWindow.cpp" line="323"/>
         <source>Built with Qt, FFmpeg, Vulkan, OpenCASCADE, miniaudio and Monocypher.</source>
         <translation>Construit avec Qt, FFmpeg, Vulkan, OpenCASCADE, miniaudio et Monocypher.</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="510"/>
+        <location filename="../src/ui/MainWindow.cpp" line="512"/>
         <source>Remove the transition</source>
         <translation>Supprimer la transition</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="525"/>
+        <location filename="../src/ui/MainWindow.cpp" line="527"/>
         <source>Select a clip first, or drag the effect onto it.</source>
         <translation>Sélectionnez d’abord un clip, ou glissez l’effet dessus.</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="526"/>
+        <location filename="../src/ui/MainWindow.cpp" line="528"/>
         <source>Sound style</source>
         <translation>Style de son</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="526"/>
+        <location filename="../src/ui/MainWindow.cpp" line="528"/>
         <source>Colour style</source>
         <translation>Style de couleur</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="555"/>
+        <location filename="../src/ui/MainWindow.cpp" line="557"/>
         <source>Add a clip to the timeline first.</source>
         <translation>Ajoutez d’abord un clip au montage.</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="557"/>
+        <location filename="../src/ui/MainWindow.cpp" line="559"/>
         <source>Transition</source>
         <translation>Transition</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="617"/>
+        <location filename="../src/ui/MainWindow.cpp" line="619"/>
         <source>Automatic colours</source>
         <translation>Couleurs automatiques</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="628"/>
+        <location filename="../src/ui/MainWindow.cpp" line="630"/>
         <source>Measuring the loudness…</source>
         <translation>Mesure du volume perçu…</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="634"/>
+        <location filename="../src/ui/MainWindow.cpp" line="636"/>
         <source>Match the loudness</source>
         <translation>Ajuster le volume perçu</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="637"/>
+        <location filename="../src/ui/MainWindow.cpp" line="639"/>
         <source>Loudness: %1 LUFS, gain %2 dB</source>
         <translation>Volume perçu : %1 LUFS, gain %2 dB</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="640"/>
+        <location filename="../src/ui/MainWindow.cpp" line="642"/>
         <source>This clip is silent.</source>
         <translation>Ce clip est silencieux.</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="656"/>
+        <location filename="../src/ui/MainWindow.cpp" line="658"/>
         <source>Following the object…</source>
         <translation>Suivi de l’objet…</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="656"/>
+        <location filename="../src/ui/MainWindow.cpp" line="658"/>
         <source>Cancel</source>
         <translation>Annuler</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="669"/>
-        <location filename="../src/ui/MainWindow.cpp" line="676"/>
+        <location filename="../src/ui/MainWindow.cpp" line="671"/>
+        <location filename="../src/ui/MainWindow.cpp" line="678"/>
         <source>Tracking</source>
         <translation>Suivi</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="670"/>
+        <location filename="../src/ui/MainWindow.cpp" line="672"/>
         <source>Follow an object</source>
         <translation>Suivre un objet</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="672"/>
+        <location filename="../src/ui/MainWindow.cpp" line="674"/>
         <source>Object %1</source>
         <translation>Objet %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="676"/>
+        <location filename="../src/ui/MainWindow.cpp" line="678"/>
         <source>The object was lost before the end of the clip (hidden, blurred or out of the picture). It is followed over %1 of %2 frames.</source>
         <translation>L’objet a été perdu avant la fin du clip (caché, flou ou sorti de l’image). Il est suivi sur %1 images sur %2.</translation>
     </message>
@@ -3038,6 +3134,704 @@ ou double-cliquez pour importer</translation>
         <location filename="../src/ui/Widgets.cpp" line="120"/>
         <source>Click to switch between histogram and waveform</source>
         <translation>Cliquez pour passer de l’histogramme à la forme d’onde</translation>
+    </message>
+</context>
+<context>
+    <name>omc::StudioCanvas</name>
+    <message>
+        <location filename="../src/ui/StudioCanvas.cpp" line="66"/>
+        <source>Empty scene: add a screen, a camera, a picture…
+or drop files here</source>
+        <translation>Scène vide : ajoutez un écran, une caméra, une image…
+ou déposez des fichiers ici</translation>
+    </message>
+</context>
+<context>
+    <name>omc::StudioWindow</name>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="77"/>
+        <location filename="../src/ui/StudioWindow.cpp" line="501"/>
+        <source>Screen</source>
+        <translation>Écran</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="78"/>
+        <location filename="../src/ui/StudioWindow.cpp" line="503"/>
+        <source>Window</source>
+        <translation>Fenêtre</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="79"/>
+        <location filename="../src/ui/StudioWindow.cpp" line="505"/>
+        <source>Camera</source>
+        <translation>Caméra</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="80"/>
+        <source>Picture</source>
+        <translation>Image</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="81"/>
+        <source>Video</source>
+        <translation>Vidéo</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="82"/>
+        <location filename="../src/ui/StudioWindow.cpp" line="511"/>
+        <location filename="../src/ui/StudioWindow.cpp" line="605"/>
+        <source>Text</source>
+        <translation>Texte</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="83"/>
+        <location filename="../src/ui/StudioWindow.cpp" line="512"/>
+        <location filename="../src/ui/StudioWindow.cpp" line="632"/>
+        <source>Background colour</source>
+        <translation>Couleur de fond</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="84"/>
+        <location filename="../src/ui/StudioWindow.cpp" line="514"/>
+        <source>Montage</source>
+        <translation>Montage</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="107"/>
+        <location filename="../src/ui/StudioWindow.cpp" line="313"/>
+        <source>Live studio</source>
+        <translation>Studio direct</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="109"/>
+        <location filename="../src/ui/StudioWindow.cpp" line="148"/>
+        <source>Scene %1</source>
+        <translation>Scène %1</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="110"/>
+        <location filename="../src/ui/StudioWindow.cpp" line="223"/>
+        <source>Computer sound</source>
+        <translation>Son de l&apos;ordinateur</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="110"/>
+        <location filename="../src/ui/StudioWindow.cpp" line="223"/>
+        <source>Microphone</source>
+        <translation>Micro</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="141"/>
+        <source>Scenes</source>
+        <translation>Scènes</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="142"/>
+        <source>New scene</source>
+        <translation>Nouvelle scène</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="142"/>
+        <source>Duplicate this scene</source>
+        <translation>Dupliquer cette scène</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="142"/>
+        <source>Delete this scene</source>
+        <translation>Supprimer cette scène</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="178"/>
+        <source>Sources</source>
+        <translation>Sources</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="180"/>
+        <source>Add a source</source>
+        <translation>Ajouter une source</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="183"/>
+        <source>Bring forward</source>
+        <translation>Avancer</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="183"/>
+        <source>Send backward</source>
+        <translation>Reculer</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="183"/>
+        <source>Remove this source</source>
+        <translation>Retirer cette source</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="216"/>
+        <location filename="../src/ui/StudioWindow.cpp" line="777"/>
+        <source>Sound</source>
+        <translation>Son</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="217"/>
+        <source>Add a sound input</source>
+        <translation>Ajouter une entrée son</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="225"/>
+        <source>Microphones and inputs</source>
+        <translation>Micros et entrées</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="226"/>
+        <source>Default microphone</source>
+        <translation>Micro par défaut</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="227"/>
+        <source>What the computer plays</source>
+        <translation>Ce que joue l&apos;ordinateur</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="228"/>
+        <source>Default output</source>
+        <translation>Sortie par défaut</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="234"/>
+        <source>Mix</source>
+        <translation>Mixage</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="239"/>
+        <source>Broadcast</source>
+        <translation>Diffusion</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="240"/>
+        <source>Settings: destinations, quality, recording</source>
+        <translation>Réglages : destinations, qualité, enregistrement</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="251"/>
+        <source>Cut</source>
+        <translation>Coupe franche</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="255"/>
+        <source>Between two scenes</source>
+        <translation>Entre deux scènes</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="270"/>
+        <location filename="../src/ui/StudioWindow.cpp" line="733"/>
+        <location filename="../src/ui/StudioWindow.cpp" line="801"/>
+        <source>Recording</source>
+        <translation>Enregistrement</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="270"/>
+        <source>The recording stopped: %1</source>
+        <translation>L&apos;enregistrement s&apos;est arrêté : %1</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="271"/>
+        <source>Saved, and placed in the library: %1</source>
+        <translation>Enregistré, et placé dans la bibliothèque : %1</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="313"/>
+        <source>You are live. Stop everything and close?</source>
+        <translation>Vous êtes en direct. Tout arrêter et fermer ?</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="313"/>
+        <source>A recording is in progress. Stop it and close?</source>
+        <translation>Un enregistrement est en cours. L&apos;arrêter et fermer ?</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="364"/>
+        <source>Key F%1</source>
+        <translation>Touche F%1</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="396"/>
+        <source>Show or hide</source>
+        <translation>Afficher ou masquer</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="396"/>
+        <source>Lock the position</source>
+        <translation>Verrouiller la position</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="424"/>
+        <source>Mute</source>
+        <translation>Couper le son</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="424"/>
+        <source>Device, sound retouching, delay…</source>
+        <translation>Appareil, retouche du son, retard…</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="440"/>
+        <source>Device</source>
+        <translation>Appareil</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="443"/>
+        <source>Default</source>
+        <translation>Par défaut</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="444"/>
+        <source>Sound retouching</source>
+        <translation>Retouche du son</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="446"/>
+        <source>Delay: %1 ms…</source>
+        <translation>Retard : %1 ms…</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="447"/>
+        <source>Delay</source>
+        <translation>Retard</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="447"/>
+        <source>Delays the sound, when the camera is late (ms):</source>
+        <translation>Retarde le son, si la caméra est en retard (ms) :</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="450"/>
+        <location filename="../src/ui/StudioWindow.cpp" line="545"/>
+        <source>Rename…</source>
+        <translation>Renommer…</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="450"/>
+        <location filename="../src/ui/StudioWindow.cpp" line="547"/>
+        <source>Rename</source>
+        <translation>Renommer</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="450"/>
+        <location filename="../src/ui/StudioWindow.cpp" line="547"/>
+        <source>Name:</source>
+        <translation>Nom :</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="452"/>
+        <source>Remove</source>
+        <translation>Retirer</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="461"/>
+        <location filename="../src/ui/StudioWindow.cpp" line="551"/>
+        <source>Play again from the start</source>
+        <translation>Reprendre depuis le début</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="499"/>
+        <source>None found</source>
+        <translation>Rien trouvé</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="507"/>
+        <source>Picture or video…</source>
+        <translation>Image ou vidéo…</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="508"/>
+        <source>Add pictures or videos</source>
+        <translation>Ajouter des images ou des vidéos</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="511"/>
+        <source>Live</source>
+        <translation>En direct</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="514"/>
+        <source>The montage in progress</source>
+        <translation>Le montage en cours</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="522"/>
+        <source>Fit in the picture</source>
+        <translation>Ajuster à l&apos;image</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="523"/>
+        <source>Fill the picture</source>
+        <translation>Remplir l&apos;image</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="529"/>
+        <source>Small, in a corner</source>
+        <translation>Petit, dans un coin</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="530"/>
+        <source>Top left</source>
+        <translation>En haut à gauche</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="530"/>
+        <source>Top right</source>
+        <translation>En haut à droite</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="530"/>
+        <source>Bottom left</source>
+        <translation>En bas à gauche</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="530"/>
+        <source>Bottom right</source>
+        <translation>En bas à droite</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="542"/>
+        <source>Remove the crop</source>
+        <translation>Annuler le recadrage</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="543"/>
+        <location filename="../src/ui/StudioWindow.cpp" line="651"/>
+        <source>Mirror</source>
+        <translation>Miroir</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="550"/>
+        <source>Copy</source>
+        <translation>Copier</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="551"/>
+        <source>Start the capture again</source>
+        <translation>Relancer la capture</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="564"/>
+        <source>Choose a source to change it.
+
+In the picture: pull it to move it, its corners to resize it, its sides to crop it. The wheel zooms, Ctrl frees it from the guides.
+
+F1, F2, F3… change scene.</source>
+        <translation>Choisissez une source pour la régler.
+
+Dans l&apos;image : tirez-la pour la déplacer, ses coins pour la redimensionner, ses côtés pour la recadrer. La molette zoome, Ctrl la libère des repères.
+
+F1, F2, F3… changent de scène.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="610"/>
+        <source>Text size</source>
+        <translation>Taille du texte</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="612"/>
+        <source>Colour</source>
+        <translation>Couleur</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="614"/>
+        <source>Capture</source>
+        <translation>Capture</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="622"/>
+        <source>Best available</source>
+        <translation>Meilleur possible</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="623"/>
+        <source> fps</source>
+        <translation> i/s</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="624"/>
+        <source>Format</source>
+        <translation>Format</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="627"/>
+        <source>Show the mouse pointer</source>
+        <translation>Montrer le pointeur de la souris</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="630"/>
+        <source>Green screen</source>
+        <translation>Fond vert</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="631"/>
+        <source>Remove the background</source>
+        <translation>Retirer le fond</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="633"/>
+        <source>Strength</source>
+        <translation>Intensité</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="634"/>
+        <source>Soft edge</source>
+        <translation>Bord doux</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="635"/>
+        <source>Colour cast</source>
+        <translation>Reflets du fond</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="636"/>
+        <source>Colours</source>
+        <translation>Couleurs</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="637"/>
+        <source>Exposure</source>
+        <translation>Exposition</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="638"/>
+        <source>Contrast</source>
+        <translation>Contraste</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="639"/>
+        <source>Saturation</source>
+        <translation>Saturation</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="640"/>
+        <source>Temperature</source>
+        <translation>Température</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="641"/>
+        <source>Style…</source>
+        <translation>Style…</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="645"/>
+        <source>Position</source>
+        <translation>Position</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="646"/>
+        <source>Left / right</source>
+        <translation>Gauche / droite</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="647"/>
+        <source>Up / down</source>
+        <translation>Haut / bas</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="648"/>
+        <location filename="../src/ui/StudioWindow.cpp" line="775"/>
+        <source>Size</source>
+        <translation>Taille</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="649"/>
+        <source>Rotation</source>
+        <translation>Rotation</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="650"/>
+        <source>Opacity</source>
+        <translation>Opacité</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="652"/>
+        <source>Crop</source>
+        <translation>Recadrage</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="653"/>
+        <source>Left</source>
+        <translation>Gauche</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="653"/>
+        <source>Right</source>
+        <translation>Droite</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="654"/>
+        <source>Top</source>
+        <translation>Haut</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="654"/>
+        <source>Bottom</source>
+        <translation>Bas</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="685"/>
+        <source>End the live stream</source>
+        <translation>Arrêter le direct</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="685"/>
+        <location filename="../src/ui/StudioWindow.cpp" line="716"/>
+        <location filename="../src/ui/StudioWindow.cpp" line="723"/>
+        <source>Go live</source>
+        <translation>Démarrer le direct</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="686"/>
+        <source>Stop recording</source>
+        <translation>Arrêter l&apos;enregistrement</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="686"/>
+        <source>Record</source>
+        <translation>Enregistrer</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="692"/>
+        <location filename="../src/ui/StudioWindow.cpp" line="699"/>
+        <location filename="../src/ui/StudioWindow.cpp" line="716"/>
+        <location filename="../src/ui/StudioWindow.cpp" line="751"/>
+        <source>Other</source>
+        <translation>Autre</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="694"/>
+        <source>%1: connecting…</source>
+        <translation>%1 : connexion…</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="695"/>
+        <source>%1 pictures lost</source>
+        <translation>%1 images perdues</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="696"/>
+        <source>%1: no answer, trying again (%2)</source>
+        <translation>%1 : pas de réponse, nouvel essai (%2)</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="700"/>
+        <source>Choose where to stream in the settings.</source>
+        <translation>Choisissez où diffuser dans les réglages.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="703"/>
+        <source>fps</source>
+        <translation>i/s</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="704"/>
+        <source>%1 pictures not encoded: choose a graphics card encoder or a smaller size</source>
+        <translation>%1 images non encodées : choisissez un encodeur de carte graphique ou une taille plus petite</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="716"/>
+        <source>The address or the key of %1 is missing.</source>
+        <translation>L&apos;adresse ou la clé de %1 manque.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="732"/>
+        <source>Cannot write in this folder: %1</source>
+        <translation>Impossible d&apos;écrire dans ce dossier : %1</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="739"/>
+        <location filename="../src/ui/StudioWindow.cpp" line="817"/>
+        <source>Settings of the studio</source>
+        <translation>Réglages du studio</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="743"/>
+        <source>Size and quality can be changed once the broadcast and the recording are stopped.</source>
+        <translation>La taille et la qualité se changent une fois le direct et l&apos;enregistrement arrêtés.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="745"/>
+        <source>Where to stream (several at once if your connection allows it)</source>
+        <translation>Où diffuser (plusieurs à la fois si votre connexion le permet)</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="753"/>
+        <source>Address given with the key</source>
+        <translation>Adresse fournie avec la clé</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="754"/>
+        <source>Stream key</source>
+        <translation>Clé de stream</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="760"/>
+        <source>The key is found on the page of the service. Never show it: whoever has it can stream in your place. It stays on this computer.</source>
+        <translation>La clé se trouve sur la page du service. Ne la montrez jamais : celui qui l&apos;a peut diffuser à votre place. Elle reste sur cet ordinateur.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="765"/>
+        <source>Picture and sound</source>
+        <translation>Image et son</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="768"/>
+        <source>vertical</source>
+        <translation>vertical</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="775"/>
+        <source>Pictures per second</source>
+        <translation>Images par seconde</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="775"/>
+        <source>Encoder</source>
+        <translation>Encodeur</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="775"/>
+        <source>Picture rate</source>
+        <translation>Débit de l&apos;image</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="782"/>
+        <source>Your connection must be able to send about %1 Mb/s.</source>
+        <translation>Votre connexion doit pouvoir envoyer environ %1 Mb/s.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="783"/>
+        <source>%1 recommends %2 kb/s at most.</source>
+        <translation>%1 recommande %2 kb/s au maximum.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="805"/>
+        <source>Folder of the recordings</source>
+        <translation>Dossier des enregistrements</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="807"/>
+        <source>Lossless sound (FLAC 24 bit) in the recording</source>
+        <translation>Son sans perte (FLAC 24 bits) dans l&apos;enregistrement</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="808"/>
+        <source>Folder</source>
+        <translation>Dossier</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="808"/>
+        <source>File</source>
+        <translation>Fichier</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/StudioWindow.cpp" line="817"/>
+        <source>The stream key could not be saved.</source>
+        <translation>La clé de stream n&apos;a pas pu être enregistrée.</translation>
     </message>
 </context>
 <context>

@@ -38,6 +38,16 @@ QJsonObject toJson(const Grade &g)
     return o;
 }
 
+QJsonObject toJson(const Key &k) { return {{"on", k.on}, {"colour", k.colour}, {"tolerance", k.tolerance}, {"softness", k.softness}, {"spill", k.spill}}; }
+Key keyFromJson(const QJsonObject &o)
+{
+    Key k;
+    k.on = o["on"].toBool(); k.colour = o["colour"].toInt(k.colour) & 0xffffff;
+    k.tolerance = std::clamp(o["tolerance"].toDouble(k.tolerance), 0.0, 1.0); k.softness = std::clamp(o["softness"].toDouble(k.softness), 0.0, 1.0);
+    k.spill = std::clamp(o["spill"].toDouble(k.spill), 0.0, 1.0);
+    return k;
+}
+
 Grade gradeFromJson(const QJsonObject &o)
 {
     Grade g;

@@ -62,6 +62,8 @@ private:
     AssetCache m_assets;
     Proxies m_proxies;
     Playback m_play;
+    void openStudio();
+    QPointer<class StudioWindow> m_studio;
     Updater m_updater;
     bool m_quietCheck = true;
     TimelineWidget *m_timeline;

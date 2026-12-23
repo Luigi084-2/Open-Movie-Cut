@@ -83,6 +83,24 @@ vec4 shadeLayer(vec2 e, vec2 size) {
         c = clamp(c + (c - around) * (P(22) > 0.0 ? P(22) * 2.0 : P(22)), 0.0, 1.0);
         c = vec4(min(c.x, c.w), min(c.y, c.w), min(c.z, c.w), c.w);
     }
+    if (P(62) > 0.0 && c.w > 0.0) { // green screen: distance to the key in chroma, whatever the light
+        int k = int(P(61));
+        vec3 key = vec3(float(k / 65536), float((k / 256) % 256), float(k % 256)) / 255.0;
+        vec3 u = vec3(c.x, c.y, c.z) / c.w;
+        float ly = u.x * 0.2126 + u.y * 0.7152 + u.z * 0.0722; float lk = key.x * 0.2126 + key.y * 0.7152 + key.z * 0.0722;
+        vec2 a = vec2(u.z - ly, u.x - ly) / max(ly + 0.12, 0.2); vec2 q = vec2(key.z - lk, key.x - lk) / max(lk + 0.12, 0.2);
+        float soft = floor(P(63)) * 0.006 + 0.004;
+        float d = length(a - q) * 0.5;
+        float keep = smoothstep(P(62), P(62) + soft, d);
+        // Colour of the background reflected on the subject: turned to grey.
+        float n = max(length(q), 0.001);
+        float tinge = clamp(dot(a, q) / n, 0.0, 4.0) * fract(P(63)) * (1.0 - smoothstep(P(62) + soft, P(62) + soft + 0.35, d));
+        float back = max(ly + 0.12, 0.2);
+        float db = q.x / n * tinge * back; float dr = q.y / n * tinge * back;
+        u = vec3(u.x - dr, u.y + (0.2126 * dr + 0.0722 * db) / 0.7152, u.z - db);
+        u = clamp(u, 0.0, 1.0);
+        c = vec4(u * (c.w * keep), c.w * keep);
+    }
     int masks = int(P(28));
     for (int m = 0; m < masks; ++m) { // tracked areas to hide
         int b = 29 + m * 8;

@@ -54,6 +54,7 @@ private:
     bool m_loading = false;
     QLabel *m_name, *m_empty;
     ObjectPanel *m_object;
+    QCheckBox *m_key; QPushButton *m_keyColour;
     QFormLayout *m_pictureForm;
     QWidget *m_titleGroup, *m_pictureGroup, *m_fadeGroup, *m_transitionGroup, *m_followGroup;
     QWidget *m_colourContent, *m_soundContent, *m_trackContent, *m_trackerGroup;
