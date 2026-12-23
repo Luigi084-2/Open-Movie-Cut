@@ -13,30 +13,42 @@ bool probeMedia(const QString &path, MediaItem &out, QString *error);
 bool looksLikeMedia(const QString &path);
 QString mediaFileFilter();
 // Still images, orientation applied, at most maxSide pixels on the long side.
+// 16 bits per channel when the file has more than 8.
 QImage loadStill(const QString &path, int maxSide);
+// Numbered pictures (shot.0001.exr, shot.0002.exr…): the first of them, or empty when the file is alone.
+QString sequenceStart(const QString &path, int *count = nullptr);
+bool probeSequence(const QString &path, Rational fps, MediaItem &out, QString *error);
+void setGpuDecoding(bool);
+bool gpuDecoding();
 
 // Frame-accurate video reader. Not thread-safe; owned by one thread at a time.
 class VideoDecoder {
 public:
-    explicit VideoDecoder(const QString &path, int threads = 0);
+    // A picture file is read as a sequence, unless `still`.
+    explicit VideoDecoder(const QString &path, int threads = 0, bool still = false);
     bool valid() const { return m_codec != nullptr; }
-    // The picture shown at time t (seconds), fitted inside maxSize.
-    QImage frameAt(double t, QSize maxSize);
+    // The picture shown at time t (seconds), fitted inside maxSize. deep: 16 bits
+    // per channel if the file has more than 8.
+    QImage frameAt(double t, QSize maxSize, bool deep = false);
     // Next picture in file order, for transcoding. False at the end.
     bool next(QImage &out, double &time, QSize maxSize);
     double position() const { return m_curTime; }
 private:
     bool decodeNext();   // fills m_next
     bool seek(double t);
-    QImage convert(const AVFrame *, QSize maxSize);
+    bool open(const QString &path, bool still, bool gpu);
+    QImage convert(const AVFrame *, QSize maxSize, bool deep);
+    QImage convertLight(const AVFrame *, QSize size); // floating point, linear
+    bool usesGpu() const { return m_hw != AV_PIX_FMT_NONE; }
     ff::Format m_fmt; ff::Codec m_codec; ff::Sws m_sws;
     ff::Frame m_cur, m_next; ff::Packet m_pkt;
     int m_stream = -1, m_rotation = 0;
     double m_tb = 0, m_t0 = 0, m_curTime = -1, m_nextTime = -1, m_step = 0.04;
     bool m_eof = false, m_flushing = false, m_haveCur = false, m_haveNext = false;
-    int m_swsKey[6] = {};
+    int m_swsKey[7] = {};
+    AVPixelFormat m_hw = AV_PIX_FMT_NONE; ff::Buffer m_device;
     int m_threads;
-    QImage m_last; double m_lastTime = -1; QSize m_lastSize;
+    QImage m_last; double m_lastTime = -1; QSize m_lastSize; bool m_lastDeep = false;
 };
 
 // Sample-accurate audio reader: stereo, 64-bit float. At the native rate of the

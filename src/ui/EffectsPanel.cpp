@@ -144,7 +144,7 @@ void EffectsPanel::drawLooks()
     for (int n = 0; n < m_looks->count(); ++n) {
         Clip c; c.grade = looks()[size_t(n)].grade;
         std::vector<Item> l(1);
-        l[0].a.image = small; l[0].a.params = effectParams(c, small.size(), 0, 0, 0);
+        l[0].a.image = small; l[0].a.params = effectParams(c, small.size(), 0, 0);
         l[0].a.toOutput = QTransform::fromTranslate((kTile.width() * 2 - small.width()) / 2.0, (kTile.height() * 2 - small.height()) / 2.0);
         QPixmap px = QPixmap::fromImage(cpu->compose(kTile * 2, l)); px.setDevicePixelRatio(2);
         m_looks->item(n)->setIcon(QIcon(px));

@@ -12,8 +12,9 @@ public:
     QSize size() const;
     Rational fps() const;
     int sampleRate() const;
+    bool hdr() const;
 private:
-    QComboBox *m_preset, *m_fps, *m_rate;
+    QComboBox *m_preset, *m_fps, *m_rate, *m_colour;
     QSpinBox *m_w, *m_h;
 };
 } // namespace omc

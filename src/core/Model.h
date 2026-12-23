@@ -35,7 +35,12 @@ struct MediaItem {
     bool hasAudio = false;
     int sampleRate = 0, bits = 0; // of the sound; bits = 0 for lossy codecs
     QString codec;               // sound codec, for display; description of a 3D object
+    QString colour = "rec709";   // colours of the file, see ColourSpace.h
+    int depth = 8;               // bits per channel of the picture
+    bool sequence = false;       // numbered pictures; path is the first one
     double unitHeight = 0.5;     // 3D: half height of the object when its largest side is 1
+    // Position inside the file: numbered pictures carry no frame rate and are read at 25 per second.
+    double fileTime(double seconds) const { return sequence ? seconds * fps.value() / 25 : seconds; }
     QString soundInfo() const;   // "FLAC · 32 bit / 384 kHz"
     QString name() const;
     bool operator==(const MediaItem &) const = default;
@@ -60,6 +65,7 @@ struct Clip {
     bool bold = true, shadow = true;
     Grade grade;
     Key key;
+    Mask mask;
     Sound sound;
     Transition in_, out_;        // with the previous clip (or nothing), and at the end when alone
     std::vector<Tracker> trackers;
@@ -75,6 +81,7 @@ struct Clip {
 struct Track {
     QString id, name;
     bool video = true, muted = false, locked = false; // muted = hidden for video
+    bool subtitles = false;      // its titles can be saved as subtitles
     std::vector<Clip> clips;     // sorted by start, never overlapping
     bool operator==(const Track &) const = default;
 };
@@ -83,6 +90,7 @@ struct Project {
     int width = 1920, height = 1080;
     Rational fps{25, 1};
     int sampleRate = 48000;
+    bool hdr = false;            // Rec.2020 HLG instead of Rec.709
     std::vector<MediaItem> media;
     std::vector<Track> tracks;   // display order: top video track first, then audio
 

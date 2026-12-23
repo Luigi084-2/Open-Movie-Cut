@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "Compositor.h"
+#include "ColourSpace.h"
 #include "Glsl.h"
 #include <QPainter>
 #include <algorithm>
@@ -10,14 +11,19 @@
 namespace omc {
 namespace fx {
 
-struct Source { const uchar *bits = nullptr; int w = 0, h = 0; qsizetype stride = 0; bool clampEdges = true; };
+struct Source { const uchar *bits = nullptr; int w = 0, h = 0; qsizetype stride = 0; bool clampEdges = true, deep = false; };
 static thread_local Source t_a, t_b;
-static thread_local const float *t_params = nullptr, *t_lut = nullptr;
+static thread_local const float *t_params = nullptr, *t_lut = nullptr, *t_in = nullptr;
 
 static inline vec4 texel(const Source &s, int x, int y)
 {
     if (s.clampEdges) { x = std::clamp(x, 0, s.w - 1); y = std::clamp(y, 0, s.h - 1); }
     else if (x < 0 || y < 0 || x >= s.w || y >= s.h) return {};
+    if (s.deep) {
+        const auto *q = reinterpret_cast<const quint16 *>(s.bits + y * s.stride) + x * 4;
+        constexpr float k = 1.f / 65535.f;
+        return {float(q[0]) * k, float(q[1]) * k, float(q[2]) * k, float(q[3]) * k};
+    }
     const uchar *p = s.bits + y * s.stride + x * 4;
     constexpr float k = 1.f / 255.f;
     vec4 v; v.x = float(p[0]) * k; v.y = float(p[1]) * k; v.z = float(p[2]) * k; v.w = float(p[3]) * k;
@@ -40,6 +46,7 @@ static vec4 sB(vec2 u) { return bilinear(t_b, u.x * float(t_b.w), u.y * float(t_
 static vec2 halfPixel() { return t_a.w ? vec2(.5f / float(t_a.w), .5f / float(t_a.h)) : vec2(); }
 static inline float P(int i) { return t_params[i]; }
 static vec3 lutAt(int r, int g, int b) { const int n = int(P(23)); const float *p = t_lut + (r + n * (g + n * b)) * 3; return {p[0], p[1], p[2]}; }
+static vec3 inAt(int r, int g, int b) { const float *p = t_in + (r + 65 * (g + 65 * b)) * 3; return {p[0], p[1], p[2]}; }
 
 #if defined(_MSC_VER)
 #pragma warning(push)
@@ -62,6 +69,14 @@ static void put(uchar *d, vec4 c)
     const float v[4] = {c.x * 255.f + float(d[0]) * k, c.y * 255.f + float(d[1]) * k, c.z * 255.f + float(d[2]) * k, c.w * 255.f + float(d[3]) * k};
     for (int i = 0; i < 4; ++i) d[i] = uchar(std::min(255.f, v[i] + .5f));
 }
+static void put(quint16 *d, vec4 c)
+{
+    c = clamp(c, 0, 1);
+    const float k = 1.f - c.w;
+    const float v[4] = {c.x * 65535.f + float(d[0]) * k, c.y * 65535.f + float(d[1]) * k, c.z * 65535.f + float(d[2]) * k, c.w * 65535.f + float(d[3]) * k};
+    for (int i = 0; i < 4; ++i) d[i] = quint16(std::min(65535.f, v[i] + .5f));
+}
+static Source source(const QImage &i, bool clampEdges) { return {i.constBits(), i.width(), i.height(), i.bytesPerLine(), clampEdges, i.depth() == 64}; }
 } // namespace fx
 
 // Spreads rows over every core.
@@ -81,29 +96,34 @@ class CpuCompositor : public Compositor {
 public:
     QString name() const override { return "CPU"; }
 
-    QImage compose(QSize size, const std::vector<Item> &items) override
+    QImage compose(QSize size, const std::vector<Item> &items, const Finish &o) override
     {
-        QImage out(size, QImage::Format_RGBA8888_Premultiplied);
+        const bool deep = o.deep || o.view;
+        const auto format = deep ? QImage::Format_RGBA64_Premultiplied : QImage::Format_RGBA8888_Premultiplied;
+        QImage out(size, format);
         if (out.isNull()) return out;
-        out.fill(Qt::black);
+        out.fill(deep ? Qt::transparent : Qt::black);
         for (auto &i : items) {
             if (i.transition < 0) { draw(out, i.a); continue; }
-            QImage a(size, QImage::Format_RGBA8888_Premultiplied), b(size, QImage::Format_RGBA8888_Premultiplied);
+            QImage a(size, format), b(size, format);
             if (a.isNull() || b.isNull()) return {};
             a.fill(Qt::transparent); b.fill(Qt::transparent);
             draw(a, i.a); draw(b, i.b);
-            const fx::Source sa{a.constBits(), a.width(), a.height(), a.bytesPerLine(), false}, sb{b.constBits(), b.width(), b.height(), b.bytesPerLine(), false};
+            const fx::Source sa = fx::source(a, false), sb = fx::source(b, false);
             uchar *bits = out.bits();
             const auto stride = out.bytesPerLine();
             const float asp = float(size.width()) / float(size.height());
             parallelRows(0, size.height(), [&](int y) {
                 fx::t_a = sa; fx::t_b = sb;
                 uchar *d = bits + y * stride;
-                for (int x = 0; x < size.width(); ++x, d += 4)
-                    fx::put(d, fx::transition(i.transition, i.progress, fx::vec2((float(x) + .5f) / float(size.width()), (float(y) + .5f) / float(size.height())), fx::vec2(i.dx, i.dy), asp));
+                for (int x = 0; x < size.width(); ++x, d += deep ? 8 : 4) {
+                    const fx::vec4 c = fx::transition(i.transition, i.progress, fx::vec2((float(x) + .5f) / float(size.width()), (float(y) + .5f) / float(size.height())), fx::vec2(i.dx, i.dy), asp);
+                    if (deep) fx::put(reinterpret_cast<quint16 *>(d), c); else fx::put(d, c);
+                }
             });
         }
-        return out;
+        if (o.view) out = applyLut(out, *o.view, true);
+        return o.deep || !deep ? out : out.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
     }
 
 private:
@@ -159,16 +179,19 @@ private:
         const QRect box = l.toOutput.mapRect(QRectF(l.image.rect())).toAlignedRect().adjusted(-1, -1, 1, 1).intersected(out.rect());
         const float m11 = float(inv.m11()), m21 = float(inv.m21()), m12 = float(inv.m12()), m22 = float(inv.m22()), dx = float(inv.dx()), dy = float(inv.dy());
         const float sx = std::hypot(m11, m21), sy = std::hypot(m12, m22), w = float(l.image.width()), h = float(l.image.height());
-        const fx::Source src{l.image.constBits(), l.image.width(), l.image.height(), l.image.bytesPerLine(), true};
+        const fx::Source src = fx::source(l.image, true);
+        const bool deep = out.depth() == 64;
         uchar *bits = out.bits();
         const auto stride = out.bytesPerLine();
         parallelRows(box.top(), box.bottom() + 1, [&](int y) {
-            fx::t_a = src; fx::t_params = params.data(); fx::t_lut = lut ? lut->data() : nullptr;
-            uchar *d = bits + y * stride + box.left() * 4;
-            for (int x = box.left(); x <= box.right(); ++x, d += 4) {
+            fx::t_a = src; fx::t_params = params.data(); fx::t_lut = lut ? lut->data() : nullptr; fx::t_in = l.input ? l.input->data() : nullptr;
+            uchar *d = bits + y * stride + box.left() * (deep ? 8 : 4);
+            for (int x = box.left(); x <= box.right(); ++x, d += deep ? 8 : 4) {
                 const float qx = float(x) + .5f, qy = float(y) + .5f, ex = m11 * qx + m21 * qy + dx, ey = m12 * qx + m22 * qy + dy;
                 const float cover = std::clamp(std::min(ex, w - ex) / sx + .5f, 0.f, 1.f) * std::clamp(std::min(ey, h - ey) / sy + .5f, 0.f, 1.f);
-                if (cover > 0) fx::put(d, fx::shadeLayer(fx::vec2(ex, ey), fx::vec2(w, h)) * (l.opacity * cover));
+                if (cover <= 0) continue;
+                const fx::vec4 c = fx::shadeLayer(fx::vec2(ex, ey), fx::vec2(w, h)) * (l.opacity * cover);
+                if (deep) fx::put(reinterpret_cast<quint16 *>(d), c); else fx::put(d, c);
             }
         });
     }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "core/Document.h"
 #include "core/Edit.h"
+#include "core/Subtitles.h"
 #include "engine/Exporter.h"
 #include "engine/Playback.h"
 #include "media/AudioMixer.h"
@@ -8,6 +9,7 @@
 #include "media/Mesh.h"
 #include "media/Proxies.h"
 #include "media/SoundFx.h"
+#include "render/ColourSpace.h"
 #include "render/FrameRenderer.h"
 #include "render/Layout.h"
 #include "track/ObjectTracker.h"
@@ -280,14 +282,14 @@ private slots:
     void colourGrading()
     {
         Clip c;
-        QVERIFY(effectParams(c, {320, 180}, 0, 0, 0).empty()); // untouched clips take the fast path
+        QVERIFY(effectParams(c, {320, 180}, 0, 0).empty()); // untouched clips take the fast path
         auto cpu = Compositor::createCpu();
         auto gpu = Compositor::createVulkan();
         const QImage src = sample(false);
         QImage sheet(5 * 200, 4 * 130, QImage::Format_RGB32); sheet.fill(Qt::black); QPainter sp(&sheet); int n = 0;
         auto run = [&](Compositor &k, const Grade &g) {
             c.grade = g; const auto lut = loadLut(g.lut);
-            std::vector<Item> l(1); l[0].a.image = src; l[0].a.lut = lut; l[0].a.params = effectParams(c, src.size(), 0, 3, lutSize(lut.get()));
+            std::vector<Item> l(1); l[0].a.image = src; l[0].a.lut = lut; l[0].a.params = effectParams(c, src.size(), 3, lutSize(lut.get()));
             return k.compose({320, 180}, l);
         };
         for (auto &l : looks()) {
@@ -744,7 +746,7 @@ private slots:
         for (int x = 0; x < 64; ++x) im.setPixelColor(x, 2, QColor(0, 120, 44)); // a shadow on the background
         Clip c; c.key.on = true;
         Layer red; red.image = QImage(64, 64, QImage::Format_RGBA8888_Premultiplied); red.image.fill(Qt::red);
-        Layer l; l.image = im; l.params = effectParams(c, {64, 64}, 0, 0, 0);
+        Layer l; l.image = im; l.params = effectParams(c, {64, 64}, 0, 0);
         for (auto &comp : {std::shared_ptr<Compositor>(Compositor::createCpu()), std::shared_ptr<Compositor>(Compositor::createVulkan())}) {
             if (!comp) continue;
             const QImage o = comp->compose({64, 64}, {{red, {}}, {l, {}}});
@@ -1079,6 +1081,290 @@ private slots:
         double sum = 0;
         for (int y = 0; y < 180; ++y) for (int x = 0; x < 320 * 4; ++x) sum += qAbs(int(g.constScanLine(y)[x]) - int(h.constScanLine(y)[x]));
         QVERIFY2(sum / (320 * 180 * 4) < 1.0, qPrintable(QString::number(sum / (320 * 180 * 4))));
+    }
+    // ---------------------------------------------------------------- cinema picture (0.5)
+
+    static QByteArray tool(const char *name, const QStringList &a) { QProcess p; p.start(name, a); p.waitForFinished(60000); return p.readAllStandardOutput() + p.readAllStandardError(); }
+    static bool run(const QStringList &a) { return QProcess::execute("ffmpeg", QStringList{"-v", "error", "-y"} + a) == 0; }
+    static int levels(const QImage &im) // different greys along the middle row
+    {
+        QSet<int> s;
+        for (int x = 0; x < im.width(); ++x) s << int(im.pixelColor(x, im.height() / 2).rgba64().green());
+        return int(s.size());
+    }
+
+    void cameraColours()
+    {
+        // Values computed by another program (the Python library colour-science 0.4).
+        const struct { const char *id; double in[3], signal[3]; } t[] = {
+            {"slog3cine", {.5, .45, .4}, {.72017823, .49736463, .34326285}}, {"vlog", {.5, .45, .4}, {.7152117, .4592156, .32753398}},
+            {"applelog", {.5, .45, .4}, {.48802017, .32609546, .246276}}, {"logc3", {.4, .42, .45}, {.38828154, .45767741, .57685623}}};
+        for (auto &k : t) {
+            double o[3]; convertColour(k.id, false, k.in, o);
+            for (int i = 0; i < 3; ++i) QVERIFY2(std::abs(o[i] - k.signal[i]) < 0.0005, qPrintable(QString("%1 %2: %3 instead of %4").arg(k.id).arg(i).arg(o[i]).arg(k.signal[i])));
+        }
+        const struct { const char *id; double at0, at02, at06, at1; } c[] = {
+            {"slog3", -.0140237, .01851309, 1.036797, 38.42093}, {"vlog", -.02232143, .01371964, 1.008521, 46.08553}, {"logc3", -.01729042, .02255701, 1.317608, 55.07958},
+            {"logc4", -.018057, .06153444, 6.481584, 469.8}, {"clog2", -.0147269, .01838207, 1.293976, 59.2345}, {"clog3", -.07381334, .03763672, 1.139524, 14.6683},
+            {"dlog", -.01541909, .02117639, 1.150242, 41.99939}, {"flog", -.01063049, .01780782, .4872885, 7.281325}, {"flog2", -.01055337, .02023324, 1.351679, 58.25087},
+            {"nlog", -.0075, .02368723, .9659273, 14.78086}, {"applelog", -.05641088, .008623589, .4594768, 12.0}, {"log3g10", -.01, .03355519, 3.018511, 184.3223},
+            {"bmd5", -.0111625, .01695816, 2.231434, 222.8609}, {"linear", -.006916878, .01345233, 1.731473, 222.8609}};
+        for (auto &k : c) {
+            const double want[4] = {k.at0, k.at02, k.at06, k.at1}, v[4] = {0, .2, .6, 1};
+            for (int i = 0; i < 4; ++i) { const double got = cameraToLinear(k.id, v[i]); QVERIFY2(std::abs(got - want[i]) < 1e-3 * std::max(.05, std::abs(want[i])), qPrintable(QString("%1(%2) = %3 instead of %4").arg(k.id).arg(v[i]).arg(got).arg(want[i]))); }
+        }
+        // Every source: neutral stays neutral, brighter stays brighter, nothing leaves 0..1.
+        for (auto &d : sourceColours()) for (bool hdr : {false, true}) {
+            double last = -1;
+            for (double v = 0; v <= 1.0001; v += 1.0 / 64) {
+                const double in[3] = {v, v, v}; double o[3];
+                convertColour(d.id, hdr, in, o);
+                QVERIFY2(std::abs(o[0] - o[1]) < 2e-3 && std::abs(o[2] - o[1]) < 2e-3, d.id);
+                QVERIFY2(o[1] >= last - 1e-9 && o[1] >= 0 && o[1] <= 1, d.id);
+                last = o[1];
+            }
+            QVERIFY2(last > (hdr && QString(d.id) == "rec709" ? 0.74 : 0.9), qPrintable(QString("%1 %2").arg(d.id).arg(last)));
+        }
+        // Impossible colours keep their hue: no black hole, no red turning to magenta.
+        const struct { double in[3]; int strongest, weakest; } hues[] = {{{1, 0, 0}, 0, 1}, {{0, 1, 0}, 1, 0}, {{0, 0, 1}, 2, -1}};
+        for (auto &d : sourceColours()) for (auto &k : hues) for (bool hdr : {false, true}) {
+            double o[3]; convertColour(d.id, hdr, k.in, o);
+            for (int i = 0; i < 3; ++i) QVERIFY2(o[k.strongest] >= o[i], d.id);
+            QVERIFY2(o[k.strongest] > 0.2, d.id); // blue is the darkest of the primaries
+            if (k.weakest >= 0 && !hdr) QVERIFY2(o[k.weakest] < 0.3, d.id);
+        }
+        // White of a standard picture in HDR: 203 cd/m2, that is 75 % in HLG and 58 % in PQ (BT.2408).
+        const double white[3] = {1, 1, 1}; double h[3]; convertColour("rec709", true, white, h);
+        QVERIFY2(std::abs(h[1] - 0.75) < 0.003, qPrintable(QString::number(h[1])));
+        QImage im(1, 1, QImage::Format_RGBA64_Premultiplied); im.setPixelColor(0, 0, QColor::fromRgbF(float(h[0]), float(h[1]), float(h[2])));
+        const double pq = applyLut(im, *viewLut(View::Pq)).pixelColor(0, 0).greenF();
+        QVERIFY2(std::abs(pq - 0.5807) < 0.003, qPrintable(QString::number(pq)));
+    }
+
+    void tenBitPicture()
+    {
+        // A dark ramp over 1024 pixels: 8 bits only have about 50 steps to draw it.
+        QVERIFY(run({"-f", "lavfi", "-i", "color=black:s=1024x64:r=25:d=1,format=yuv420p10le,geq=lum='64+X/5':cb=512:cr=512,setparams=range=tv:colorspace=bt709", "-c:v", "libx265", "-x265-params", "lossless=1:log-level=error", file("ramp10.mp4")}));
+        const MediaItem m = probe(file("ramp10.mp4"));
+        QCOMPARE(m.depth, 10); QCOMPARE(m.colour, QString("rec709"));
+        VideoDecoder d(m.path);
+        QVERIFY(levels(d.frameAt(0, {1024, 64})) < 70);
+        QVERIFY(levels(d.frameAt(0, {1024, 64}, true)) > 190);
+        // Vivid colours come out the same in 8 and 16 bits, whatever the sampling of the chroma.
+        for (const char *fmt : {"yuv420p10le", "yuv422p10le", "yuv444p12le"}) {
+            QVERIFY(run({"-f", "lavfi", "-i", "testsrc2=s=1280x720:r=25:d=0.1", "-vf", QString("scale=out_color_matrix=bt709:out_range=tv,format=%1").arg(fmt), "-c:v", "ffv1", file("vivid.mkv")}));
+            VideoDecoder v(file("vivid.mkv"));
+            const QImage a = v.frameAt(0, {1280, 720}), b = v.frameAt(0, {1280, 720}, true), h = v.frameAt(0, {640, 360}, true);
+            QCOMPARE(b.depth(), 64);
+            for (int k = 0; k < 6; ++k) {
+                const QColor x = a.pixelColor(106 + 213 * k, 420), y = b.pixelColor(106 + 213 * k, 420), z = h.pixelColor(53 + 106 * k, 210);
+                QVERIFY2(std::abs(x.red() - y.red()) + std::abs(x.green() - y.green()) + std::abs(x.blue() - y.blue()) < 7, qPrintable(QString("%1 %2: %3 %4").arg(fmt).arg(k).arg(x.name(), y.name())));
+                QVERIFY2(std::abs(x.red() - z.red()) + std::abs(x.green() - z.green()) + std::abs(x.blue() - z.blue()) < 7, qPrintable(QString("%1 %2: %3 %4").arg(fmt).arg(k).arg(x.name(), z.name())));
+            }
+        }
+        qputenv("OMC_VULKAN_SOFTWARE", "1");
+        Project p = Project::createDefault(); p.width = 1024; p.height = 64; p.media.push_back(m);
+        const auto ids = edit::addMedia(p, m.id, 0);
+        p.findClip(ids[0])->grade.exposure = 1;
+        QImage pictures[2];
+        for (int gpu = 0; gpu < 2; ++gpu) {
+            auto c = gpu ? Compositor::createVulkan() : Compositor::createCpu();
+            if (!c) break;
+            FrameRenderer r(std::move(c));
+            r.setDeep(true);
+            pictures[gpu] = r.compose({1024, 64}, r.gather(p, 0, {1024, 64}), {true, nullptr});
+            QCOMPARE(pictures[gpu].depth(), 64);
+            QVERIFY2(levels(pictures[gpu]) > 190, qPrintable(QString::number(levels(pictures[gpu]))));
+        }
+        if (!pictures[1].isNull()) for (int x = 0; x < 1024; ++x) QVERIFY(std::abs(pictures[0].pixelColor(x, 30).greenF() - pictures[1].pixelColor(x, 30).greenF()) < 0.002);
+    }
+
+    void deepVulkanMatchesCpu()
+    {
+        qputenv("OMC_VULKAN_SOFTWARE", "1");
+        auto gpu = Compositor::createVulkan(), cpu = Compositor::createCpu();
+        if (!gpu) QSKIP("no Vulkan driver");
+        std::vector<Item> l(3);
+        l[0].a.image = sample(false).convertToFormat(QImage::Format_RGBA64_Premultiplied); l[0].a.input = inputLut("slog3cine", true); // 16 bits, camera colours
+        l[1].a.image = sample(true); l[1].a.toOutput = QTransform::fromTranslate(100, 60);                                             // 8 bits over it
+        Clip c; c.grade.denoise = 0.5; c.grade.contrast = 0.3; c.mask = {MaskShape::Ellipse, .5, .5, .6, .7, 25, .3, false, false, {}};
+        l[1].a.params = effectParams(c, {320, 180}, 0, 0);
+        l[0].a.params = effectParams(Project(), Clip(), {320, 180}, 0, 0, true);
+        l[2].a.image = sample(false); l[2].b.image = sample(true); l[2].transition = findTransition("dissolve")->shader; l[2].progress = 0.5f; l[2].a.opacity = l[2].b.opacity = 0.4f;
+        for (const Finish &f : {Finish{true, nullptr}, Finish{false, viewLut(View::Sdr)}, Finish{true, viewLut(View::Pq)}}) {
+            const QImage g = gpu->compose({320, 180}, l, f), h = cpu->compose({320, 180}, l, f);
+            QCOMPARE(g.depth(), f.deep ? 64 : 32); QCOMPARE(h.depth(), g.depth());
+            double sum = 0;
+            for (int y = 0; y < 180; ++y) for (int x = 0; x < 320; ++x) { const QColor a = g.pixelColor(x, y), b = h.pixelColor(x, y); sum += std::abs(a.redF() - b.redF()) + std::abs(a.greenF() - b.greenF()) + std::abs(a.blueF() - b.blueF()); }
+            QVERIFY2(sum / (320 * 180 * 3) < 0.004, qPrintable(QString::number(sum / (320 * 180 * 3))));
+        }
+        const QImage nothing = gpu->compose({16, 16}, {}, {false, viewLut(View::Sdr)});
+        QVERIFY(qGray(nothing.pixel(5, 5)) == 0); QCOMPARE(qAlpha(nothing.pixel(5, 5)), 255);
+    }
+
+    void tenBitAndHdrExport_data()
+    {
+        QTest::addColumn<QString>("encoder"); QTest::addColumn<QString>("name"); QTest::addColumn<QString>("range"); QTest::addColumn<QString>("format"); QTest::addColumn<QString>("transfer"); QTest::addColumn<double>("grey");
+        // grey: luma expected for a 50 % grey, by the published formulas (BT.709, BT.2100, BT.2408).
+        QTest::newRow("h265 sdr") << "libx265" << "t.mp4" << "sdr" << "yuv420p10le" << "bt709" << 0.5;
+        QTest::newRow("h265 hlg") << "libx265" << "h.mp4" << "hlg" << "yuv420p10le" << "arib-std-b67" << 0.0;
+        QTest::newRow("h265 pq") << "libx265" << "p.mp4" << "pq" << "yuv420p10le" << "smpte2084" << 0.0;
+        QTest::newRow("av1 pq") << "libsvtav1" << "a.mkv" << "pq" << "yuv420p10le" << "smpte2084" << 0.0;
+        QTest::newRow("prores") << "prores_hq" << "r.mov" << "sdr" << "yuv422p10le" << "bt709" << 0.5;
+        QTest::newRow("prores 4444 hlg") << "prores_4444" << "q.mov" << "hlg" << "yuva444p1" << "arib-std-b67" << 0.0;
+        QTest::newRow("dnxhr") << "dnxhr_hqx" << "d.mov" << "sdr" << "yuv422p10le" << "bt709" << 0.5;
+        QTest::newRow("h264 from hdr") << "libx264" << "s.mp4" << "hlg" << "yuv420p" << "bt709" << 0.5;
+    }
+    void tenBitAndHdrExport()
+    {
+        QFETCH(QString, encoder); QFETCH(QString, name); QFETCH(QString, range); QFETCH(QString, format); QFETCH(QString, transfer); QFETCH(double, grey);
+        QImage g(64, 64, QImage::Format_RGB32); g.fill(QColor(128, 128, 128)); QVERIFY(g.save(file("grey.png")));
+        Project p = Project::createDefault(); p.width = 320; p.height = 192; p.hdr = grey == 0.0 || encoder == "libx264";
+        p.media.push_back(probe(file("grey.png")));
+        const auto ids = edit::addMedia(p, p.media[0].id, 0);
+        p.findClip(ids[0])->length = 10; p.findClip(ids[0])->scale = 4;
+        ExportSettings s; s.path = m_dir.filePath(name); s.encoder = encoder; s.width = 320; s.height = 192; s.depth = 10; s.range = range; s.quality = 14;
+        Exporter x; QString e;
+        QVERIFY2(x.run(p, s, &e), qPrintable(e));
+        const QString info = tool("ffmpeg", {"-hide_banner", "-i", s.path});
+        QVERIFY2(info.contains(format) && info.contains(transfer), qPrintable(info));
+        if (range == "pq") QVERIFY2(info.contains("Mastering") || tool("ffmpeg", {"-hide_banner", "-i", s.path, "-frames:v", "1", "-vf", "showinfo", "-f", "null", "-"}).contains("astering"), qPrintable(info));
+        // Read back by FFmpeg alone: the luma of the picture.
+        QVERIFY(run({"-i", s.path, "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "gray16le", file("raw")}));
+        QFile f(file("raw")); QVERIFY(f.open(QIODevice::ReadOnly));
+        const QByteArray b = f.readAll(); QCOMPARE(b.size(), 320 * 192 * 2);
+        const double y = reinterpret_cast<const quint16 *>(b.constData())[320 * 96 + 160] / 65535.0;
+        // SDR grey of 50.2 %: 0.1912 of the light, 38.8 cd/m2 when white is 203.
+        const double nits = 203 * std::pow(128 / 255.0, 2.4), sceneLight = std::pow(nits / 1000, 1 / 1.2), m = std::pow(nits / 10000, 0.1593017578125);
+        const double hlg = std::sqrt(3 * sceneLight) <= 0.5 ? std::sqrt(3 * sceneLight) : 0.17883277 * std::log(12 * sceneLight - 0.28466892) + 0.55991073, pq = std::pow((0.8359375 + 18.8515625 * m) / (1 + 18.6875 * m), 78.84375);
+        const double signal = grey > 0 ? 128 / 255.0 : range == "pq" ? pq : hlg;
+        const double want = y > 0 ? (16 + 219 * signal) / 256 : 0, full = signal; // gray16 keeps or expands the range, depending on the version
+        QVERIFY2(std::min(std::abs(y - want), std::abs(y - full)) < 0.008, qPrintable(QString("%1, expected %2 (or %3)").arg(y).arg(want).arg(full)));
+    }
+
+    void vividColoursSurviveExport()
+    {
+        QVERIFY(run({"-f", "lavfi", "-i", "testsrc2=s=1280x720:r=25:d=0.2", "-vf", "scale=out_color_matrix=bt709:out_range=tv,format=yuv422p10le", "-c:v", "ffv1", file("bars.mkv")}));
+        const MediaItem m = probe(file("bars.mkv"));
+        const QImage ref = VideoDecoder(m.path).frameAt(0, {1280, 720});
+        for (const QString &enc : {QString("prores_hq"), QString("libx265"), QString("libx264")}) for (bool hdr : {false, true}) {
+            Project p = Project::createDefault(); p.width = 1280; p.height = 720; p.hdr = hdr; p.media.push_back(m); edit::addMedia(p, m.id, 0);
+            ExportSettings s; s.path = file("bars.mov"); s.encoder = enc; s.width = 1280; s.height = 720; s.depth = 10; s.range = "hlg"; s.quality = 12;
+            Exporter x; QString e; QVERIFY2(x.run(p, s, &e), qPrintable(e));
+            const MediaItem back = probe(s.path);
+            QCOMPARE(back.colour, QString(hdr && enc != "libx264" ? "hlg" : "rec709"));
+            QImage im = VideoDecoder(s.path).frameAt(0, {1280, 720}, true);
+            if (const auto t = inputLut(back.colour, false)) im = applyLut(im, *t);
+            for (int k = 0; k < 6; ++k) {
+                const QColor a = ref.pixelColor(106 + 213 * k, 420), b = im.pixelColor(106 + 213 * k, 420);
+                const int limit = hdr ? 32 : 5; // there and back: HDR rolls the highlights off, on purpose
+                QVERIFY2(std::abs(a.red() - b.red()) <= limit && std::abs(a.green() - b.green()) <= limit && std::abs(a.blue() - b.blue()) <= limit, qPrintable(QString("%1 hdr %2 bar %3: %4 became %5").arg(enc).arg(hdr).arg(k).arg(a.name(), b.name())));
+            }
+        }
+    }
+
+    void pictureSequences()
+    {
+        // Light above white must survive: the right half is 4 times brighter than paper.
+        QDir(m_dir.path()).mkdir("render 100%");
+        const QString dir = m_dir.filePath("render 100%/");
+        QVERIFY(run({"-f", "lavfi", "-i", "color=black:s=64x48:r=25:d=0.4,format=gbrpf32le,geq=r='if(gt(X,31),4,0.18)':g='if(gt(X,31),4,0.18)':b='N/10'", "-start_number", "8", QString(dir).replace('%', "%%") + "shot.%04d.exr"}));
+        int n = 0;
+        QCOMPARE(sequenceStart(dir + "shot.0011.exr", &n), dir + "shot.0008.exr"); QCOMPARE(n, 10);
+        MediaItem m; QString e;
+        QVERIFY2(probeSequence(dir + "shot.0012.exr", {24, 1}, m, &e), qPrintable(e));
+        QCOMPARE(QSize(m.width, m.height), QSize(64, 48)); QCOMPARE(m.colour, QString("linear")); QVERIFY(std::abs(m.duration - 10 / 24.0) < 1e-6); QVERIFY(m.sequence);
+        Project p = Project::createDefault(); p.width = 64; p.height = 48; p.fps = {24, 1}; p.media.push_back(m);
+        const auto ids = edit::addMedia(p, m.id, 0);
+        QCOMPARE(p.duration(), int64_t(10));
+        FrameRenderer r(Compositor::createCpu());
+        double last = -1;
+        for (int64_t i = 0; i < 10; ++i) { // each picture at its own place, blue goes up
+            const QImage im = r.render(p, i, {64, 48});
+            QVERIFY2(std::abs(im.pixelColor(10, 20).red() - 0.409 * 255) < 6, qPrintable(im.pixelColor(10, 20).name())); // middle grey
+            QVERIFY(im.pixelColor(50, 20).red() > 235);
+            QVERIFY2(im.pixelColor(10, 20).blue() > last || i > 8, qPrintable(QString("%1: %2 after %3").arg(i).arg(im.pixelColor(10, 20).blue()).arg(last)));
+            last = im.pixelColor(10, 20).blue();
+        }
+        p.findClip(ids[0])->grade.exposure = 0;
+        // Alone, it is a still.
+        const MediaItem one = probe(dir + "shot.0010.exr");
+        QCOMPARE(int(one.kind), int(MediaKind::Image)); QCOMPARE(QSize(one.width, one.height), QSize(64, 48)); QCOMPARE(one.colour, QString("linear"));
+        QVERIFY(!loadStill(one.path, 4096).isNull());
+        QVERIFY(sequenceStart(file("grey.png")).isEmpty());
+        // The project remembers it.
+        Project q; QVERIFY2(Project::fromJson(p.toJson(), q, &e), qPrintable(e)); QCOMPARE(q, p);
+    }
+
+    void masks()
+    {
+        Clip c; c.length = 100; c.grade.exposure = -6; c.mask = {MaskShape::Rectangle, .25, .5, .3, .4, 0, 0, false, true, {}};
+        auto draw = [&] {
+            std::vector<Item> l(1); l[0].a.image = QImage(320, 180, QImage::Format_RGBA8888_Premultiplied); l[0].a.image.fill(QColor(200, 200, 200));
+            l[0].a.params = effectParams(c, {320, 180}, 0, 0);
+            return Compositor::createCpu()->compose({320, 180}, l);
+        };
+        QImage i = draw();
+        QVERIFY(i.pixelColor(80, 90).red() < 60); QCOMPARE(i.pixelColor(200, 90).red(), 200); QCOMPARE(i.pixelColor(80, 40).red(), 200);
+        c.mask.invert = true; i = draw(); QCOMPARE(i.pixelColor(80, 90).red(), 200); QVERIFY(i.pixelColor(200, 90).red() < 60);
+        c.mask.invert = false; c.mask.colourOnly = false; c.grade = {}; i = draw(); QCOMPARE(i.pixelColor(80, 90).red(), 200); QCOMPARE(i.pixelColor(200, 90).red(), 0);
+        c.mask.shape = MaskShape::Ellipse; i = draw(); QCOMPARE(i.pixelColor(80, 90).red(), 200); QCOMPARE(i.pixelColor(35, 57).red(), 0); // the corner of the box is out
+        // Follows an object: same place on it, and back again for the mouse.
+        auto m = std::make_shared<Motion>(); m->fps = 25; for (int k = 0; k < 100; ++k) m->points.push_back({.2 + k * .005, .5, .1 + k * .001, .1 + k * .001, 0});
+        c.trackers.push_back({"t", "face", m}); c.mask.followId = "t"; c.mask.x = .25;
+        Project p; const Mask at = maskAt(p, c, 50);
+        QVERIFY(std::abs(at.x - (.45 + .05 * 1.5)) < 1e-6); QVERIFY(std::abs(at.w - .45) < 1e-6);
+        const Mask back = maskFromFrame(p, c, 50, at); QVERIFY(std::abs(back.x - .25) < 1e-9 && std::abs(back.w - .3) < 1e-9);
+    }
+
+    void noiseReduction()
+    {
+        QImage im(320, 180, QImage::Format_RGBA8888_Premultiplied);
+        std::srand(1);
+        for (int y = 0; y < 180; ++y) for (int x = 0; x < 320; ++x) { auto n = [] { return std::rand() % 31 - 15; }; const int v = x < 160 ? 80 : 180; im.setPixelColor(x, y, QColor(v + n(), v + n(), v + n())); }
+        auto spread = [](const QImage &i) { double a = 0, b = 0; int n = 0; for (int y = 20; y < 160; ++y) for (int x = 20; x < 140; ++x, ++n) { const double v = i.pixelColor(x, y).green(); a += v; b += v * v; } a /= n; return std::sqrt(b / n - a * a); };
+        Clip c; c.grade.denoise = 0.6;
+        std::vector<Item> l(1); l[0].a.image = im; l[0].a.params = effectParams(c, {320, 180}, 0, 0);
+        const QImage o = Compositor::createCpu()->compose({320, 180}, l);
+        QVERIFY2(spread(o) < spread(im) * 0.3, qPrintable(QString("%1 -> %2").arg(spread(im)).arg(spread(o))));
+        double left = 0, right = 0; for (int y = 40; y < 140; ++y) { left += o.pixelColor(157, y).green(); right += o.pixelColor(162, y).green(); }
+        QVERIFY2(right - left > 9000, qPrintable(QString::number(right - left))); // the edge is still sharp: 90 of the 100 levels within 5 pixels
+    }
+
+    void subtitles()
+    {
+        const auto a = parseSubtitles("\xEF\xBB\xBF" "1\r\n00:00:01,000 --> 00:00:02,500\r\n<i>Bonjour</i> \xC3\xA0 tous\r\n2\u00e9\r\n\r\n3\r\n00:01:00,040 --> 00:01:03,000 X1:1\r\n{\\an8}Tom &amp; L\xC3\xA9o\r\n");
+        QCOMPARE(a.size(), size_t(2)); QCOMPARE(a[0].from, 1.0); QCOMPARE(a[0].to, 2.5); QVERIFY(a[0].text.startsWith(QString::fromUtf8("Bonjour \xC3\xA0 tous"))); QCOMPARE(a[1].text, QString::fromUtf8("Tom & L\xC3\xA9o"));
+        const auto v = parseSubtitles("WEBVTT\n\nNOTE x\n\nid\n00:01.200 --> 00:02.000 align:start\nHello\n00:03.000 --> 00:04.000\nWorld");
+        QCOMPARE(v.size(), size_t(2)); QCOMPARE(v[0].from, 1.2); QCOMPARE(v[0].text, QString("Hello"));
+        QCOMPARE(parseSubtitles("1\n00:00:01,000 --> 00:00:02,000\nd\xE9j\xE0\n")[0].text, QString::fromUtf8("d\xC3\xA9j\xC3\xA0")); // old Windows file
+        QVERIFY(parseSubtitles("nothing").empty()); QCOMPARE(parseSubtitles(toSrt(a)), a);
+        Project p = Project::createDefault(); p.media.push_back(probe(file("count.mp4"))); edit::addMedia(p, p.media[0].id, 0);
+        p.width = 320; p.height = 180;
+        QCOMPARE(addSubtitles(p, {{1, 2, "Hello"}, {1.9, 3, "World"}}, "Subtitles").size(), 2); // overlapping ones are put one after the other
+        checkSane(p);
+        const auto back = subtitlesOf(p); QCOMPARE(back.size(), size_t(2)); QCOMPARE(back[0].from, 1.0); QCOMPARE(back[1].from, 2.0); QCOMPARE(back[1].to, 3.0);
+        Project q; QString e; QVERIFY(Project::fromJson(p.toJson(), q, &e)); QCOMPARE(subtitlesOf(q).size(), size_t(2));
+        // Burnt in, or beside the movie. The part exported starts at zero.
+        for (bool apart : {false, true}) {
+            ExportSettings s; s.path = file(apart ? "apart.mp4" : "burnt.mp4"); s.width = 320; s.height = 180; s.subtitleFile = apart; s.from = 12; s.to = 75;
+            Exporter x; QVERIFY2(x.run(p, s, &e), qPrintable(e));
+            const QImage im = VideoDecoder(s.path).frameAt(1.0, {320, 180});
+            int white = 0; for (int y = 140; y < 178; ++y) for (int k = 0; k < 320; ++k) white += im.pixelColor(k, y).green() > 200;
+            QVERIFY2(apart ? white == 0 : white > 15, qPrintable(QString::number(white)));
+        }
+        QFile f(file("apart.srt")); QVERIFY(f.open(QIODevice::ReadOnly)); const auto w = parseSubtitles(f.readAll());
+        QCOMPARE(w.size(), size_t(2)); QVERIFY(std::abs(w[0].from - 0.52) < 0.002); QVERIFY(!QFileInfo::exists(file("burnt.srt")));
+    }
+
+    void gpuDecodingFallsBack()
+    {
+        setGpuDecoding(true); // no usable card on the test machines: same pictures, from the processor
+        VideoDecoder d(file("count.mp4"));
+        setGpuDecoding(false);
+        VideoDecoder ref(file("count.mp4"));
+        QVERIFY(d.valid());
+        for (double t : {0.0, 2.0, 0.4}) QCOMPARE(qGray(d.frameAt(t, {320, 180}).pixel(9, 9)), qGray(ref.frameAt(t, {320, 180}).pixel(9, 9)));
     }
 };
 

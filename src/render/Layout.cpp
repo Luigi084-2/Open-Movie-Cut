@@ -45,6 +45,8 @@ static QTransform basic(const Project &p, const Clip &c, QSizeF im, QSize out)
     t.rotate(c.rotation);
     t.scale(kx, ky);
     t.translate(-im.width() / 2, -im.height() / 2);
+    // A title drawn at its final size stays sharp only on whole pixels.
+    if (c.kind == ClipKind::Title && c.rotation == 0 && c.followId.isEmpty() && std::abs(kx - 1) < 1e-9) t = QTransform::fromTranslate(std::round(t.dx()), std::round(t.dy()));
     return t;
 }
 
@@ -77,15 +79,30 @@ QTransform placement(const Project &p, const Clip &c, QSizeF im, QSize out, int6
     return t * m;
 }
 
-std::vector<float> effectParams(const Clip &c, QSizeF im, double sec, int64_t frame, int lutN)
+static Mask moveMask(const Project &p, const Clip &c, int64_t f, Mask m, bool back)
 {
+    for (auto &k : c.trackers) {
+        if (k.id != m.followId || !k.motion || k.motion->points.empty()) continue;
+        const auto a = k.motion->at(sourceSeconds(p, c, back ? f : c.start)), b = k.motion->at(sourceSeconds(p, c, back ? c.start : f));
+        const double kx = a.w > 0 ? b.w / a.w : 1, ky = a.h > 0 ? b.h / a.h : 1;
+        m.x = b.x + (m.x - a.x) * kx; m.y = b.y + (m.y - a.y) * ky; m.w *= kx; m.h *= ky;
+        m.rotation += (b.rotation - a.rotation) * 180 / 3.14159265358979;
+    }
+    return m;
+}
+Mask maskAt(const Project &p, const Clip &c, int64_t f) { return moveMask(p, c, f, c.mask, false); }
+Mask maskFromFrame(const Project &p, const Clip &c, int64_t f, Mask m) { return moveMask(p, c, f, std::move(m), true); }
+
+std::vector<float> effectParams(const Project &p, const Clip &c, QSizeF im, int64_t frame, int lutN, bool convert)
+{
+    const double sec = sourceSeconds(p, c, frame);
     int masks = 0;
     for (auto &t : c.trackers) masks += t.hide != Hide::None && t.motion && !t.motion->points.empty();
     const Grade &g = c.grade;
-    if (!masks && g.neutral() && !c.key.on) return {};
+    if (!masks && g.neutral() && !c.key.on && !convert && c.mask.shape == MaskShape::None) return {};
     std::vector<float> v(kParams, 0.f);
     auto set = [&](int i, double x) { v[size_t(i)] = float(x); };
-    Grade colour = g; colour.sharpen = 0;
+    Grade colour = g; colour.sharpen = colour.denoise = 0;
     set(0, !colour.neutral());
     set(1, g.exposure); set(2, g.contrast); set(3, g.highlights); set(4, g.shadows); set(5, g.whites); set(6, g.blacks);
     set(7, g.temperature); set(8, g.tint); set(9, g.saturation); set(10, g.vibrance); set(11, g.hue * 3.14159265358979 / 180);
@@ -94,16 +111,25 @@ std::vector<float> effectParams(const Clip &c, QSizeF im, double sec, int64_t fr
     int n = 0;
     for (auto &t : c.trackers) {
         if (t.hide == Hide::None || !t.motion || t.motion->points.empty() || n >= 4) continue;
-        const auto p = t.motion->at(sec);
+        const auto q = t.motion->at(sec);
         const int b = 29 + n++ * 8;
-        set(b, int(t.hide)); set(b + 1, p.x * im.width()); set(b + 2, p.y * im.height());
-        set(b + 3, std::max(1.0, p.w * im.width() * t.grow / 2)); set(b + 4, std::max(1.0, p.h * im.height() * t.grow / 2));
-        set(b + 5, p.rotation); set(b + 6, t.amount); set(b + 7, t.ellipse);
+        set(b, int(t.hide)); set(b + 1, q.x * im.width()); set(b + 2, q.y * im.height());
+        set(b + 3, std::max(1.0, q.w * im.width() * t.grow / 2)); set(b + 4, std::max(1.0, q.h * im.height() * t.grow / 2));
+        set(b + 5, q.rotation); set(b + 6, t.amount); set(b + 7, t.ellipse);
     }
     set(28, n);
     if (c.key.on) { set(61, c.key.colour); set(62, 0.001 + c.key.tolerance * 0.6); set(63, std::floor(c.key.softness * 100) + std::min(0.99, c.key.spill)); }
+    set(64, convert); set(74, g.denoise);
+    if (c.mask.shape != MaskShape::None) {
+        const Mask m = maskAt(p, c, frame);
+        const double w = std::max(1.0, m.w * im.width() / 2), h = std::max(1.0, m.h * im.height() / 2);
+        set(65, int(m.shape)); set(66, m.x * im.width()); set(67, m.y * im.height()); set(68, w); set(69, h);
+        set(70, m.rotation * 3.14159265358979 / 180); set(71, m.feather * 2 * std::min(w, h)); set(72, m.invert); set(73, m.colourOnly);
+    }
     return v;
 }
+
+std::vector<float> effectParams(const Clip &c, QSizeF im, int64_t frame, int lutN) { static const Project none; return effectParams(none, c, im, frame, lutN, false); }
 
 static std::shared_ptr<const Lut> parseCube(const QString &path, QString *error)
 {

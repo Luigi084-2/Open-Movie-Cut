@@ -314,7 +314,7 @@ private slots:
         for (auto *b : d.findChildren<QPushButton *>()) if (b->isDefault()) go = b;
         QTRY_VERIFY_WITH_TIMEOUT(go->isEnabled(), 20000);
         QComboBox *sound = nullptr, *kind = nullptr;
-        for (auto *c : d.findChildren<QComboBox *>()) { if (c->findData("flac") >= 0) sound = c; if (c->findData(false) >= 0 && c->count() == 2) kind = c; }
+        for (auto *c : d.findChildren<QComboBox *>()) { if (c->findData("flac") >= 0) sound = c; if (c->itemData(0).typeId() == QMetaType::Bool && c->itemData(0).toBool()) kind = c; }
         QVERIFY(sound && kind);
         auto *path = d.findChild<QLineEdit *>();
         QCOMPARE(sound->currentData().toString(), QString("aac")); // compressed by default
@@ -520,7 +520,7 @@ private slots:
         }
         connect(st, &StudioWindow::recorded, w.get(), [this](const QString &f) { w->importFiles({f}); });
         st->edit([&](LiveSetup &l) { l.width = 1280; l.height = 720; l.fps = 30; l.folder = m_dir.path(); l.audio = {{"mic", "Voix", {}, false}}; });
-        st->resize(1400, 880); st->show();
+        st->resize(1400, 880); st->show(); st->activateWindow(); QVERIFY(QTest::qWaitForWindowActive(st));
         auto *canvas = st->findChild<StudioCanvas *>();
         const auto videos = QDir(m_dir.path()).entryList({"*.mp4"}, QDir::Files);
         QVERIFY(!videos.isEmpty());
@@ -586,6 +586,67 @@ private slots:
         delete st;
         QCOMPARE(LiveSetup::load() == kept, true);
         QFile::remove(LiveSetup::file());
+    }
+
+    void cinema()
+    {
+        w->windowHandle()->requestActivate();
+        if (!QTest::qWaitForWindowActive(w.get(), 1000)) { w->hide(); w->show(); w->activateWindow(); QVERIFY(QTest::qWaitForWindowActive(w.get())); }
+        const Clip c = track("V1").clips[2];
+        tl->select({c.id});
+        QTest::mouseClick(vp, Qt::LeftButton, {}, {x(c.start + 50), 10});
+        auto *in = w->findChild<Inspector *>(); in->setCurrentIndex(Inspector::Colour);
+        auto combo = [&](const QString &data) { for (auto *k : in->findChildren<QComboBox *>()) if (k->findData(data) >= 0) return k; return static_cast<QComboBox *>(nullptr); };
+        auto pick = [](QComboBox *k, int i) { k->setCurrentIndex(i); emit k->activated(i); };
+        // Profile of the camera: kept on the file, so every clip of it changes.
+        auto *source = combo("slog3cine"); QVERIFY(source);
+        pick(source, source->findData("slog3cine"));
+        QCOMPARE(doc->project().findMedia(c.mediaId)->colour, QString("slog3cine"));
+        QTest::keyClick(w.get(), Qt::Key_Z, Qt::ControlModifier);
+        QCOMPARE(doc->project().findMedia(c.mediaId)->colour, QString("rec709")); QCOMPARE(source->currentData().toString(), QString("rec709"));
+        // A mask, pulled by its handles.
+        doc->apply("mask", [&](Project &p) { auto *k = p.findClip(c.id); k->grade = {}; k->x = k->y = k->rotation = 0; k->scale = 1; k->mask.shape = MaskShape::Ellipse; k->grade.exposure = -1.6; k->grade.saturation = .2; k->mask.invert = true; });
+        auto *canvas = w->findChild<PreviewCanvas *>();
+        const auto &p = doc->project();
+        const QSizeF s = QSizeF(p.width, p.height).scaled(QSizeF(canvas->size()) - QSizeF(16, 16), Qt::KeepAspectRatio);
+        const QPointF o((canvas->width() - s.width()) / 2, (canvas->height() - s.height()) / 2);
+        const auto *m = p.findMedia(c.mediaId); QCOMPARE(m->width * p.height, m->height * p.width); // the clip fills the picture
+        auto at = [&](double fx, double fy) { return QPointF(o.x() + fx * s.width(), o.y() + fy * s.height()).toPoint(); };
+        auto pull = [&](QPoint a, QPoint b) {
+            QTest::mousePress(canvas, Qt::LeftButton, {}, a);
+            QMouseEvent e(QEvent::MouseMove, b, canvas->mapToGlobal(b), Qt::NoButton, Qt::LeftButton, {}); QApplication::sendEvent(canvas, &e);
+            QTest::mouseRelease(canvas, Qt::LeftButton, {}, b);
+        };
+        const Mask before = p.findClip(c.id)->mask;
+        pull(at(.5, .5), at(.4, .45));
+        Mask k = doc->project().findClip(c.id)->mask;
+        QVERIFY2(std::abs(k.x - .4) < .01 && std::abs(k.y - .45) < .01, qPrintable(QString("%1 %2").arg(k.x).arg(k.y)));
+        pull(at(.4 + before.w / 2, .45), at(.55, .45));
+        k = doc->project().findClip(c.id)->mask;
+        QVERIFY2(std::abs(k.w - .3) < .01, qPrintable(QString::number(k.w))); QCOMPARE(k.h, before.h);
+        QCOMPARE(doc->project().findClip(c.id)->x, 0.0); // the picture itself did not move
+        QTest::keyClick(w.get(), Qt::Key_Z, Qt::ControlModifier); QCOMPARE(doc->project().findClip(c.id)->mask.w, before.w); // one undo for one gesture
+        QTest::keyClick(w.get(), Qt::Key_Z, Qt::ControlModifier | Qt::ShiftModifier);
+        // Subtitles dropped on the window.
+        QFile f(m_dir.filePath("film.srt")); QVERIFY(f.open(QIODevice::WriteOnly)); f.write(QString("1\n00:00:00,000 --> 00:10:00,000\nLa lumière change, l’histoire aussi.\n").toUtf8()); f.close();
+        w->importFiles({f.fileName()});
+        QCOMPARE(doc->project().tracks[0].subtitles, true); QCOMPARE(doc->project().tracks[0].clips.size(), size_t(1));
+        tl->select({c.id}); in->setCurrentIndex(Inspector::Colour);
+        doc->apply("hdr", [](Project &q) { q.hdr = true; });
+        QTest::qWait(1800);
+        shot("mask");
+        ExportDialog d(doc->snapshot(), m_dir.filePath("x.mp4"), w.get());
+        QComboBox *enc = nullptr, *depth = nullptr;
+        for (auto *q : d.findChildren<QComboBox *>()) if (q->findData("hlg") >= 0) depth = q;
+        QVERIFY(depth);
+        QTRY_VERIFY_WITH_TIMEOUT([&] { for (auto *q : d.findChildren<QComboBox *>()) if (q->findData("prores_hq") >= 0) enc = q; return enc != nullptr; }(), 20000);
+        pick(enc, enc->findData("libx264")); QCOMPARE(depth->currentData().toString(), QString("8")); // H.264: no HDR
+        pick(enc, enc->findData("prores_hq")); QVERIFY(depth->currentData().toString() != "8");
+        bool mov = false; for (auto *q : d.findChildren<QLineEdit *>()) mov |= q->text().endsWith("x.mov"); QVERIFY(mov);
+        pick(enc, enc->findData("libx265")); depth->setCurrentIndex(depth->findData("hlg")); QCOMPARE(depth->currentData().toString(), QString("hlg"));
+        d.show(); QTest::qWait(200);
+        shot("export-hdr", &d);
+        doc->apply("back", [](Project &q) { q.hdr = false; });
     }
 
     void cleanupTestCase() { doc->undoStack()->setClean(); w.reset(); }

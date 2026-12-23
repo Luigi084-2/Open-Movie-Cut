@@ -4,9 +4,11 @@
 #include "Theme.h"
 #include "Widgets.h"
 #include "core/Edit.h"
+#include "render/ColourSpace.h"
 #include "render/Layout.h"
 #include <QCheckBox>
 #include <QColorDialog>
+#include <QCoreApplication>
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QFileDialog>
@@ -170,6 +172,20 @@ void Inspector::buildColour()
     outer->addWidget(m_colourContent);
     outer->addStretch();
 
+    QFormLayout *f;
+    group(v, tr("Colours of the file"), f);
+    m_source = new QComboBox;
+    for (auto &c : sourceColours()) m_source->addItem(QCoreApplication::translate("SourceColour", c.name), c.id);
+    m_source->setMinimumContentsLength(12); m_source->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    m_source->setToolTip(tr("Films shot in LOG look grey and flat: choose the profile of the camera to get true colours. HDR is recognised by itself."));
+    f->addRow(m_source);
+    connect(m_source, &QComboBox::activated, this, [this] {
+        const QString id = m_source->currentData().toString();
+        m_doc->apply(tr("Colours of the file"), [&](Project &p) {
+            for (auto &v : m_videos) if (const Clip *c = p.findClip(v)) for (auto &m : p.media) if (m.id == c->mediaId) m.colour = id;
+        });
+    });
+
     auto *row = new QHBoxLayout;
     auto *autoB = new QPushButton(tr("Auto")), *copy = new QPushButton(tr("Copy")), *paste = new QPushButton(tr("Paste")), *reset = new QPushButton(tr("Reset"));
     autoB->setToolTip(tr("Balance white, light and contrast from the current picture"));
@@ -199,7 +215,6 @@ void Inspector::buildColour()
         });
     }
     v->addLayout(wheels);
-    QFormLayout *f;
     group(v, tr("Light"), f);
 #define G(field) [](const Clip &c) { return c.grade.field * 100; }, [](Clip &c, double x) { c.grade.field = x / 100; }
     slider(f, false, tr("Exposure"), -4, 4, 0, 2, "", [](const Clip &c) { return c.grade.exposure; }, [](Clip &c, double x) { c.grade.exposure = x; });
@@ -215,9 +230,24 @@ void Inspector::buildColour()
     slider(f, false, tr("Vibrance"), -100, 100, 0, 0, "", G(vibrance));
     slider(f, false, tr("Hue"), -180, 180, 0, 0, " °", [](const Clip &c) { return c.grade.hue; }, [](Clip &c, double x) { c.grade.hue = x; });
     group(v, tr("Finish"), f);
+    slider(f, false, tr("Noise reduction"), 0, 100, 0, 0, "", G(denoise));
     slider(f, false, tr("Sharpness"), -100, 100, 0, 0, "", G(sharpen));
     slider(f, false, tr("Vignette"), -100, 100, 0, 0, "", G(vignette));
     slider(f, false, tr("Film grain"), 0, 100, 0, 0, "", G(grain));
+    group(v, tr("Mask"), f);
+    m_maskShape = new QComboBox; m_maskShape->addItem(tr("None")); m_maskShape->addItem(tr("Rectangle")); m_maskShape->addItem(tr("Ellipse"));
+    m_maskShape->setToolTip(tr("Pull its handles over the picture: centre, sides and rotation"));
+    m_maskMode = new QComboBox; m_maskMode->addItem(tr("Change the colours inside only")); m_maskMode->addItem(tr("Cut the picture out"));
+    m_maskMode->setMinimumContentsLength(8); m_maskMode->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    m_maskFollow = new QComboBox;
+    m_maskInvert = new QCheckBox(tr("Invert"));
+    f->addRow(tr("Shape"), m_maskShape); f->addRow(tr("Effect"), m_maskMode);
+    slider(f, false, tr("Soft edge"), 0, 100, 15, 0, " %", [](const Clip &c) { return c.mask.feather * 100; }, [](Clip &c, double x) { c.mask.feather = x / 100; });
+    f->addRow(tr("Follows"), m_maskFollow); f->addRow(m_maskInvert);
+    connect(m_maskShape, &QComboBox::activated, this, [this](int i) { change(tr("Mask"), false, true, [&](Clip &c, auto &) { c.mask.shape = MaskShape(i); }); });
+    connect(m_maskMode, &QComboBox::activated, this, [this](int i) { change(tr("Mask"), false, true, [&](Clip &c, auto &) { c.mask.colourOnly = i == 0; }); });
+    connect(m_maskInvert, &QCheckBox::toggled, this, [this](bool b) { change(tr("Mask"), false, true, [&](Clip &c, auto &) { c.mask.invert = b; }); });
+    connect(m_maskFollow, &QComboBox::activated, this, [this] { change(tr("Mask"), false, false, [&](Clip &c, auto &) { c.mask.followId = m_maskFollow->currentData().toString(); }); });
     group(v, tr("Green screen"), f);
     m_key = new QCheckBox(tr("Remove the background")); m_keyColour = new QPushButton;
     f->addRow(m_key); f->addRow(tr("Background colour"), m_keyColour);
@@ -374,12 +404,20 @@ void Inspector::load()
         const auto *m = p.findMedia(any->mediaId);
         const QString n = title ? tr("Title") : m ? m->name() : tr("Missing media");
         m_name->setText(m_name->fontMetrics().elidedText(n, Qt::ElideMiddle, 240));
-        m_name->setToolTip(m ? m->path + (m->hasAudio ? "\n" + m->soundInfo() : QString()) : QString());
+        m_name->setToolTip(m ? m->path + (m->width ? QString("\n%1 × %2 · %3 bit").arg(m->width).arg(m->height).arg(m->depth) : QString()) + (m->hasAudio ? "\n" + m->soundInfo() : QString()) : QString());
     }
     for (auto &b : m_bound) if (const Clip *c = b.audio ? ac : vc) if (!b.w->hasFocus() || std::abs(b.w->value() - b.get(*c, p)) > 1e-3) b.w->setValue(b.get(*c, p));
     static const Clip blank;
     for (auto &b : m_sliders) b.w->setValue(b.get(b.audio ? (ac ? *ac : blank) : (vc ? *vc : blank)));
     m_key->setChecked(vc && vc->key.on);
+    m_source->setEnabled(vm && vm->kind != MediaKind::Model);
+    m_source->setCurrentIndex(std::max(0, m_source->findData(vm ? vm->colour : QString("rec709"))));
+    const Mask mask = vc ? vc->mask : Mask();
+    m_maskShape->setCurrentIndex(int(mask.shape)); m_maskMode->setCurrentIndex(mask.colourOnly ? 0 : 1); m_maskInvert->setChecked(mask.invert);
+    m_maskFollow->clear(); m_maskFollow->addItem(tr("Nothing"), "");
+    if (vc) for (auto &t : vc->trackers) m_maskFollow->addItem(t.name, t.id);
+    m_maskFollow->setCurrentIndex(std::max(0, m_maskFollow->findData(mask.followId)));
+    for (QWidget *w : {static_cast<QWidget *>(m_maskMode), static_cast<QWidget *>(m_maskFollow), static_cast<QWidget *>(m_maskInvert)}) w->setEnabled(mask.shape != MaskShape::None);
     { QPixmap px(40, 16); px.fill(QColor(QRgb(vc ? vc->key.colour : Key().colour))); m_keyColour->setIcon(px); m_keyColour->setIconSize(px.size()); }
     const Grade g = vc ? vc->grade : Grade();
     for (int i = 0; i < 3; ++i) {

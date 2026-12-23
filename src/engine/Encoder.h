@@ -1,13 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Video encoder and sample writer, shared by the export and the live studio.
 #pragma once
+#include "Exporter.h"
 #include "core/Model.h"
 #include "media/Ff.h"
+extern "C" {
+#include <libavutil/mastering_display_metadata.h>
+}
 #include <algorithm>
 #include <cmath>
 #include <QImage>
 
 namespace omc {
+
+// Colours written in the file. The picture given to the encoder already has them.
+enum class Range { Sdr, Hlg, Pq };
+inline AVColorTransferCharacteristic transferOf(Range r) { return r == Range::Hlg ? AVCOL_TRC_ARIB_STD_B67 : r == Range::Pq ? AVCOL_TRC_SMPTE2084 : AVCOL_TRC_BT709; }
+inline bool canTenBits(const QString &id) { return masterCodec(id) || !id.contains("264"); }
 
 struct VideoEncoder {
     ff::Codec ctx;
@@ -15,27 +24,30 @@ struct VideoEncoder {
     AVPixelFormat swFormat = AV_PIX_FMT_YUV420P;
 
     // kbps > 0: constant rate, for streaming. Otherwise constant quality q.
-    int open(const QString &id, int w, int h, Rational fps, int q, bool globalHeader, int kbps = 0)
+    int open(const QString &id, int w, int h, Rational fps, int q, bool globalHeader, int kbps = 0, int depth = 8, Range range = Range::Sdr)
     {
-        const AVCodec *enc = avcodec_find_encoder_by_name(id.toUtf8().constData());
+        const bool prores = id.startsWith("prores"), dnx = id.startsWith("dnxhr"), deep = masterCodec(id) || (depth > 8 && canTenBits(id));
+        const AVCodec *enc = avcodec_find_encoder_by_name(prores ? "prores_ks" : dnx ? "dnxhd" : id.toUtf8().constData());
         if (!enc) return AVERROR_ENCODER_NOT_FOUND;
         ctx.reset(avcodec_alloc_context3(enc));
         auto *c = ctx.get();
-        const bool gpu = !id.startsWith("lib"), vaapi = id.endsWith("vaapi"), av1 = id.contains("av1");
-        swFormat = gpu ? AV_PIX_FMT_NV12 : AV_PIX_FMT_YUV420P;
+        const bool gpu = !id.startsWith("lib") && !masterCodec(id), vaapi = id.endsWith("vaapi"), av1 = id.contains("av1");
+        swFormat = id == "prores_4444" ? AV_PIX_FMT_YUVA444P10 : masterCodec(id) ? AV_PIX_FMT_YUV422P10 : gpu ? (deep ? AV_PIX_FMT_P010 : AV_PIX_FMT_NV12) : deep ? AV_PIX_FMT_YUV420P10 : AV_PIX_FMT_YUV420P;
         c->width = w; c->height = h;
         c->time_base = {fps.den, fps.num};
         c->framerate = {fps.num, fps.den};
         c->pix_fmt = vaapi ? AV_PIX_FMT_VAAPI : swFormat;
         c->gop_size = std::max(1, int(fps.value() * 2));
-        c->colorspace = AVCOL_SPC_BT709; c->color_primaries = AVCOL_PRI_BT709;
-        c->color_trc = AVCOL_TRC_BT709; c->color_range = AVCOL_RANGE_MPEG;
+        c->colorspace = range == Range::Sdr ? AVCOL_SPC_BT709 : AVCOL_SPC_BT2020_NCL; c->color_primaries = range == Range::Sdr ? AVCOL_PRI_BT709 : AVCOL_PRI_BT2020;
+        c->color_trc = transferOf(range); c->color_range = AVCOL_RANGE_MPEG;
         c->thread_count = 0;
         if (globalHeader) c->flags |= AV_CODEC_FLAG_GLOBAL_HEADER;
         // Unknown options are simply ignored by the encoders that lack them.
         auto set = [&](const char *k, const QString &v) { av_opt_set(c, k, v.toUtf8().constData(), AV_OPT_SEARCH_CHILDREN); };
         const QString qs = QString::number(q), aq = QString::number(std::min(255, q * 5));
-        if (id.endsWith("nvenc")) { set("preset", "p5"); set("rc", "vbr"); set("cq", av1 ? QString::number(std::min(63, q * 3 / 2)) : qs); c->bit_rate = 0; }
+        if (prores) { set("profile", id == "prores_4444" ? "4444" : "hq"); set("vendor", "apl0"); c->gop_size = 1; }
+        else if (dnx) { set("profile", "dnxhr_hqx"); c->gop_size = 1; }
+        else if (id.endsWith("nvenc")) { set("preset", "p5"); set("rc", "vbr"); set("cq", av1 ? QString::number(std::min(63, q * 3 / 2)) : qs); c->bit_rate = 0; }
         else if (id.endsWith("amf")) {
             set("usage", "transcoding"); set("quality", "balanced"); set("rc", "cqp");
             for (const char *k : {"qp_i", "qp_p", "qp_b"}) set(k, av1 ? aq : qs);
@@ -44,6 +56,9 @@ struct VideoEncoder {
         else if (id == "libx264") { set("preset", "medium"); set("crf", qs); }
         else if (id == "libx265") { set("preset", "medium"); set("crf", QString::number(q + 3)); set("x265-params", "log-level=error"); }
         else if (id == "libsvtav1") { set("preset", "7"); set("crf", QString::number(std::min(63, q * 3 / 2 + 2))); }
+        if (deep && id.endsWith("amf")) { if (!av1) set("profile", "main10"); set("bitdepth", "10"); }
+        if (range == Range::Pq && id == "libx265") // HDR10: Rec.2020 display of 1000 cd/m2
+            set("x265-params", "log-level=error:hdr10=1:repeat-headers=1:master-display=G(8500,39850)B(6550,2300)R(35400,14600)WP(15635,16450)L(10000000,50):max-cll=1000,400");
         if (kbps > 0) {
             c->bit_rate = c->rc_max_rate = int64_t(kbps) * 1000; c->rc_buffer_size = int(std::min<int64_t>(INT32_MAX, c->bit_rate * 2));
             c->keyint_min = c->gop_size; c->max_b_frames = av1 || id.contains("hevc") ? 0 : 2; c->global_quality = 0;
@@ -63,7 +78,7 @@ struct VideoEncoder {
             hwFrames.reset(av_hwframe_ctx_alloc(d));
             if (!hwFrames) return AVERROR(ENOMEM);
             auto *f = reinterpret_cast<AVHWFramesContext *>(hwFrames->data);
-            f->format = AV_PIX_FMT_VAAPI; f->sw_format = AV_PIX_FMT_NV12; f->width = w; f->height = h; f->initial_pool_size = 24;
+            f->format = AV_PIX_FMT_VAAPI; f->sw_format = swFormat; f->width = w; f->height = h; f->initial_pool_size = 24;
             if ((r = av_hwframe_ctx_init(hwFrames.get())) < 0) return r;
             c->hw_frames_ctx = av_buffer_ref(hwFrames.get());
         }
@@ -111,21 +126,47 @@ struct SampleWriter {
     }
 };
 
-// RGBA picture -> frame of the encoder, BT.709. Null when memory runs out.
-struct PictureConverter {
-    ff::Sws sws; int w, h; AVPixelFormat fmt;
-    PictureConverter(int w_, int h_, AVPixelFormat f, int threads = 0) : w(w_), h(h_), fmt(f)
-    {
-        sws = ff::makeSws(w, h, AV_PIX_FMT_RGBA, w, h, fmt, threads, SWS_BILINEAR | SWS_ACCURATE_RND);
-        if (sws) sws_setColorspaceDetails(sws.get(), sws_getCoefficients(SWS_CS_DEFAULT), 1, sws_getCoefficients(SWS_CS_ITU709), 0, 0, 1 << 16, 1 << 16);
+// Tells the player what the HDR10 pictures were made for. Read by the MP4, MOV and MKV writers.
+inline void addHdr10(AVStream *s)
+{
+    size_t n = 0;
+    if (auto *m = av_mastering_display_metadata_alloc_size(&n)) {
+        const int xy[8] = {35400, 14600, 8500, 39850, 6550, 2300, 15635, 16450};
+        for (int i = 0; i < 3; ++i) for (int k = 0; k < 2; ++k) m->display_primaries[i][k] = {xy[i * 2 + k], 50000};
+        m->white_point[0] = {xy[6], 50000}; m->white_point[1] = {xy[7], 50000};
+        m->min_luminance = {50, 10000}; m->max_luminance = {1000, 1};
+        m->has_primaries = m->has_luminance = 1;
+        if (!av_packet_side_data_add(&s->codecpar->coded_side_data, &s->codecpar->nb_coded_side_data, AV_PKT_DATA_MASTERING_DISPLAY_METADATA, m, n, 0)) av_free(m);
     }
-    ff::Frame operator()(const QImage &im, int64_t pts)
+    if (auto *l = av_content_light_metadata_alloc(&n)) {
+        l->MaxCLL = 1000; l->MaxFALL = 400;
+        if (!av_packet_side_data_add(&s->codecpar->coded_side_data, &s->codecpar->nb_coded_side_data, AV_PKT_DATA_CONTENT_LIGHT_LEVEL, l, n, 0)) av_free(l);
+    }
+}
+
+// RGBA picture (8 or 16 bits) -> frame of the encoder. Null when memory runs out.
+struct PictureConverter {
+    ff::Sws sws; int w, h; AVPixelFormat fmt; int threads; Range range; bool deep = false, alpha;
+    PictureConverter(int w_, int h_, AVPixelFormat f, int threads_ = 0, Range r = Range::Sdr) : w(w_), h(h_), fmt(f), threads(threads_), range(r)
     {
+        const auto *d = av_pix_fmt_desc_get(f);
+        alpha = d && (d->flags & AV_PIX_FMT_FLAG_ALPHA);
+        make();
+    }
+    void make()
+    {
+        sws = ff::makeSws(w, h, deep ? AV_PIX_FMT_RGBA64 : AV_PIX_FMT_RGBA, w, h, fmt, threads, SWS_BILINEAR | SWS_ACCURATE_RND);
+        if (sws) sws_setColorspaceDetails(sws.get(), sws_getCoefficients(SWS_CS_DEFAULT), 1, sws_getCoefficients(range == Range::Sdr ? SWS_CS_ITU709 : SWS_CS_BT2020), 0, 0, 1 << 16, 1 << 16);
+    }
+    ff::Frame operator()(const QImage &picture, int64_t pts)
+    {
+        if (deep != (picture.depth() == 64)) { deep = !deep; make(); }
+        const QImage im = alpha ? picture.convertToFormat(deep ? QImage::Format_RGBA64 : QImage::Format_RGBA8888) : picture;
         ff::Frame src(av_frame_alloc()), f(av_frame_alloc());
         f->format = fmt; f->width = w; f->height = h; f->pts = pts;
-        f->colorspace = AVCOL_SPC_BT709; f->color_range = AVCOL_RANGE_MPEG;
-        f->color_primaries = AVCOL_PRI_BT709; f->color_trc = AVCOL_TRC_BT709;
-        src->format = AV_PIX_FMT_RGBA; src->width = w; src->height = h;
+        f->colorspace = range == Range::Sdr ? AVCOL_SPC_BT709 : AVCOL_SPC_BT2020_NCL; f->color_range = AVCOL_RANGE_MPEG;
+        f->color_primaries = range == Range::Sdr ? AVCOL_PRI_BT709 : AVCOL_PRI_BT2020; f->color_trc = transferOf(range);
+        src->format = deep ? AV_PIX_FMT_RGBA64 : AV_PIX_FMT_RGBA; src->width = w; src->height = h;
         src->data[0] = const_cast<uint8_t *>(im.constBits()); src->linesize[0] = int(im.bytesPerLine());
         src->buf[0] = im.isNull() ? nullptr : av_buffer_create(src->data[0], size_t(im.sizeInBytes()), [](void *, uint8_t *) {}, nullptr, AV_BUFFER_FLAG_READONLY);
         if (!sws || !src->buf[0] || av_frame_get_buffer(f.get(), 0) < 0 || sws_scale_frame(sws.get(), f.get(), src.get()) < 0) return {};

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "Exporter.h"
 #include "Encoder.h"
+#include "core/Subtitles.h"
 #include "media/Mesh.h"
 #include <QDir>
 #include "Queue.h"
@@ -24,6 +25,7 @@ const Spec kEncoders[] = {
     {"hevc_vaapi", "H.265 (VAAPI)", true}, {"libx265", "H.265 (x265, CPU)", false},
     {"av1_nvenc", "AV1 (NVIDIA NVENC)", true}, {"av1_amf", "AV1 (AMD AMF)", true}, {"av1_qsv", "AV1 (Intel Quick Sync)", true},
     {"av1_vaapi", "AV1 (VAAPI)", true}, {"libsvtav1", "AV1 (SVT-AV1, CPU)", false},
+    {"prores_hq", "ProRes 422 HQ", false}, {"prores_4444", "ProRes 4444", false}, {"dnxhr_hqx", "DNxHR HQX", false},
 };
 
 const SoundCodec kSound[] = {
@@ -43,10 +45,11 @@ struct Output {
 std::vector<EncoderInfo> availableEncoders()
 {
     std::vector<std::future<bool>> tests;
-    for (auto &s : kEncoders)
-        tests.push_back(std::async(std::launch::async, [&s] {
+    for (auto &s : kEncoders) for (int depth : {8, 10})
+        tests.push_back(std::async(std::launch::async, [&s, depth] {
+            if (depth > 8 && !canTenBits(s.id)) return false;
             VideoEncoder e;
-            if (e.open(s.id, 640, 480, {30, 1}, 23, false) < 0) return false;
+            if (e.open(s.id, 640, 480, {30, 1}, 23, false, 0, depth) < 0) return false;
             if (!s.gpu) return true;
             ff::Frame f(av_frame_alloc()); // some drivers only fail on the first picture
             f->format = e.swFormat; f->width = 640; f->height = 480; f->pts = 0;
@@ -59,8 +62,10 @@ std::vector<EncoderInfo> availableEncoders()
             return avcodec_receive_packet(e.ctx.get(), p.get()) >= 0;
         }));
     std::vector<EncoderInfo> out;
-    for (size_t i = 0; i < tests.size(); ++i)
-        if (tests[i].get()) out.push_back({kEncoders[i].id, kEncoders[i].label, kEncoders[i].gpu});
+    for (size_t i = 0; i < tests.size(); i += 2) {
+        const bool basic = tests[i].get(), ten = tests[i + 1].get();
+        if (const auto &e = kEncoders[i / 2]; basic) out.push_back({e.id, e.label, e.gpu, ten});
+    }
     return out;
 }
 
@@ -108,6 +113,15 @@ bool Exporter::run(const Project &project, ExportSettings s, QString *error)
     const int64_t total = s.to - s.from;
     auto fail = [&](const QString &m) { if (error) *error = m; return false; };
     if (total <= 0) return fail(tr("The timeline is empty."));
+    if (masterCodec(s.encoder)) s.depth = 10;
+    else if (!canTenBits(s.encoder)) s.depth = 8;
+    const Range range = !p.hdr || s.depth < 10 || s.range == "sdr" ? Range::Sdr : s.range == "pq" ? Range::Pq : Range::Hlg;
+    std::vector<Cue> cues;
+    if (s.video && s.subtitleFile) {
+        const double a = p.toSeconds(s.from), b = p.toSeconds(s.to);
+        for (auto &c : subtitlesOf(p)) if (c.to > a && c.from < b) cues.push_back({std::max(0.0, c.from - a), std::min(b, c.to) - a, c.text});
+        for (auto &t : p.tracks) t.muted |= t.subtitles;
+    }
     s.width = std::max(16, s.width & ~1); s.height = std::max(16, s.height & ~1);
     for (auto &m : p.media) // never overwrite a source file
         if (QFileInfo::exists(m.path) && QFileInfo::exists(s.path) && QFileInfo(m.path) == QFileInfo(s.path)) return fail(tr("This file is used in the project; choose another name."));
@@ -119,6 +133,7 @@ bool Exporter::run(const Project &project, ExportSettings s, QString *error)
                 if (m->kind == MediaKind::Model && !loadMesh(m->path, &e)) return fail(m->name() + ": " + e);
             }
 
+    if (s.video && masterCodec(s.encoder) && fi_suffix(s.path) == "mp4") return fail(tr("ProRes and DNxHR need a .mov or .mkv file."));
     if (!sound || !sound->fits(fi_suffix(s.path))) return fail(tr("This sound format does not fit in a .%1 file.").arg(fi_suffix(s.path)));
     // Written under a temporary name: a failed export never destroys an older file.
     const QFileInfo fi(s.path);
@@ -133,13 +148,14 @@ bool Exporter::run(const Project &project, ExportSettings s, QString *error)
     VideoEncoder ve;
     AVStream *vs = nullptr;
     if (s.video) {
-        if ((r = ve.open(s.encoder, s.width, s.height, p.fps, s.quality, gh)) < 0) {
+        if ((r = ve.open(s.encoder, s.width, s.height, p.fps, s.quality, gh, 0, s.depth, range)) < 0) {
             QString m = tr("Cannot start the video encoder: %1").arg(ff::err(r));
             if (s.encoder.startsWith("h264") && std::max(s.width, s.height) > 4096) m += "\n" + tr("Graphics cards do not encode H.264 above 4096 pixels: choose H.265 or AV1.");
             return fail(m);
         }
         vs = avformat_new_stream(out.f, nullptr);
         avcodec_parameters_from_context(vs->codecpar, ve.ctx.get());
+        if (range == Range::Pq) addHdr10(vs);
         vs->time_base = ve.ctx->time_base; vs->avg_frame_rate = ve.ctx->framerate;
         if ((s.encoder.contains("hevc") || s.encoder == "libx265") && fi_suffix(s.path) != "mkv") vs->codecpar->codec_tag = MKTAG('h', 'v', 'c', '1');
     }
@@ -184,11 +200,13 @@ bool Exporter::run(const Project &project, ExportSettings s, QString *error)
 
     // --- pipeline
     const QSize size(s.width, s.height);
-    const size_t ahead = size_t(s.width) * size_t(s.height) > 9000000 ? 2 : 4; // an 8K picture weighs 133 MB
+    const size_t ahead = size_t(s.width) * size_t(s.height) * size_t(s.depth > 8 ? 2 : 1) > 9000000 ? 2 : 4; // an 8K picture weighs 133 MB, twice that in 16 bits
+    const Finish finish{s.depth > 8, !p.hdr || range == Range::Hlg ? nullptr : viewLut(range == Range::Pq ? View::Pq : View::Sdr)};
     Queue<std::vector<Item>> layers(ahead);
     Queue<QImage> pictures(ahead);
     Queue<ff::Frame> frames(ahead);
     FrameRenderer renderer(s.video ? Compositor::create() : Compositor::createCpu());
+    renderer.setDeep(s.depth > 8);
     std::atomic<bool> bad{false};
     auto stopAll = [&] { layers.abort(); pictures.abort(); frames.abort(); };
 
@@ -198,11 +216,11 @@ bool Exporter::run(const Project &project, ExportSettings s, QString *error)
         layers.close();
     });
     std::thread composite([&] {
-        while (auto l = layers.pop()) if (!pictures.push(renderer.compose(size, *l))) break;
+        while (auto l = layers.pop()) if (!pictures.push(renderer.compose(size, *l, finish))) break;
         pictures.close();
     });
     std::thread convert([&] {
-        PictureConverter conv(s.width, s.height, ve.swFormat);
+        PictureConverter conv(s.width, s.height, ve.swFormat, 0, range);
         int64_t n = 0;
         while (auto im = pictures.pop()) {
             ff::Frame f = conv(*im, n++);
@@ -291,6 +309,10 @@ bool Exporter::run(const Project &project, ExportSettings s, QString *error)
     QFile::remove(s.path);
     if (!QFile::rename(tmp, s.path)) return fail(tr("Cannot replace the file: %1").arg(s.path));
     cleanup.f.clear();
+    if (!cues.empty()) {
+        QFile f(fi.absolutePath() + "/" + fi.completeBaseName() + ".srt");
+        if (!f.open(QIODevice::WriteOnly) || f.write(toSrt(cues)) < 0) return fail(tr("The movie is ready, but its subtitles could not be written: %1").arg(f.errorString()));
+    }
     return true;
 }
 

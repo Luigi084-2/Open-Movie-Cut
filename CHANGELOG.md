@@ -1,3 +1,16 @@
+## 0.5.0 beta
+
+- Image de cinéma : les vidéos 10 et 12 bits sont lues, étalonnées et exportées sans repasser en 8 bits
+- Couleurs du fichier : S-Log3, Canon Log 2 et 3, V-Log, N-Log, F-Log et F-Log2, D-Log, Apple Log, ARRI LogC3 et LogC4, RED Log3G10, Blackmagic Film Gen 5 ; HLG et HDR10 reconnus tout seuls
+- Projet HDR (Rec.2020) au choix, chaque fichier converti ; export HDR HLG, HDR10 (PQ) ou couleurs standard
+- Export 10 bits en H.265 et AV1, et formats de montage ProRes 422 HQ, ProRes 4444 et DNxHR HQX
+- Images EXR (lumière sans limite), DPX et suites d'images numérotées, par exemple un rendu Blender
+- Masques rectangle et ellipse, à tirer sur l'image : limiter les couleurs à une zone ou découper, bord doux, suivi d'un objet
+- Réduction du bruit
+- Sous-titres SRT et VTT : import sur leur propre piste, export dans l'image ou en fichier .srt pour YouTube
+- Lecture des vidéos par la carte graphique, en option (expérimental)
+- Titres plus nets avec la carte graphique
+
 ## 0.4.0 beta
 
 - Studio direct (menu Fichier, Ctrl+Maj+D) : scènes et sources disposées à la souris, écran, fenêtre, webcam, image, vidéo, texte, montage en cours

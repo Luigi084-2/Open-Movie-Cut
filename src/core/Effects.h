@@ -17,7 +17,7 @@ struct Grade {
     double contrast = 0, highlights = 0, shadows = 0, whites = 0, blacks = 0, temperature = 0, tint = 0; // -1..1
     double saturation = 1, vibrance = 0, hue = 0; // hue in degrees
     Rgb lift{0, 0, 0}, gamma{1, 1, 1}, gain{1, 1, 1};
-    double vignette = 0, sharpen = 0, grain = 0;
+    double vignette = 0, sharpen = 0, grain = 0, denoise = 0;
     QString lut; double lutMix = 1;
     bool operator==(const Grade &) const = default;
     bool neutral() const { return *this == Grade(); }
@@ -29,6 +29,16 @@ struct Key {
     int colour = 0x00b140;                     // 0xRRGGBB
     double tolerance = 0.18, softness = 0.08, spill = 0.7; // spill: green cast removed from the subject
     bool operator==(const Key &) const = default;
+};
+
+// Area drawn on the picture, in fractions of the source.
+enum class MaskShape { None, Rectangle, Ellipse };
+struct Mask {
+    MaskShape shape = MaskShape::None;
+    double x = 0.5, y = 0.5, w = 0.5, h = 0.5, rotation = 0, feather = 0.15; // feather: fraction of the smallest side
+    bool invert = false, colourOnly = true;    // colourOnly: limits the colour settings; otherwise cuts the picture out
+    QString followId;                          // tracker of the same clip that moves it
+    bool operator==(const Mask &) const = default;
 };
 
 struct Sound {
@@ -74,6 +84,7 @@ struct Tracker {
 };
 
 QJsonObject toJson(const Grade &);  Grade gradeFromJson(const QJsonObject &);
+QJsonObject toJson(const Mask &);   Mask maskFromJson(const QJsonObject &);
 QJsonObject toJson(const Key &);    Key keyFromJson(const QJsonObject &);
 QJsonObject toJson(const Sound &);  Sound soundFromJson(const QJsonObject &);
 QJsonObject toJson(const Tracker &); Tracker trackerFromJson(const QJsonObject &);

@@ -48,7 +48,7 @@ inline Sws makeSws(int sw, int sh, AVPixelFormat sf, int dw, int dh, AVPixelForm
     return c;
 }
 
-Format open(const QString &path, QString *error = nullptr);
+Format open(const QString &path, QString *error = nullptr, bool still = false);
 // Opens the decoder of the best stream of a type. Returns the stream index or <0.
 int openDecoder(AVFormatContext *, AVMediaType, Codec &out, int threads);
 int rotationOf(const AVStream *); // clockwise degrees: 0, 90, 180, 270

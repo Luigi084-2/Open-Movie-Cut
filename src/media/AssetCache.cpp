@@ -3,6 +3,7 @@
 #include "Media.h"
 #include "render/Renderer3D.h"
 #include "Proxies.h"
+#include "render/ColourSpace.h"
 #include <cmath>
 #include <thread>
 
@@ -20,12 +21,12 @@ AssetCache::~AssetCache() { m_quit = true; m_pool.clear(); m_pool.waitForDone();
 QImage AssetCache::thumbnail(const MediaItem &m, double t)
 {
     const int sec = m.kind == MediaKind::Image || m.kind == MediaKind::Model ? 0 : std::max(0, int(t));
-    const QString key = m.path + '|' + QString::number(sec);
+    const QString key = m.path + '|' + m.colour + '|' + QString::number(sec);
     if (auto *i = m_thumbs.object(key)) return *i;
     if (!m_pending.contains(key)) {
         m_pending.insert(key);
         // Latest request first: what is on screen now comes before old zoom levels.
-        m_pool.start([this, key, path = m.path, still = m.kind == MediaKind::Image, model = m.kind == MediaKind::Model, big = m.width * m.height > 9000000, sec] {
+        m_pool.start([this, key, path = m.path, still = m.kind == MediaKind::Image, model = m.kind == MediaKind::Model, big = m.width * m.height > 9000000, colour = m.colour, at = m.fileTime(sec)] {
             if (m_quit) return;
             QImage im;
             if (model) im = modelPicture(path, {kHeight * 32 / 9, kHeight * 2});
@@ -34,9 +35,10 @@ QImage AssetCache::thumbnail(const MediaItem &m, double t)
                 const QString proxy = Proxies::find(path);
                 // An 8K decoder can take 1 GB: only a couple of them at once.
                 if (big && proxy.isEmpty()) m_big.acquire();
-                im = VideoDecoder(proxy.isEmpty() ? path : proxy, 2).frameAt(sec, {kHeight * 4, kHeight});
+                im = VideoDecoder(proxy.isEmpty() ? path : proxy, 2).frameAt(at, {kHeight * 4, kHeight});
                 if (big && proxy.isEmpty()) m_big.release();
             }
+            if (!model) if (const auto t = inputLut(colour, false)) im = applyLut(im, *t).convertToFormat(QImage::Format_RGBA8888_Premultiplied);
             if (im.isNull()) { im = QImage(16, 9, QImage::Format_RGBA8888_Premultiplied); im.fill(Qt::black); }
             QMetaObject::invokeMethod(this, [this, key, im] {
                 m_thumbs.insert(key, new QImage(im));
@@ -47,7 +49,7 @@ QImage AssetCache::thumbnail(const MediaItem &m, double t)
     }
     // Meanwhile show a neighbour if there is one.
     for (int s = sec - 1; s >= 0 && s > sec - 12; --s)
-        if (auto *i = m_thumbs.object(m.path + '|' + QString::number(s))) return *i;
+        if (auto *i = m_thumbs.object(m.path + '|' + m.colour + '|' + QString::number(s))) return *i;
     return {};
 }
 

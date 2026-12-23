@@ -15,11 +15,15 @@ layout(push_constant) uniform Pc {
     float opacity;
     int base;        // first parameter, -1 without effects
     int lutBase;
+    int inBase;      // table of the source colours
+    int deep;        // 1: source in 16 bits per channel, 2: result too, 4: over black
 } pc;
 
 vec4 texel(ivec2 p) {
     p = clamp(p, ivec2(0), pc.srcSize - 1);
-    return unpackUnorm4x8(src[p.y * pc.srcSize.x + p.x]);
+    int i = p.y * pc.srcSize.x + p.x;
+    if ((pc.deep & 1) != 0) { vec4 c = vec4(unpackUnorm2x16(src[i * 2]), unpackUnorm2x16(src[i * 2 + 1])); if ((pc.deep & 4) != 0) c.a = 1.0; return c; }
+    return unpackUnorm4x8(src[i]);
 }
 vec4 S(vec2 e) {
     vec2 s = e - 0.5;
@@ -32,6 +36,7 @@ vec4 sB(vec2 u) { return vec4(0); }
 vec2 halfPixel() { return vec2(0); }
 float P(int i) { return params[pc.base + i]; }
 vec3 lutAt(int r, int g, int b) { int n = int(P(23)); int k = pc.lutBase + (r + n * (g + n * b)) * 3; return vec3(lut[k], lut[k + 1], lut[k + 2]); }
+vec3 inAt(int r, int g, int b) { int k = pc.inBase + (r + 65 * (g + 65 * b)) * 3; return vec3(lut[k], lut[k + 1], lut[k + 2]); }
 #include "effects.glsl"
 
 void main() {
@@ -45,6 +50,12 @@ void main() {
     if (cover <= 0.0) return;
     vec4 c = (pc.base < 0 ? S(e) : shadeLayer(e, vec2(pc.srcSize))) * (pc.opacity * cover);
     uint k = uint(o.y * pc.dstSize.x + o.x);
+    if ((pc.deep & 2) != 0) {
+        vec4 below = vec4(unpackUnorm2x16(dst[k * 2]), unpackUnorm2x16(dst[k * 2 + 1]));
+        vec4 r = c + below * (1.0 - c.a);
+        dst[k * 2] = packUnorm2x16(r.xy); dst[k * 2 + 1] = packUnorm2x16(r.zw);
+        return;
+    }
     vec4 under = unpackUnorm4x8(dst[k]);
     dst[k] = packUnorm4x8(c + under * (1.0 - c.a));
 }

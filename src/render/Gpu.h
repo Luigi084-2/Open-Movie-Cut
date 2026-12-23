@@ -125,7 +125,7 @@ struct Gpu {
         VkDescriptorSetLayoutCreateInfo sl{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
         sl.bindingCount = 4; sl.pBindings = b;
         if (vkCreateDescriptorSetLayout(dev, &sl, nullptr, &setLayout) != VK_SUCCESS) return false;
-        VkPushConstantRange pr{VK_SHADER_STAGE_COMPUTE_BIT, 0, 52};
+        VkPushConstantRange pr{VK_SHADER_STAGE_COMPUTE_BIT, 0, 64};
         VkPipelineLayoutCreateInfo pl{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
         pl.setLayoutCount = 1; pl.pSetLayouts = &setLayout; pl.pushConstantRangeCount = 1; pl.pPushConstantRanges = &pr;
         if (vkCreatePipelineLayout(dev, &pl, nullptr, &layout) != VK_SUCCESS) return false;

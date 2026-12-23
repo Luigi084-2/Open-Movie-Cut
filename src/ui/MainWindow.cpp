@@ -10,8 +10,10 @@
 #include "Theme.h"
 #include "StudioWindow.h"
 #include "UpdateDialog.h"
+#include "core/Subtitles.h"
 #include "media/Media.h"
 #include "media/SoundFx.h"
+#include "render/ColourSpace.h"
 #include "render/Layout.h"
 #include "track/ObjectTracker.h"
 #include <QActionGroup>
@@ -217,7 +219,10 @@ void MainWindow::buildActions()
     add(file, nullptr, tr("Save &as…"), QKeySequence("Ctrl+Shift+S"), [this] { saveAs(); });
     file->addSeparator();
     add(file, "import", tr("&Import media…"), QKeySequence("Ctrl+I"), [this] { emit m_bin->importRequested(); }, 0);
+    add(file, nullptr, tr("Import an image se&quence…"), {}, [this] { importSequence(); });
+    add(file, nullptr, tr("Import su&btitles…"), {}, [this] { importSubtitles(); });
     add(file, "export", tr("&Export the movie…"), QKeySequence("Ctrl+E"), [this] { showExport(); }, 60);
+    add(file, nullptr, tr("Save the subtitles (.srt)…"), {}, [this] { exportSubtitles(); });
     add(file, "live", tr("&Live studio…"), QKeySequence("Ctrl+Shift+D"), [this] { openStudio(); }, 61);
     file->addSeparator();
     add(file, nullptr, tr("&Project settings…"), {}, [this] { showProjectSettings(); });
@@ -287,6 +292,11 @@ void MainWindow::buildActions()
     px->setToolTip(tr("Smooth preview; exports always use the original files."));
     m_proxies.setEnabled(px->isChecked());
     connect(px, &QAction::toggled, this, [this](bool on) { QSettings().setValue("proxies", on); m_proxies.setEnabled(on); m_proxies.update(m_doc.project()); });
+    auto *gd = view->addAction(tr("Read the videos with the graphics card (experimental)"));
+    gd->setCheckable(true); gd->setChecked(QSettings().value("gpuDecoding", false).toBool());
+    gd->setToolTip(tr("Frees the processor with 4K H.264, H.265 and AV1. Files the card cannot read still use the processor."));
+    setGpuDecoding(gd->isChecked());
+    connect(gd, &QAction::toggled, this, [this](bool on) { QSettings().setValue("gpuDecoding", on); setGpuDecoding(on); statusBar()->showMessage(tr("Used from the next start for the videos already open."), 6000); });
     add(view, nullptr, tr("Delete the light copies"), {}, [this] { m_proxies.clear(); m_proxies.update(m_doc.project()); });
 #ifdef Q_OS_WIN
     auto *exl = view->addAction(tr("Exclusive sound output (bypasses the Windows mixer)"));
@@ -437,6 +447,7 @@ void MainWindow::importFiles(const QStringList &in, std::optional<Placement> at)
 {
     QStringList files;
     for (auto &f : in) {
+        if (isSubtitleFile(f)) { importSubtitles(f); continue; }
         if (f.endsWith(".omc", Qt::CaseInsensitive)) { if (confirmClose()) openProject(f); return; }
         if (!QFileInfo(f).isDir()) { files << f; continue; }
         QDirIterator it(f, QDir::Files, QDirIterator::Subdirectories);
@@ -445,6 +456,13 @@ void MainWindow::importFiles(const QStringList &in, std::optional<Placement> at)
         inside.sort();
         files << inside;
     }
+    // Rendered pictures (EXR, DPX) come by the hundred: one clip for each numbered series.
+    QStringList kept;
+    for (auto &f : files) {
+        const QString first = f.endsWith(".exr", Qt::CaseInsensitive) || f.endsWith(".dpx", Qt::CaseInsensitive) ? sequenceStart(f) : QString();
+        if (first.isEmpty()) kept << f; else if (!kept.contains(first)) kept << first;
+    }
+    files = kept;
     if (files.isEmpty()) return;
     // Every file is analysed on its own thread; results come back together, in order.
     struct Batch { std::vector<MediaItem> items; std::vector<QString> errors; std::atomic<int> left; };
@@ -487,14 +505,57 @@ void MainWindow::importFiles(const QStringList &in, std::optional<Placement> at)
             m_timeline->select(placed); if (end * m_timeline->zoom() > m_timeline->width()) m_timeline->zoomToFit();
             for (auto &id : placed) if (const Clip *c = m_doc.project().findClip(id); c && c->object) { if (m_play.position() < c->start || m_play.position() >= c->end()) m_play.seek(c->start); break; }
         }
+        if (!m_doc.project().hdr && std::any_of(b->items.begin(), b->items.end(), [](auto &m) { return m.colour == "hlg" || m.colour == "pq"; }))
+            statusBar()->showMessage(tr("HDR video: converted to standard colours. To keep the HDR, choose it in File > Project settings."), 12000);
         if (!bad.isEmpty()) QMessageBox::warning(this, tr("Import"), tr("Some files could not be imported:\n%1").arg(bad.join('\n')));
     };
     for (int i = 0; i < files.size(); ++i)
-        QThreadPool::globalInstance()->start([this, b, i, f = files[i], done] {
+        QThreadPool::globalInstance()->start([this, b, i, f = files[i], done, fps = m_doc.project().fps] {
             QString e;
-            if (!probeMedia(f, b->items[size_t(i)], &e)) b->errors[size_t(i)] = e.isEmpty() ? QStringLiteral("?") : e;
+            const bool series = (f.endsWith(".exr", Qt::CaseInsensitive) || f.endsWith(".dpx", Qt::CaseInsensitive)) && !sequenceStart(f).isEmpty();
+            if (!(series ? probeSequence(f, fps, b->items[size_t(i)], &e) : probeMedia(f, b->items[size_t(i)], &e))) b->errors[size_t(i)] = e.isEmpty() ? QStringLiteral("?") : e;
             if (--b->left == 0) QMetaObject::invokeMethod(this, done, Qt::QueuedConnection);
         });
+}
+
+void MainWindow::importSequence()
+{
+    const QString f = QFileDialog::getOpenFileName(this, tr("Choose any picture of the sequence"), QSettings().value("importDir").toString(), tr("Pictures") + " (*.exr *.dpx *.png *.tif *.tiff *.tga *.jpg *.jpeg *.webp *.hdr)");
+    if (f.isEmpty()) return;
+    QSettings().setValue("importDir", QFileInfo(f).absolutePath());
+    MediaItem m; QString e;
+    if (!probeSequence(f, m_doc.project().fps, m, &e)) { QMessageBox::warning(this, tr("Import"), e); return; }
+    for (auto &k : m_doc.project().media) if (k.path == m.path && k.sequence) { statusBar()->showMessage(tr("This sequence is already in the library."), 5000); return; }
+    m_doc.apply(tr("Import"), [&](Project &p) {
+        bool first = p.duration() == 0;
+        for (auto &k : p.media) first &= k.kind != MediaKind::Video;
+        if (first && m.width <= kMaxSide && m.height <= kMaxSide) edit::setFormat(p, m.width, m.height, p.fps);
+        p.media.push_back(m);
+    });
+}
+
+void MainWindow::importSubtitles(QString f)
+{
+    if (f.isEmpty()) f = QFileDialog::getOpenFileName(this, tr("Import subtitles"), QSettings().value("importDir").toString(), tr("Subtitles") + " (*.srt *.vtt)");
+    if (f.isEmpty()) return;
+    QFile in(f);
+    if (!in.open(QIODevice::ReadOnly)) { QMessageBox::warning(this, tr("Import subtitles"), in.errorString()); return; }
+    const auto cues = parseSubtitles(in.read(32 << 20));
+    if (cues.empty()) { QMessageBox::warning(this, tr("Import subtitles"), tr("No subtitle was found in %1.").arg(QFileInfo(f).fileName())); return; }
+    m_doc.apply(tr("Import subtitles"), [&](Project &p) { addSubtitles(p, cues, tr("Subtitles")); });
+    statusBar()->showMessage(tr("%n subtitle(s) added on their own track.", nullptr, int(cues.size())), 6000);
+}
+
+void MainWindow::exportSubtitles()
+{
+    const auto cues = subtitlesOf(m_doc.project());
+    if (cues.empty()) { QMessageBox::information(this, tr("Save the subtitles"), tr("There is no subtitle track in the project. Import a .srt file first.")); return; }
+    const QString name = m_doc.path().isEmpty() ? tr("My movie") : QFileInfo(m_doc.path()).completeBaseName();
+    QString f = QFileDialog::getSaveFileName(this, tr("Save the subtitles"), QDir(QSettings().value("exportDir").toString()).filePath(name + ".srt"), "SubRip (*.srt)");
+    if (f.isEmpty()) return;
+    if (!f.endsWith(".srt", Qt::CaseInsensitive)) f += ".srt";
+    QFile out(f);
+    if (!out.open(QIODevice::WriteOnly) || out.write(toSrt(cues)) < 0) QMessageBox::warning(this, tr("Save the subtitles"), out.errorString());
 }
 
 void MainWindow::addTitle()
@@ -530,7 +591,7 @@ void MainWindow::applyEffect(const QString &effect, QString clip, bool right)
                 int t = -1; Clip *c = p.findClip(i, &t);
                 if (!c || p.tracks[size_t(t)].video == audio || p.tracks[size_t(t)].locked) continue;
                 if (audio) { for (auto &s : soundPresets()) if (id == s.id) { const double g = c->sound.gain, pan = c->sound.pan; c->sound = s.sound; c->sound.gain = g; c->sound.pan = pan; } }
-                else for (auto &l : looks()) if (id == l.id) { const auto lut = c->grade.lut; const double mix = c->grade.lutMix; c->grade = l.grade; c->grade.lut = lut; c->grade.lutMix = mix; }
+                else for (auto &l : looks()) if (id == l.id) { const auto lut = c->grade.lut; const double mix = c->grade.lutMix, clean = c->grade.denoise; c->grade = l.grade; c->grade.lut = lut; c->grade.lutMix = mix; c->grade.denoise = clean; }
             }
         });
         if (sel.isEmpty()) m_timeline->select(ids);
@@ -611,9 +672,10 @@ void MainWindow::autoColour(const QString &id)
     const auto *m = c ? p->findMedia(c->mediaId) : nullptr;
     if (!m) return;
     const int64_t f = std::clamp(m_play.position(), c->start, c->end() - 1);
-    QThreadPool::globalInstance()->start([this, id, path = m->path, still = m->kind == MediaKind::Image, t = sourceSeconds(*p, *c, f)] {
-        const QImage im = still ? loadStill(path, 960) : VideoDecoder(path).frameAt(t, {960, 540});
+    QThreadPool::globalInstance()->start([this, id, path = m->path, still = m->kind == MediaKind::Image, t = m->fileTime(sourceSeconds(*p, *c, f)), table = inputLut(m->colour, p->hdr)] {
+        QImage im = still ? loadStill(path, 960) : VideoDecoder(path).frameAt(t, {960, 540}, true);
         if (im.isNull()) return;
+        if (table) im = applyLut(im, *table);
         const QImage rgba = im.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
         QMetaObject::invokeMethod(this, [this, id, rgba] {
             m_doc.apply(tr("Automatic colours"), [&](Project &q) { if (auto *k = q.findClip(id)) k->grade = automaticGrade(rgba, k->grade); });
@@ -750,7 +812,7 @@ void MainWindow::showProjectSettings()
     m_play.pause();
     const double k = d.fps().value() / m_doc.project().fps.value();
     const auto pos = int64_t(double(m_play.position()) * k);
-    m_doc.apply(tr("Project settings"), [&](Project &p) { edit::setFormat(p, d.size().width(), d.size().height(), d.fps()); p.sampleRate = d.sampleRate(); });
+    m_doc.apply(tr("Project settings"), [&](Project &p) { edit::setFormat(p, d.size().width(), d.size().height(), d.fps()); p.sampleRate = d.sampleRate(); p.hdr = d.hdr(); });
     m_play.seek(pos);
 }
 

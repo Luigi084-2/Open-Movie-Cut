@@ -793,7 +793,7 @@ void StudioWindow::showSettings()
         QMetaObject::invokeMethod(qApp, [pe, l, now] {
             if (!pe) return;
             pe->clear();
-            for (auto &e : l) pe->addItem(e.label, e.id);
+            for (auto &e : l) if (!masterCodec(e.id)) pe->addItem(e.label, e.id);
             pe->setCurrentIndex(std::max(0, pe->findData(now)));
         });
     });

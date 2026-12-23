@@ -117,7 +117,7 @@ QImage FrameRenderer::object(const Project &p, const Clip &c, const std::shared_
 
 std::vector<Item> FrameRenderer::gather(const Project &p, int64_t frame, QSize out)
 {
-    struct Job { const Clip *clip; const MediaItem *media; Layer *target; Dec *dec = nullptr; double t = 0; QString key; QImage image; std::shared_ptr<const Mesh> mesh = {}; };
+    struct Job { const Clip *clip; const MediaItem *media; Layer *target; Dec *dec = nullptr; double t = 0; QString key; QImage image; std::shared_ptr<const Mesh> mesh = {}; bool deep = false; };
     std::vector<Item> items;
     std::vector<Job> jobs;
     items.reserve(p.tracks.size());
@@ -170,12 +170,14 @@ std::vector<Item> FrameRenderer::gather(const Project &p, int64_t frame, QSize o
             });
             continue;
         }
-        j.t = sourceSeconds(p, c, frame);
+        j.t = j.media->fileTime(sourceSeconds(p, c, frame));
+        // 8 bits are enough, and faster, for pictures shown as they are.
+        j.deep = m_deep || p.hdr || !c.grade.neutral() || j.media->colour != "rec709";
         const QString proxy = m_useProxies ? Proxies::find(j.media->path) : QString();
         j.dec = acquire(proxy.isEmpty() ? j.media->path : proxy, std::max(0.0, j.t));
         m_pool.start([&j, want] {
             if (!j.dec->dec) j.dec->dec = std::make_unique<VideoDecoder>(j.dec->path);
-            j.image = j.dec->dec->frameAt(std::max(0.0, j.t), want);
+            j.image = j.dec->dec->frameAt(std::max(0.0, j.t), want, j.deep);
         });
     }
     m_pool.waitForDone();
@@ -191,7 +193,8 @@ std::vector<Item> FrameRenderer::gather(const Project &p, int64_t frame, QSize o
         l.image = std::move(j.image);
         if (!c.object) l.toOutput = placement(p, c, l.image.size(), out, frame);
         l.lut = loadLut(c.grade.lut);
-        l.params = effectParams(c, l.image.size(), sourceSeconds(p, c, frame), frame, lutSize(l.lut.get()));
+        l.input = inputLut(j.media && j.media->kind != MediaKind::Model ? j.media->colour : QStringLiteral("rec709"), p.hdr);
+        l.params = effectParams(p, c, l.image.size(), frame, lutSize(l.lut.get()), bool(l.input));
     }
     std::erase_if(items, [](const Item &i) { return i.a.image.isNull() && i.b.image.isNull(); });
     return items;

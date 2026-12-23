@@ -10,7 +10,7 @@
 
 namespace omc {
 
-static constexpr int kFormatVersion = 3;
+static constexpr int kFormatVersion = 4;
 
 QString newId() { return QUuid::createUuid().toString(QUuid::Id128); }
 
@@ -48,7 +48,7 @@ Project Project::createDefault()
 {
     Project p;
     for (const char *n : {"V2", "V1", "A1", "A2"})
-        p.tracks.push_back({newId(), n, n[0] == 'V', false, false, {}});
+        p.tracks.push_back({newId(), n, n[0] == 'V', false, false, false, {}});
     return p;
 }
 
@@ -94,6 +94,7 @@ static QJsonObject clipToJson(const Clip &c)
                   {"volume", c.volume}, {"x", c.x}, {"y", c.y}, {"scale", c.scale}, {"rotation", c.rotation}};
     if (!c.linkId.isEmpty()) o["link"] = c.linkId;
     if (c.key != Key()) o["key"] = toJson(c.key);
+    if (c.mask.shape != MaskShape::None) o["mask"] = toJson(c.mask);
     if (!c.grade.neutral()) o["grade"] = toJson(c.grade);
     if (!c.sound.neutral()) o["sound"] = toJson(c.sound);
     if (!c.in_.type.isEmpty()) { o["transitionIn"] = c.in_.type; o["transitionInLength"] = double(c.in_.length); }
@@ -127,6 +128,7 @@ static Clip clipFromJson(const QJsonObject &o)
     c.textSize = std::clamp(o["textSize"].toDouble(0.09), 0.01, 1.0);
     if (QColor col(o["color"].toString()); col.isValid()) c.color = col;
     if (o.contains("key")) c.key = keyFromJson(o["key"].toObject());
+    if (o.contains("mask")) c.mask = maskFromJson(o["mask"].toObject());
     if (o.contains("grade")) c.grade = gradeFromJson(o["grade"].toObject());
     if (o.contains("sound")) c.sound = soundFromJson(o["sound"].toObject());
     c.in_ = {o["transitionIn"].toString(), i("transitionInLength")};
@@ -146,7 +148,8 @@ QJsonObject Project::toJson(const QString &dir) const
     for (auto &m : media) {
         QJsonObject o{{"id", m.id}, {"path", m.path}, {"kind", kinds[int(m.kind)]}, {"width", m.width}, {"height", m.height},
                       {"fpsNum", m.fps.num}, {"fpsDen", m.fps.den}, {"duration", m.duration}, {"hasAudio", m.hasAudio},
-                      {"sampleRate", m.sampleRate}, {"bits", m.bits}, {"codec", m.codec}};
+                      {"sampleRate", m.sampleRate}, {"bits", m.bits}, {"codec", m.codec}, {"colour", m.colour}, {"depth", m.depth}};
+        if (m.sequence) o["sequence"] = true;
         if (m.kind == MediaKind::Model) o["unitHeight"] = m.unitHeight;
         if (!dir.isEmpty()) o["relative"] = QDir(dir).relativeFilePath(m.path);
         ms.append(o);
@@ -154,10 +157,10 @@ QJsonObject Project::toJson(const QString &dir) const
     for (auto &t : tracks) {
         QJsonArray cs;
         for (auto &c : t.clips) cs.append(clipToJson(c));
-        ts.append(QJsonObject{{"id", t.id}, {"name", t.name}, {"video", t.video}, {"muted", t.muted}, {"locked", t.locked}, {"clips", cs}});
+        ts.append(QJsonObject{{"id", t.id}, {"name", t.name}, {"video", t.video}, {"muted", t.muted}, {"locked", t.locked}, {"subtitles", t.subtitles}, {"clips", cs}});
     }
     return {{"format", "open-movie-cut"}, {"version", kFormatVersion}, {"width", width}, {"height", height},
-            {"fpsNum", fps.num}, {"fpsDen", fps.den}, {"sampleRate", sampleRate}, {"media", ms}, {"tracks", ts}};
+            {"fpsNum", fps.num}, {"fpsDen", fps.den}, {"sampleRate", sampleRate}, {"hdr", hdr}, {"media", ms}, {"tracks", ts}};
 }
 
 bool Project::fromJson(const QJsonObject &o, Project &out, QString *error, const QString &dir)
@@ -176,6 +179,7 @@ bool Project::fromJson(const QJsonObject &o, Project &out, QString *error, const
     p.height = std::clamp(o["height"].toInt(1080), 16, 8192) & ~1;
     p.fps = fpsOf(o);
     p.sampleRate = o["sampleRate"].toInt(48000);
+    p.hdr = o["hdr"].toBool();
     if (std::find(std::begin(kSampleRates), std::end(kSampleRates), p.sampleRate) == std::end(kSampleRates)) p.sampleRate = 48000;
     for (auto v : o["media"].toArray()) {
         const auto j = v.toObject();
@@ -191,11 +195,12 @@ bool Project::fromJson(const QJsonObject &o, Project &out, QString *error, const
         m.width = j["width"].toInt(); m.height = j["height"].toInt(); m.fps = fpsOf(j);
         m.duration = j["duration"].toDouble(); m.hasAudio = j["hasAudio"].toBool();
         m.sampleRate = j["sampleRate"].toInt(); m.bits = j["bits"].toInt(); m.codec = j["codec"].toString();
+        m.colour = j["colour"].toString("rec709"); m.depth = std::clamp(j["depth"].toInt(8), 1, 32); m.sequence = j["sequence"].toBool();
         p.media.push_back(m);
     }
     for (auto v : o["tracks"].toArray()) {
         const auto j = v.toObject();
-        Track t{j["id"].toString(), j["name"].toString(), j["video"].toBool(), j["muted"].toBool(), j["locked"].toBool(), {}};
+        Track t{j["id"].toString(), j["name"].toString(), j["video"].toBool(), j["muted"].toBool(), j["locked"].toBool(), j["subtitles"].toBool(), {}};
         if (t.id.isEmpty()) t.id = newId();
         for (auto c : j["clips"].toArray()) t.clips.push_back(clipFromJson(c.toObject()));
         std::sort(t.clips.begin(), t.clips.end(), [](auto &a, auto &b) { return a.start < b.start; });

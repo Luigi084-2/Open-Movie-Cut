@@ -7,15 +7,16 @@
 
 namespace omc {
 
-constexpr int kParams = 64;                      // see effects.glsl
+constexpr int kParams = 80;                      // see effects.glsl
 using Lut = std::vector<float>;                  // size^3 RGB triplets, red fastest
 
 struct Layer {
-    QImage image;        // RGBA8888_Premultiplied
+    QImage image;        // RGBA8888_Premultiplied or RGBA64_Premultiplied
     QTransform toOutput; // source pixels -> output pixels
     float opacity = 1;
     std::vector<float> params;                   // empty, or kParams values
-    std::shared_ptr<const Lut> lut;
+    std::shared_ptr<const Lut> lut;              // of the grade
+    std::shared_ptr<const Lut> input;            // colours of the source, see ColourSpace.h
 };
 
 // One layer, or the two sides of a transition.
@@ -25,11 +26,14 @@ struct Item {
     float progress = 0, dx = 0, dy = 0;
 };
 
+// What comes out: 8 or 16 bits per channel, and a last conversion of the colours.
+struct Finish { bool deep = false; std::shared_ptr<const Lut> view; };
+
 class Compositor {
 public:
     virtual ~Compositor() = default;
-    // Blends items bottom to top over opaque black. Null image on failure.
-    virtual QImage compose(QSize size, const std::vector<Item> &) = 0;
+    // Blends items bottom to top over black (16 bits: over nothing, the alpha is kept). Null image on failure.
+    virtual QImage compose(QSize size, const std::vector<Item> &, const Finish & = {}) = 0;
     virtual QString name() const = 0;
 
     static std::unique_ptr<Compositor> create(); // Vulkan if possible, CPU otherwise

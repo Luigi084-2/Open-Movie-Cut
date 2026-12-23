@@ -39,6 +39,12 @@ private:
     const Clip *object() const { const Clip *c = active(); return c && c->object ? c : nullptr; }
     HandleContext context(const Clip &) const;
     void placeTools();
+    QTransform sourceToView(const Clip &) const; // pixels of the source -> widget
+    enum class Grip { None, Centre, Width, Height, Turn };
+    QPointF gripAt(const Clip &, const Mask &, Grip) const;
+    Grip gripUnder(QPointF) const;
+    void dragMask(QPointF);
+    Grip m_grip = Grip::None;
     void resizeEvent(QResizeEvent *) override { placeTools(); }
     ObjectHandles m_handles;
     QWidget *m_tools;

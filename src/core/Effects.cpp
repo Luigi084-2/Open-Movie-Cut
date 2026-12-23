@@ -33,9 +33,20 @@ QJsonObject toJson(const Grade &g)
 {
     QJsonObject o{{"exposure", g.exposure}, {"contrast", g.contrast}, {"highlights", g.highlights}, {"shadows", g.shadows}, {"whites", g.whites}, {"blacks", g.blacks},
         {"temperature", g.temperature}, {"tint", g.tint}, {"saturation", g.saturation}, {"vibrance", g.vibrance}, {"hue", g.hue}, {"lift", arr(g.lift)}, {"gamma", arr(g.gamma)},
-        {"gain", arr(g.gain)}, {"vignette", g.vignette}, {"sharpen", g.sharpen}, {"grain", g.grain}, {"lutMix", g.lutMix}};
+        {"gain", arr(g.gain)}, {"vignette", g.vignette}, {"sharpen", g.sharpen}, {"grain", g.grain}, {"denoise", g.denoise}, {"lutMix", g.lutMix}};
     if (!g.lut.isEmpty()) o["lut"] = g.lut;
     return o;
+}
+
+QJsonObject toJson(const Mask &m)
+{
+    return {{"shape", int(m.shape)}, {"x", m.x}, {"y", m.y}, {"w", m.w}, {"h", m.h}, {"rotation", m.rotation}, {"feather", m.feather},
+            {"invert", m.invert}, {"colourOnly", m.colourOnly}, {"follow", m.followId}};
+}
+Mask maskFromJson(const QJsonObject &o)
+{
+    return {MaskShape(std::clamp(o["shape"].toInt(), 0, 2)), num(o, "x", .5, -5, 5), num(o, "y", .5, -5, 5), num(o, "w", .5, .002, 10), num(o, "h", .5, .002, 10),
+            num(o, "rotation", 0, -3600, 3600), num(o, "feather", .15, 0, 2), o["invert"].toBool(), o["colourOnly"].toBool(true), o["follow"].toString()};
 }
 
 QJsonObject toJson(const Key &k) { return {{"on", k.on}, {"colour", k.colour}, {"tolerance", k.tolerance}, {"softness", k.softness}, {"spill", k.spill}}; }
@@ -56,7 +67,7 @@ Grade gradeFromJson(const QJsonObject &o)
     g.temperature = num(o, "temperature", 0, -1, 1); g.tint = num(o, "tint", 0, -1, 1);
     g.saturation = num(o, "saturation", 1, 0, 4); g.vibrance = num(o, "vibrance", 0, -1, 1); g.hue = num(o, "hue", 0, -180, 180);
     g.lift = rgb(o, "lift", 0, -1, 1); g.gamma = rgb(o, "gamma", 1, 0.1, 8); g.gain = rgb(o, "gain", 1, 0, 4);
-    g.vignette = num(o, "vignette", 0, -1, 1); g.sharpen = num(o, "sharpen", 0, -1, 1); g.grain = num(o, "grain", 0, 0, 1);
+    g.vignette = num(o, "vignette", 0, -1, 1); g.sharpen = num(o, "sharpen", 0, -1, 1); g.grain = num(o, "grain", 0, 0, 1); g.denoise = num(o, "denoise", 0, 0, 1);
     g.lut = o["lut"].toString(); g.lutMix = num(o, "lutMix", 1, 0, 1);
     return g;
 }

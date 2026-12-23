@@ -8,7 +8,8 @@
 //   vec4 sA(vec2 uv), sB(uv)     both sides of a transition, transparent outside
 //   vec2 halfPixel()             half an output pixel, in uv
 //   float P(int i)               layer parameters
-//   vec3 lutAt(int r, int g, int b)
+//   vec3 lutAt(int r, int g, int b)     table of the grade
+//   vec3 inAt(int r, int g, int b)      table of the source colours, 65 per side
 
 const float PI = 3.14159265;
 
@@ -36,6 +37,26 @@ vec3 lutColor(vec3 c, int n) {
     vec3 x01 = mix(lutAt(r, g, b + 1), lutAt(r + 1, g, b + 1), f.x);
     vec3 x11 = mix(lutAt(r, g + 1, b + 1), lutAt(r + 1, g + 1, b + 1), f.x);
     return mix(mix(x00, x10, f.y), mix(x01, x11, f.y), f.z);
+}
+
+vec4 toProject(vec4 c) { // colours of the source -> colours of the project
+    if (P(64) < 0.5 || c.w <= 0.0) return c;
+    vec3 p = clamp(vec3(c.x, c.y, c.z) / c.w, 0.0, 1.0) * 64.0;
+    vec3 i = min(floor(p), vec3(63.0, 63.0, 63.0));
+    vec3 f = p - i;
+    int r = int(i.x); int g = int(i.y); int b = int(i.z);
+    vec3 lo = mix(mix(inAt(r, g, b), inAt(r + 1, g, b), f.x), mix(inAt(r, g + 1, b), inAt(r + 1, g + 1, b), f.x), f.y);
+    vec3 hi = mix(mix(inAt(r, g, b + 1), inAt(r + 1, g, b + 1), f.x), mix(inAt(r, g + 1, b + 1), inAt(r + 1, g + 1, b + 1), f.x), f.y);
+    return vec4(mix(lo, hi, f.z) * c.w, c.w);
+}
+
+float maskAt(vec2 e) { // 1 inside the shape drawn by the user, 0 outside
+    vec2 q = rot2(e - vec2(P(66), P(67)), -P(70)); vec2 h = vec2(P(68), P(69));
+    vec2 a = abs(q);
+    float d = P(65) > 1.5 ? (length(a / h) - 1.0) * min(h.x, h.y) : max(a.x - h.x, a.y - h.y);
+    float f = max(P(71), 1.0);
+    float m = 1.0 - smoothstep(-0.5 * f, 0.5 * f, d);
+    return P(72) > 0.5 ? 1.0 - m : m;
 }
 
 vec3 grade(vec3 c) {
@@ -77,12 +98,28 @@ vec3 grade(vec3 c) {
 // Colour of a layer at a position given in source pixels, premultiplied.
 vec4 shadeLayer(vec2 e, vec2 size) {
     vec4 c = S(e);
+    if (P(74) > 0.0) { // noise: average of the neighbours that look alike
+        float r = max(1.0, size.y / 1080.0);
+        vec4 ref = (c * 2.0 + S(e + vec2(r, 0.0)) + S(e - vec2(r, 0.0)) + S(e + vec2(0.0, r)) + S(e - vec2(0.0, r))) / 6.0;
+        float limit = 0.012 + 0.09 * P(74) * P(74);
+        vec4 sum = ref * 0.5; float total = 0.5;
+        vec2 v = vec2(1.0, 0.0);
+        for (int i = 0; i < 24; ++i) { // spiral, on whole pixels: no interpolation to pay for
+            v = vec2(v.x * -0.737369 - v.y * 0.675490, v.x * 0.675490 + v.y * -0.737369);
+            vec4 k = S(e + floor(v * (sqrt((float(i) + 0.5) / 24.0) * r * (2.0 + 5.0 * P(74))) + 0.5));
+            vec3 o = vec3(k.x - ref.x, k.y - ref.y, k.z - ref.z) / limit;
+            float q = dot(o, o) * 0.4; float w = 1.0 / (1.0 + q * q);
+            sum = sum + k * w; total = total + w;
+        }
+        c = sum / total;
+    }
     if (P(22) != 0.0) { // sharpen (or soften when negative)
         float r = max(1.0, size.y / 1080.0);
         vec4 around = (S(e + vec2(r, 0.0)) + S(e - vec2(r, 0.0)) + S(e + vec2(0.0, r)) + S(e - vec2(0.0, r))) * 0.25;
         c = clamp(c + (c - around) * (P(22) > 0.0 ? P(22) * 2.0 : P(22)), 0.0, 1.0);
         c = vec4(min(c.x, c.w), min(c.y, c.w), min(c.z, c.w), c.w);
     }
+    c = toProject(c);
     if (P(62) > 0.0 && c.w > 0.0) { // green screen: distance to the key in chroma, whatever the light
         int k = int(P(61));
         vec3 key = vec3(float(k / 65536), float((k / 256) % 256), float(k % 256)) / 255.0;
@@ -117,7 +154,7 @@ vec4 shadeLayer(vec2 e, vec2 size) {
             vec2 o = center + rot2((floor(q / block) + 0.5) * block, P(b + 5));
             hid = vec4(0.0, 0.0, 0.0, 0.0);
             for (int i = 0; i < 16; ++i) hid = hid + S(o + (vec2(float(i % 4), float(i / 4)) - 1.5) * (block * 0.25));
-            hid = hid / 16.0;
+            hid = toProject(hid / 16.0);
         } else if (P(b) < 2.5) { // blur: golden-angle disc
             float radius = min(h.x, h.y) * mix(0.15, 1.1, amount);
             hid = vec4(0.0, 0.0, 0.0, 0.0);
@@ -125,17 +162,20 @@ vec4 shadeLayer(vec2 e, vec2 size) {
                 float t = float(i) * 2.39996; float r = sqrt((float(i) + 0.5) / 64.0) * radius;
                 hid = hid + S(e + vec2(cos(t), sin(t)) * r);
             }
-            hid = hid / 64.0;
+            hid = toProject(hid / 64.0);
         }
         c = mix(c, hid, inside);
     }
     if (P(0) > 0.5 && c.w > 0.0) {
-        vec3 g = grade(vec3(c.x, c.y, c.z) / c.w);
+        vec3 u = vec3(c.x, c.y, c.z) / c.w;
+        vec3 g = grade(u);
         vec2 v = e / size - 0.5;
         if (P(21) != 0.0) { float f = smoothstep(0.25, 0.85, length(v) * 1.25) * P(21); g = P(21) > 0.0 ? g * (1.0 - f) : mix(g, vec3(1.0, 1.0, 1.0), -f); }
         if (P(26) > 0.0) { float k = max(1.0, size.y / 1080.0); g = clamp(g + (hash1(floor(e / k) + P(27) * 7.13) - 0.5) * P(26) * 0.35, 0.0, 1.0); }
+        if (P(65) > 0.5 && P(73) > 0.5) g = mix(u, g, maskAt(e));
         c = vec4(g.x * c.w, g.y * c.w, g.z * c.w, c.w);
     }
+    if (P(65) > 0.5 && P(73) < 0.5) c = c * maskAt(e);
     return c;
 }
 

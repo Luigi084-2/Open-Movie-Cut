@@ -47,6 +47,9 @@ private:
     void paste();
     void jumpToCut(int direction);
     void showExport();
+    void importSequence();
+    void importSubtitles(QString file = {});
+    void exportSubtitles();
     void showProjectSettings();
     void removeMedia();
     void setLanguage(const QString &);

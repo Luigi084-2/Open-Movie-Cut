@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
+#include "ColourSpace.h"
 #include "Compositor.h"
 #include "Renderer3D.h"
 #include "media/Media.h"
@@ -18,8 +19,11 @@ public:
     explicit FrameRenderer(std::unique_ptr<Compositor> c = Compositor::create());
     ~FrameRenderer();
     std::vector<Item> gather(const Project &, int64_t frame, QSize out);
-    QImage compose(QSize out, const std::vector<Item> &l) { return m_comp->compose(out, l); }
-    QImage render(const Project &p, int64_t f, QSize out) { return compose(out, gather(p, f, out)); }
+    QImage compose(QSize out, const std::vector<Item> &l, const Finish &f = {}) { return m_comp->compose(out, l, f); }
+    // For the screen: 8 bits, an HDR project is shown with the highlights compressed.
+    QImage render(const Project &p, int64_t f, QSize out) { return compose(out, gather(p, f, out), forScreen(p)); }
+    static Finish forScreen(const Project &p) { return p.hdr ? Finish{false, viewLut(View::Sdr)} : Finish{}; }
+    void setDeep(bool on) { m_deep = on; } // always read the files in 16 bits
     void setUseProxies(bool on) { m_useProxies = on; } // light copies, for the preview only
     // Quality of the 3D objects. Draft gets finer by itself on a fast computer.
     void setQuality(Quality q, const std::atomic<bool> *cancel = nullptr) { m_quality = q; m_cancel = cancel; }
@@ -42,7 +46,7 @@ private:
     const std::atomic<bool> *m_cancel = nullptr;
     double m_draftMs = 1000;
     bool m_sawObjects = false;
-    bool m_useProxies = false;
+    bool m_useProxies = false, m_deep = false;
 };
 
 } // namespace omc

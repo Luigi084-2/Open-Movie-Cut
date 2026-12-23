@@ -7,16 +7,17 @@ layout(std430, binding = 0) readonly buffer BufA { uint a[]; };
 layout(std430, binding = 1) buffer Dst { uint dst[]; };
 layout(std430, binding = 2) readonly buffer BufB { uint b[]; };
 layout(std430, binding = 3) readonly buffer Unused { float unused[]; };
-layout(push_constant) uniform Pc { ivec2 size; vec2 dir; int type; float p; } pc;
+layout(push_constant) uniform Pc { ivec2 size; vec2 dir; int type; float p; int deep; } pc;
 
-vec4 tA(ivec2 p) { return any(lessThan(p, ivec2(0))) || any(greaterThanEqual(p, pc.size)) ? vec4(0) : unpackUnorm4x8(a[p.y * pc.size.x + p.x]); }
-vec4 tB(ivec2 p) { return any(lessThan(p, ivec2(0))) || any(greaterThanEqual(p, pc.size)) ? vec4(0) : unpackUnorm4x8(b[p.y * pc.size.x + p.x]); }
+vec4 tA(ivec2 p) { return any(lessThan(p, ivec2(0))) || any(greaterThanEqual(p, pc.size)) ? vec4(0) : pc.deep != 0 ? vec4(unpackUnorm2x16(a[(p.y * pc.size.x + p.x) * 2]), unpackUnorm2x16(a[(p.y * pc.size.x + p.x) * 2 + 1])) : unpackUnorm4x8(a[p.y * pc.size.x + p.x]); }
+vec4 tB(ivec2 p) { return any(lessThan(p, ivec2(0))) || any(greaterThanEqual(p, pc.size)) ? vec4(0) : pc.deep != 0 ? vec4(unpackUnorm2x16(b[(p.y * pc.size.x + p.x) * 2]), unpackUnorm2x16(b[(p.y * pc.size.x + p.x) * 2 + 1])) : unpackUnorm4x8(b[p.y * pc.size.x + p.x]); }
 vec4 sA(vec2 uv) { vec2 s = uv * vec2(pc.size) - 0.5; if (any(lessThan(s, vec2(-1))) || any(greaterThan(s, vec2(pc.size)))) return vec4(0); ivec2 i = ivec2(floor(s)); vec2 f = s - vec2(i); return mix(mix(tA(i), tA(i + ivec2(1, 0)), f.x), mix(tA(i + ivec2(0, 1)), tA(i + ivec2(1, 1)), f.x), f.y); }
 vec4 sB(vec2 uv) { vec2 s = uv * vec2(pc.size) - 0.5; if (any(lessThan(s, vec2(-1))) || any(greaterThan(s, vec2(pc.size)))) return vec4(0); ivec2 i = ivec2(floor(s)); vec2 f = s - vec2(i); return mix(mix(tB(i), tB(i + ivec2(1, 0)), f.x), mix(tB(i + ivec2(0, 1)), tB(i + ivec2(1, 1)), f.x), f.y); }
 vec4 S(vec2 e) { return vec4(0); }
 vec2 halfPixel() { return 0.5 / vec2(pc.size); }
 float P(int i) { return 0.0; }
 vec3 lutAt(int r, int g, int b) { return vec3(0); }
+vec3 inAt(int r, int g, int b) { return vec3(0); }
 #include "effects.glsl"
 
 void main() {
@@ -25,6 +26,11 @@ void main() {
     vec2 uv = (vec2(o) + 0.5) / vec2(pc.size);
     vec4 c = clamp(transition(pc.type, pc.p, uv, pc.dir, float(pc.size.x) / float(pc.size.y)), 0.0, 1.0);
     uint k = uint(o.y * pc.size.x + o.x);
+    if (pc.deep != 0) {
+        vec4 r = c + vec4(unpackUnorm2x16(dst[k * 2]), unpackUnorm2x16(dst[k * 2 + 1])) * (1.0 - c.a);
+        dst[k * 2] = packUnorm2x16(r.xy); dst[k * 2 + 1] = packUnorm2x16(r.zw);
+        return;
+    }
     vec4 under = unpackUnorm4x8(dst[k]);
     dst[k] = packUnorm4x8(c + under * (1.0 - c.a));
 }

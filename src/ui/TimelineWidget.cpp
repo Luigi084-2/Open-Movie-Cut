@@ -598,7 +598,8 @@ void TimelineWidget::drawHeader(QPainter &p, int i, const QRect &r)
     p.fillRect(QRect(r.left(), r.top(), 4, r.height()), t.video ? video.lighter(130) : audio.lighter(120));
     QFont f = font(); f.setBold(true); p.setFont(f);
     p.setPen(t.muted ? dim : text);
-    p.drawText(r.adjusted(16, 0, 0, 0), Qt::AlignVCenter, t.name);
+    const QRect label(r.left() + 16, r.top(), headerButton(i, 0).left() - r.left() - 18, r.height());
+    p.drawText(label, Qt::AlignVCenter, p.fontMetrics().elidedText(t.name, Qt::ElideRight, label.width()));
     icon(t.video ? (t.muted ? "eyeoff" : "eye") : (t.muted ? "mute" : "sound")).paint(&p, headerButton(i, 0).adjusted(3, 3, -3, -3));
     icon(t.locked ? "lock" : "unlock").paint(&p, headerButton(i, 1).adjusted(3, 3, -3, -3), Qt::AlignCenter, t.locked ? QIcon::Normal : QIcon::Disabled);
 }

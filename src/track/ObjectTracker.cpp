@@ -206,7 +206,7 @@ TrackResult trackObject(const Project &p, const Clip &c, int64_t frame, QRectF r
     const QString proxy = Proxies::find(m->path), path = proxy.isEmpty() ? m->path : proxy;
     const QSize work = m->width >= m->height ? QSize(1280, 720) : QSize(720, 1280);
     VideoDecoder dec(path);
-    auto grab = [&](int64_t f) { return dec.frameAt(p.toSeconds(f), work); };
+    auto grab = [&](int64_t f) { return dec.frameAt(m->fileTime(p.toSeconds(f)), work); };
     const QImage img = grab(at);
     if (img.isNull()) { res.error = say(QT_TRANSLATE_NOOP("Tracking", "The video cannot be read.")); return res; }
     const double W = img.width(), H = img.height();

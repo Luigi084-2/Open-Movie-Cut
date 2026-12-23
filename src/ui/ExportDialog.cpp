@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ExportDialog.h"
 #include "Theme.h"
+#include "core/Subtitles.h"
 #include <QApplication>
 #include <QComboBox>
 #include <QDesktopServices>
@@ -36,6 +37,11 @@ ExportDialog::ExportDialog(Snapshot p, const QString &path, QWidget *parent) : Q
     m_encoder = new QComboBox;
     m_encoder->addItem(tr("Looking for encoders…"));
     m_encoder->setEnabled(false);
+    m_depth = new QComboBox;
+    if (m_project->hdr) { m_depth->addItem(tr("HDR HLG, 10 bit"), "hlg"); m_depth->addItem(tr("HDR10 (PQ), 10 bit"), "pq"); }
+    m_depth->addItem(tr("Standard, 8 bit"), "8"); m_depth->addItem(tr("Standard, 10 bit"), "10");
+    m_depth->setToolTip(tr("10 bit: smoother skies and gradients. Not every old television can play it."));
+    if (!m_project->hdr) m_depth->setCurrentIndex(std::max(0, m_depth->findData(QSettings().value("exportDepth", "8"))));
     m_size = new QComboBox;
     m_size->addItem(tr("Project size (%1 × %2)").arg(m_project->width).arg(m_project->height), QSize(m_project->width, m_project->height));
     for (int h : {4320, 2160, 1440, 1080, 720, 480}) {
@@ -82,13 +88,20 @@ ExportDialog::ExportDialog(Snapshot p, const QString &path, QWidget *parent) : Q
     f->addRow(tr("Content"), m_kind);
     f->addRow(tr("File"), pr);
     f->addRow(tr("Encoder"), m_encoder);
+    f->addRow(tr("Picture"), m_depth);
     f->addRow(tr("Size"), m_size);
     f->addRow(tr("Quality"), qr);
     f->addRow(tr("Sound"), sr);
-    m_videoRows = {m_encoder, m_size, m_quality, m_qualityLabel};
+    m_subtitles = new QComboBox;
+    m_subtitles->addItem(tr("In the picture"), false); m_subtitles->addItem(tr("In a separate .srt file (YouTube, players)"), true);
+    m_subtitles->setCurrentIndex(QSettings().value("subtitleFile", false).toBool());
+    f->addRow(tr("Subtitles"), m_subtitles);
+    f->setRowVisible(m_subtitles, !subtitlesOf(*m_project).empty());
+    m_videoRows = {m_encoder, m_depth, m_subtitles, m_size, m_quality, m_qualityLabel};
     connect(m_kind, &QComboBox::currentIndexChanged, this, &ExportDialog::sync);
     connect(m_sound, &QComboBox::currentIndexChanged, this, &ExportDialog::sync);
     connect(m_size, &QComboBox::currentIndexChanged, this, &ExportDialog::sync);
+    connect(m_encoder, &QComboBox::activated, this, &ExportDialog::sync);
     connect(m_path, &QLineEdit::editingFinished, this, &ExportDialog::sync);
 
     m_bar = new QProgressBar; m_bar->setRange(0, 1000); m_bar->hide();
@@ -133,7 +146,7 @@ ExportDialog::ExportDialog(Snapshot p, const QString &path, QWidget *parent) : Q
             if (!self) return;
             auto *c = self->m_encoder;
             c->clear();
-            for (auto &e : list) c->addItem(e.gpu ? "⚡ " + e.label : e.label, e.id);
+            for (auto &e : list) { c->addItem(e.gpu ? "⚡ " + e.label : e.label, e.id); c->setItemData(c->count() - 1, e.tenBits, Qt::UserRole + 1); }
             c->setCurrentIndex(std::max(0, c->findData(QSettings().value("encoder"))));
             c->setEnabled(true);
             self->m_probed = true;
@@ -161,11 +174,21 @@ void ExportDialog::sync()
     for (int i = 0; i < m_rate->count(); ++i) model->item(i)->setEnabled(c->rate(m_rate->itemData(i).toInt()) == m_rate->itemData(i).toInt());
     if (const int hz = m_rate->currentData().toInt(); c->rate(hz) != hz) m_rate->setCurrentIndex(m_rate->findData(c->rate(hz)));
 
+    // What the encoder can write: 10 bits or not, HDR or not.
+    const QString encoder = m_encoder->currentData().toString();
+    const bool master = video && (encoder.startsWith("prores") || encoder.startsWith("dnxhr")), ten = m_encoder->currentData(Qt::UserRole + 1).toBool();
+    if (m_probed) {
+        auto *dm = qobject_cast<QStandardItemModel *>(m_depth->model());
+        for (int i = 0; i < m_depth->count(); ++i) dm->item(i)->setEnabled(m_depth->itemData(i).toString() == "8" ? !master : ten);
+        if (!dm->item(m_depth->currentIndex())->isEnabled()) m_depth->setCurrentIndex(m_depth->findData(master ? "10" : "8"));
+        m_quality->setEnabled(video && !master); m_qualityLabel->setEnabled(video && !master);
+    }
+
     const QFileInfo fi(m_path->text().trimmed());
     const QString ext = fi.suffix().toLower();
     const bool videoExt = QStringList{"mp4", "mkv", "mov"}.contains(ext);
-    if (!m_path->text().trimmed().isEmpty() && (videoExt != video || !c->fits(ext))) {
-        const QString next = video ? (id == "pcm" || id == "float" ? "mkv" : "mp4") : id == "aac" || id == "alac" ? "m4a" : id == "pcm" || id == "float" ? "wav" : id;
+    if (!m_path->text().trimmed().isEmpty() && (videoExt != video || !c->fits(ext) || (master && ext == "mp4"))) {
+        const QString next = master ? (c->fits("mov") ? "mov" : "mkv") : video ? (id == "pcm" || id == "float" ? "mkv" : "mp4") : id == "aac" || id == "alac" ? "m4a" : id == "pcm" || id == "float" ? "wav" : id;
         const bool known = videoExt || QStringList{"m4a", "mp3", "opus", "flac", "wav"}.contains(ext);
         m_path->setText(fi.path() + "/" + (known ? fi.completeBaseName() : fi.fileName()) + "." + next);
     }
@@ -197,6 +220,12 @@ void ExportDialog::begin()
     s.encoder = m_encoder->currentData().toString();
     s.width = m_size->currentData().toSize().width(); s.height = m_size->currentData().toSize().height();
     s.quality = m_quality->value();
+    const QString depth = m_depth->currentData().toString();
+    s.depth = depth == "8" ? 8 : 10;
+    s.range = depth == "hlg" || depth == "pq" ? depth : "sdr";
+    s.subtitleFile = m_subtitles->currentData().toBool();
+    QSettings().setValue("subtitleFile", s.subtitleFile);
+    if (!m_project->hdr) QSettings().setValue("exportDepth", depth);
     s.video = m_kind->currentData().toBool();
     s.audioCodec = m_sound->currentData().toString();
     s.audioKbps = m_kbps->currentData().toInt();

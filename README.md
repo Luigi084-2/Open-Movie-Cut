@@ -12,6 +12,8 @@
 
 ![Le studio direct / The live studio](docs/studio.png)
 
+![Un masque sur une image HDR, avec un sous-titre / A mask on an HDR picture, with a subtitle](docs/mask.png)
+
 ![Objet 3D peint et posé dans une vidéo / A painted 3D object in a video](docs/3d.png)
 
 <table>
@@ -24,17 +26,20 @@
 <td><img src="docs/main.png" alt="Montage"><br>Montage et titres<br><i>Editing and titles</i></td></tr>
 <tr><td align="center"><img src="docs/export.png" alt="Export"><br>Son compressé par défaut<br><i>Compressed sound by default</i></td>
 <td align="center"><img src="docs/export-flac.png" alt="Export FLAC"><br>Sans perte au choix, jusqu'à 32 bits / 384 kHz<br><i>Lossless on demand, up to 32 bit / 384 kHz</i></td></tr>
+<tr><td colspan="2" align="center"><img src="docs/export-hdr.png" alt="Export HDR"><br>Export HDR en 10 bits<br><i>10-bit HDR export</i></td></tr>
 </table>
 
 ![Les matériaux 3D / 3D materials](docs/materials.png)
 
 ![Les transitions / All the transitions](docs/transitions-all.png)
 
-> **Bêta 0.4** : utilisable, mais encore jeune. / **Beta 0.4**: usable, still young.
+> **Bêta 0.5** : utilisable, mais encore jeune. / **Beta 0.5**: usable, still young.
 
 ## Français
 
-**Ce que fait la 0.4**
+**Ce que fait la 0.5**
+- **Image de cinéma** : 10 et 12 bits de bout en bout, projet standard ou **HDR**, caméras **LOG** (Sony, Canon, Panasonic, Nikon, Fujifilm, DJI, Apple, ARRI, RED, Blackmagic), images **EXR** et DPX, suites d'images
+- **Masques** à tirer sur l'image, qui peuvent suivre un objet ; réduction du bruit ; **sous-titres** SRT et VTT
 - **Studio direct** : scènes, capture d'écran et de fenêtre, webcam, fond vert, textes, vidéos et montage en cours, disposés à la souris
 - **Diffusion** vers Twitch, YouTube, Kick, Facebook ou toute adresse RTMP, RTMPS et SRT, plusieurs à la fois, avec reconnexion automatique
 - **Enregistrement en même temps**, son sans perte au choix, placé tout seul dans la bibliothèque ; mixeur avec retouche du son par micro ; 91 transitions entre les scènes
@@ -49,7 +54,7 @@
 - **Retouche du son** : égaliseur 5 bandes, coupe-bas et coupe-haut, porte de bruit, compresseur, réverbération, volume perçu en LUFS, 15 styles
 - Titres, position, échelle, rotation, opacité, avec déplacement direct dans l'aperçu
 - Rendu **Vulkan**, repli automatique sur le processeur
-- Export H.264, H.265, AV1 avec **NVENC, AMF, Quick Sync, VAAPI** ou le processeur
+- Export H.264, H.265, AV1 avec **NVENC, AMF, Quick Sync, VAAPI** ou le processeur, en 8 ou 10 bits, HDR HLG ou HDR10 ; **ProRes** et **DNxHR** pour les échanges avec d'autres logiciels
 - Projets jusqu'en **8K** (8192 × 4320) et **120 i/s**, avec copies légères automatiques pour un aperçu fluide
 - Son au choix : **compressé** (AAC, MP3, Opus) ou **sans perte** (FLAC, ALAC, WAV) de 16 à 32 bits et de 44,1 à 384 kHz, avec ou sans image
 - Mixage en 64 bits : un son non modifié ressort identique au bit près ; conversion de fréquence SoX haute précision
@@ -63,15 +68,15 @@
 **Raccourcis** : Espace lecture · S couper · C ciseaux · V sélection · T titre · Suppr / Maj+Suppr supprimer / refermer le trou · K suivre un objet · Ctrl+T fondu enchaîné · N aimant · Ctrl+molette zoom · Alt+molette hauteur des pistes · Alt+clic un seul clip d'une paire image + son
 
 **Prévu**
-- 0.5, image de cinéma : 10 bits et HDR, images EXR et vidéos LOG, décodage par la carte graphique, masques, réduction de bruit, multicaméra, sous-titres
+- 0.5.x : multicaméra, export en suite d'images, masques dessinés point par point
 - 0.6, effets : images clés sur tous les réglages, calques d'effets, particules
 - 0.7, 3D animée : personnages et scènes glTF ou FBX, caméra virtuelle, plusieurs objets ensemble
 
 ## English
 
-**What 0.4 does**: **live studio** (scenes, screen, window and camera capture, green screen, sound mixer, streaming to several RTMP, RTMPS or SRT servers while recording); **3D objects** (STEP, IGES, BREP, STL, OBJ, PLY) ray traced into the video with 28 realistic materials, painting by click, handles on every axis, keyframes, ready-made animations and paths drawn in the picture; drag and drop import, multi-track editing (razor, trim, magnet, fades, unlimited undo), **91 transitions**, **colour grading** (wheels, LUTs, 20 styles, scopes), **object tracking** (hide a number plate, attach a title, stabilise), **sound tools** (equaliser, compressor, gate, reverb, loudness), titles, direct manipulation in the preview, **Vulkan** rendering with CPU fallback, H.264 / H.265 / AV1 export through **NVENC, AMF, Quick Sync, VAAPI** or the CPU, projects up to **8K** and **120 fps** with automatic proxies, **compressed or lossless sound** (AAC, MP3, Opus, FLAC, ALAC, WAV, up to 32 bit / 384 kHz, bit-perfect 64-bit mixing), sound-only export, autosave and crash recovery.
+**What 0.5 does**: **cinema picture** (10 and 12 bit throughout, SDR or HDR projects, LOG cameras, EXR, DPX and image sequences, HLG, HDR10, ProRes and DNxHR export); masks, noise reduction, subtitles; **live studio** (scenes, screen, window and camera capture, green screen, sound mixer, streaming to several RTMP, RTMPS or SRT servers while recording); **3D objects** (STEP, IGES, BREP, STL, OBJ, PLY) ray traced into the video with 28 realistic materials, painting by click, handles on every axis, keyframes, ready-made animations and paths drawn in the picture; drag and drop import, multi-track editing (razor, trim, magnet, fades, unlimited undo), **91 transitions**, **colour grading** (wheels, LUTs, 20 styles, scopes), **object tracking** (hide a number plate, attach a title, stabilise), **sound tools** (equaliser, compressor, gate, reverb, loudness), titles, direct manipulation in the preview, **Vulkan** rendering with CPU fallback, H.264 / H.265 / AV1 export through **NVENC, AMF, Quick Sync, VAAPI** or the CPU, projects up to **8K** and **120 fps** with automatic proxies, **compressed or lossless sound** (AAC, MP3, Opus, FLAC, ALAC, WAV, up to 32 bit / 384 kHz, bit-perfect 64-bit mixing), sound-only export, autosave and crash recovery.
 
-**Planned**: 10-bit, HDR, EXR and LOG pictures, masks, noise reduction, multicam, subtitles (0.5); keyframes everywhere, effect layers, particles (0.6); animated 3D scenes and characters (0.7).
+**Planned**: multicam, image sequence export, free-form masks (0.5.x); keyframes everywhere, effect layers, particles (0.6); animated 3D scenes and characters (0.7).
 
 ## Compiler / Build
 

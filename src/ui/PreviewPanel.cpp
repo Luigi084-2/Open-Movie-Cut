@@ -85,6 +85,58 @@ const Clip *PreviewCanvas::active() const
     return m_frame >= c->start && m_frame < c->end() ? c : nullptr;
 }
 
+QTransform PreviewCanvas::sourceToView(const Clip &c) const
+{
+    const auto &p = m_doc->project();
+    const QRectF r = target();
+    QTransform view; view.translate(r.left(), r.top()); view.scale(r.width() / p.width, r.height() / p.height);
+    return placement(p, c, sourceSize(p, c), {p.width, p.height}, m_frame) * view;
+}
+
+QPointF PreviewCanvas::gripAt(const Clip &c, const Mask &m, Grip g) const
+{
+    const QSizeF s = sourceSize(m_doc->project(), c);
+    const QTransform t = sourceToView(c);
+    QTransform box; box.translate(m.x * s.width(), m.y * s.height()); box.rotate(m.rotation);
+    const double w = m.w * s.width() / 2, h = m.h * s.height() / 2;
+    const QPointF centre = t.map(box.map(QPointF()));
+    if (g == Grip::Width) return t.map(box.map(QPointF(w, 0)));
+    if (g == Grip::Height) return t.map(box.map(QPointF(0, h)));
+    if (g != Grip::Turn) return centre;
+    const QPointF top = t.map(box.map(QPointF(0, -h))), d = top - centre;
+    return top + d / std::max(1.0, std::hypot(d.x(), d.y())) * 26; // always at the same distance on the screen
+}
+
+PreviewCanvas::Grip PreviewCanvas::gripUnder(QPointF at) const
+{
+    const Clip *c = active();
+    if (!c || c->mask.shape == MaskShape::None || c->object || sourceSize(m_doc->project(), *c).isEmpty()) return Grip::None;
+    const Mask m = maskAt(m_doc->project(), *c, m_frame);
+    for (Grip g : {Grip::Turn, Grip::Width, Grip::Height, Grip::Centre}) { const QPointF d = gripAt(*c, m, g) - at; if (std::hypot(d.x(), d.y()) < 11) return g; }
+    return Grip::None;
+}
+
+void PreviewCanvas::dragMask(QPointF at)
+{
+    const Clip *c = m_base.findClip(m_clip);
+    if (!c) return;
+    const QSizeF s = sourceSize(m_base, *c);
+    const QTransform inv = sourceToView(*c).inverted();
+    Mask m = maskAt(m_base, *c, m_frame);
+    const QPointF q = inv.map(at) - QPointF(m.x * s.width(), m.y * s.height()); // from the centre, in source pixels
+    const double a = m.rotation * 3.14159265358979 / 180;
+    if (m_grip == Grip::Centre) { m.x += q.x() / s.width(); m.y += q.y() / s.height(); }
+    else if (m_grip == Grip::Width) m.w = std::clamp(2 * std::abs(q.x() * std::cos(a) + q.y() * std::sin(a)) / s.width(), 0.004, 10.0);
+    else if (m_grip == Grip::Height) m.h = std::clamp(2 * std::abs(-q.x() * std::sin(a) + q.y() * std::cos(a)) / s.height(), 0.004, 10.0);
+    else {
+        m.rotation = std::atan2(q.x(), -q.y()) * 180 / 3.14159265358979;
+        if (const double k = std::round(m.rotation / 45) * 45; std::abs(m.rotation - k) < 3) m.rotation = k;
+    }
+    Project p = m_base;
+    p.findClip(m_clip)->mask = maskFromFrame(m_base, *c, m_frame, m);
+    m_doc->preview(std::move(p));
+}
+
 void PreviewCanvas::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
@@ -109,6 +161,23 @@ void PreviewCanvas::paintEvent(QPaintEvent *)
             p.drawPolygon(poly);
             p.drawText(poly.boundingRect().topLeft() + QPointF(2, -4), t.name);
         }
+    if (const Clip *c = active(); c && !m_asking && !m_playing && !c->object && c->mask.shape != MaskShape::None && !sourceSize(m_doc->project(), *c).isEmpty()) {
+        const Mask m = maskAt(m_doc->project(), *c, m_frame);
+        const QSizeF s = sourceSize(m_doc->project(), *c);
+        QTransform box; box.translate(m.x * s.width(), m.y * s.height()); box.rotate(m.rotation);
+        const QRectF b(-m.w * s.width() / 2, -m.h * s.height() / 2, m.w * s.width(), m.h * s.height());
+        QPainterPath shape;
+        if (m.shape == MaskShape::Ellipse) shape.addEllipse(b); else shape.addRect(b);
+        shape = (box * sourceToView(*c)).map(shape);
+        p.setBrush(Qt::NoBrush);
+        p.setPen(QPen(QColor(0, 0, 0, 150), 3)); p.drawPath(shape);
+        p.setPen(QPen(theme::accent, 1.5)); p.drawPath(shape);
+        const QPointF turn = gripAt(*c, m, Grip::Turn), d = turn - gripAt(*c, m, Grip::Centre);
+        p.drawLine(turn, turn - d / std::max(1.0, std::hypot(d.x(), d.y())) * 26);
+        p.setPen(QPen(theme::bg, 1.5)); p.setBrush(theme::accent);
+        for (Grip g : {Grip::Centre, Grip::Width, Grip::Height, Grip::Turn}) p.drawEllipse(gripAt(*c, m, g), 6, 6);
+        p.setBrush(Qt::NoBrush);
+    }
     if (const Clip *c = object(); c && !m_asking && !m_playing) { p.save(); p.setClipRect(r); m_handles.draw(p, *c->object, context(*c)); p.restore(); }
     if (m_asking) {
         p.setPen(Qt::NoPen); p.setBrush(QColor(0, 0, 0, 110));
@@ -117,7 +186,7 @@ void PreviewCanvas::paintEvent(QPaintEvent *)
         p.setPen(Qt::white); QFont f = font(); f.setBold(true); p.setFont(f);
         if (m_region.isEmpty()) p.drawText(r, Qt::AlignCenter, tr("Draw a frame around the object to follow\n(Esc to cancel)"));
     }
-    if (const Clip *c = active(); c && m_dragging && !c->object) { // centre guides while dragging
+    if (const Clip *c = active(); c && m_dragging && m_grip == Grip::None && !c->object) { // centre guides while dragging
         p.setPen(QPen(theme::cyan, 1, Qt::DashLine));
         if (std::abs(c->x) < 1e-6) p.drawLine(QPointF(r.center().x(), r.top()), QPointF(r.center().x(), r.bottom()));
         if (std::abs(c->y) < 1e-6) p.drawLine(QPointF(r.left(), r.center().y()), QPointF(r.right(), r.center().y()));
@@ -151,7 +220,8 @@ void PreviewCanvas::mousePressEvent(QMouseEvent *e)
     m_base = m_doc->project();
     m_press = e->position();
     m_dragging = true;
-    setCursor(Qt::SizeAllCursor);
+    m_grip = gripUnder(m_press);
+    setCursor(m_grip == Grip::None ? Qt::SizeAllCursor : Qt::ClosedHandCursor);
 }
 
 void PreviewCanvas::mouseMoveEvent(QMouseEvent *e)
@@ -169,7 +239,8 @@ void PreviewCanvas::mouseMoveEvent(QMouseEvent *e)
         m_doc->preview(std::move(p));
         return;
     }
-    if (!m_dragging) { setCursor(active() ? Qt::OpenHandCursor : Qt::ArrowCursor); return; }
+    if (!m_dragging) { setCursor(gripUnder(e->position()) != Grip::None ? Qt::PointingHandCursor : active() ? Qt::OpenHandCursor : Qt::ArrowCursor); return; }
+    if (m_grip != Grip::None) { dragMask(e->position()); return; }
     const QRectF r = target();
     Project p = m_base;
     if (Clip *c = p.findClip(m_clip)) {
@@ -193,9 +264,10 @@ void PreviewCanvas::mouseReleaseEvent(QMouseEvent *)
     if (!m_dragging) return;
     m_dragging = false;
     unsetCursor();
-    const bool model = object();
+    const bool model = object(), mask = m_grip != Grip::None;
+    m_grip = Grip::None;
     m_handles.release();
-    m_doc->commit(model ? tr("Move the object") : tr("Move picture"), m_doc->project());
+    m_doc->commit(mask ? tr("Mask") : model ? tr("Move the object") : tr("Move picture"), m_doc->project());
     update();
 }
 

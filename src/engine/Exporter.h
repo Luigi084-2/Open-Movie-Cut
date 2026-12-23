@@ -12,7 +12,11 @@ struct EncoderInfo {
     QString id;     // FFmpeg name, e.g. h264_nvenc
     QString label;
     bool gpu = false;
+    bool tenBits = false;
 };
+
+// Editing formats: heavy files, always 10 bits.
+inline bool masterCodec(const QString &id) { return id.startsWith("prores") || id.startsWith("dnxhr"); }
 
 // Encoders that really open on this machine (tried in parallel; may take a second).
 std::vector<EncoderInfo> availableEncoders();
@@ -28,6 +32,9 @@ struct SoundCodec {
 };
 
 struct ExportSettings {
+    int depth = 8;               // 8 or 10 bits per channel
+    QString range = "sdr";       // sdr, hlg or pq; the last two need an HDR project and 10 bits
+    bool subtitleFile = false;   // subtitles in a separate .srt file instead of in the picture
     bool video = true;           // false: sound file only
     QString audioCodec = "aac";
     int audioBits = 24;          // lossless codecs: 16, 24 or 32

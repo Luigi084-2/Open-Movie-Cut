@@ -269,7 +269,7 @@ std::vector<Item> LiveEngine::layers(const LiveSetup &s, const QString &id)
             Clip c;
             c.grade = x.grade; c.key = x.key;
             if (!x.grade.lut.isEmpty()) l.lut = loadLut(x.grade.lut);
-            l.params = effectParams(c, QSizeF(r.size()), 0, 0, lutSize(l.lut.get()));
+            l.params = effectParams(c, QSizeF(r.size()), 0, lutSize(l.lut.get()));
         }
         out.push_back({std::move(l), {}});
     }
