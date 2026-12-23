@@ -32,6 +32,9 @@ struct Key {
     bool operator==(const Key &) const = default;
 };
 
+// Closed line through points: straight, or smooth. At most `most` points come out.
+std::vector<QPointF> outlineOf(const std::vector<QPointF> &, bool curved, int most);
+
 // Area drawn on the picture, in fractions of the source.
 enum class MaskShape { None, Rectangle, Ellipse, Free };
 constexpr int kMaskPoints = 32;
@@ -72,6 +75,9 @@ struct Motion {
     std::vector<TrackPoint> points;
     bool operator==(const Motion &) const = default;
     TrackPoint at(double sourceSeconds) const; // interpolated, clamped to the ends
+    // The object went out of the picture before the first point, after the last one.
+    bool outBefore = false, outAfter = false;
+    bool visible(double sourceSeconds) const;  // false once it is out
 };
 
 enum class Hide { None, Pixelate, Blur, Black };
@@ -80,10 +86,12 @@ struct Tracker {
     std::shared_ptr<const Motion> motion;      // shared: copying a project stays cheap
     Hide hide = Hide::None;
     double amount = 0.5, grow = 1.15;
-    bool ellipse = false;
+    MaskShape shape = MaskShape::Rectangle;    // what is followed, and hidden
+    std::vector<QPointF> points;               // Free: in half sizes of the box, from its centre
+    bool curved = true;
     bool operator==(const Tracker &o) const
     {
-        return id == o.id && name == o.name && hide == o.hide && amount == o.amount && grow == o.grow && ellipse == o.ellipse
+        return id == o.id && name == o.name && hide == o.hide && amount == o.amount && grow == o.grow && shape == o.shape && points == o.points && curved == o.curved
             && (motion == o.motion || (motion && o.motion && *motion == *o.motion));
     }
 };

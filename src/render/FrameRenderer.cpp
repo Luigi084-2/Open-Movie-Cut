@@ -128,6 +128,7 @@ std::vector<Item> FrameRenderer::gather(const Project &p, int64_t frame, QSize o
         // Half a frame in, so a one-frame fade is neither 0 nor 1. A transition may
         // reach beyond the clip: the picture is then the one of its first or last frame.
         const double at = double(std::clamp(frame, c->start, c->end() - 1)) + 0.5;
+        if (followedOut(p, *c, std::clamp(frame, c->start, c->end() - 1))) return;
         const double op = c->opacity * ((c->fadeIn || c->fadeOut) ? c->fadeGain(at) : 1.0);
         if (op <= 0) return;
         l.opacity = float(op);

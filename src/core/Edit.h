@@ -26,6 +26,8 @@ bool removeTrack(Project &, int track);
 
 // Puts a media item on the timeline (video + linked audio). Returns new clip ids.
 QStringList addMedia(Project &, const QString &mediaId, int64_t at, int nthTrack = 0);
+// 3D object attached to a tracker of a clip, for as long as the clip lasts. Returns the new clip.
+QString addObjectOn(Project &, const QString &clip, const QString &tracker, const QString &mediaId);
 QString addTitle(Project &, const QString &text, int64_t at, int64_t length, int nthTrack = 1);
 
 void move(Project &, const QStringList &ids, int64_t deltaFrames, int deltaVideo, int deltaAudio);

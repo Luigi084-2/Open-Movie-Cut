@@ -230,15 +230,17 @@ void PreviewCanvas::paintEvent(QPaintEvent *)
     p.drawRect(r.adjusted(-1, -1, 1, 1));
     if (const Clip *c = active(); c && !m_asking) // outlines of the followed objects
         for (auto &t : c->trackers) {
-            if (!t.motion || m_doc->project().findMedia(c->mediaId) == nullptr) continue;
+            if (!t.motion || m_doc->project().findMedia(c->mediaId) == nullptr || !t.motion->visible(sourceSeconds(m_doc->project(), *c, m_frame))) continue;
             const QSizeF s = sourceSize(m_doc->project(), *c);
             const auto k = t.motion->at(sourceSeconds(m_doc->project(), *c, m_frame));
-            QTransform box; box.translate(k.x * s.width(), k.y * s.height()); box.rotateRadians(k.rotation);
+            QTransform box; box.translate(k.x * s.width(), k.y * s.height()); box.rotateRadians(k.rotation); box.scale(std::max(1e-6, k.w * s.width() / 2), std::max(1e-6, k.h * s.height() / 2));
             QTransform view; view.translate(r.left(), r.top()); view.scale(r.width() / m_doc->project().width, r.height() / m_doc->project().height);
-            const QSizeF b(k.w * s.width(), k.h * s.height());
             p.setPen(QPen(theme::cyan, 1.5)); p.setBrush(Qt::NoBrush);
-            const auto poly = (box * placement(m_doc->project(), *c, s, {m_doc->project().width, m_doc->project().height}, m_frame) * view).map(QPolygonF(QRectF(-b.width() / 2, -b.height() / 2, b.width(), b.height())));
-            p.drawPolygon(poly);
+            QPainterPath shape;
+            if (t.shape == MaskShape::Free) { QPolygonF line; for (auto &q : outlineOf(t.points, t.curved, 64)) line << q; shape.addPolygon(line); shape.closeSubpath(); }
+            else if (t.shape == MaskShape::Ellipse) shape.addEllipse(QRectF(-1, -1, 2, 2)); else shape.addRect(QRectF(-1, -1, 2, 2));
+            const auto poly = (box * placement(m_doc->project(), *c, s, {m_doc->project().width, m_doc->project().height}, m_frame) * view).map(shape);
+            p.save(); p.setClipRect(r); p.drawPath(poly); p.restore();
             p.drawText(poly.boundingRect().topLeft() + QPointF(2, -4), t.name);
         }
     if (const Clip *c = active(); c && !m_asking && !m_drawing && !m_playing && !c->object && c->mask.shape != MaskShape::None && !sourceSize(m_doc->project(), *c).isEmpty()) {
@@ -286,10 +288,10 @@ void PreviewCanvas::paintEvent(QPaintEvent *)
     }
     if (m_asking) {
         p.setPen(Qt::NoPen); p.setBrush(QColor(0, 0, 0, 110));
-        QPainterPath veil; veil.addRect(r); QPainterPath hole; hole.addRect(m_region); p.drawPath(veil.subtracted(hole));
-        p.setPen(QPen(theme::accent, 2)); p.setBrush(Qt::NoBrush); if (!m_region.isEmpty()) p.drawRect(m_region);
+        QPainterPath veil; veil.addRect(r); const QPainterPath hole = asked(); p.drawPath(veil.subtracted(hole));
+        p.setPen(QPen(theme::accent, 2)); p.setBrush(Qt::NoBrush); p.drawPath(hole);
         p.setPen(Qt::white); QFont f = font(); f.setBold(true); p.setFont(f);
-        if (m_region.isEmpty()) p.drawText(r, Qt::AlignCenter, tr("Draw a frame around the object to follow\n(Esc to cancel)"));
+        if (m_region.isEmpty()) p.drawText(r, Qt::AlignCenter, m_askShape == MaskShape::Free ? tr("Hold the button and go round the object to follow\n(Esc to cancel)") : tr("Draw a frame around the object to follow\n(Esc to cancel)"));
     }
     if (const Clip *c = active(); c && m_dragging && m_grip == Grip::None && !c->object) { // centre guides while dragging
         p.setPen(QPen(theme::cyan, 1, Qt::DashLine));
@@ -298,13 +300,45 @@ void PreviewCanvas::paintEvent(QPaintEvent *)
     }
 }
 
-void PreviewCanvas::askRegion(bool on) { m_drawing = false; m_asking = on; placeTools(); m_region = {}; setCursor(on ? Qt::CrossCursor : Qt::ArrowCursor); if (on) setFocus(); update(); }
+void PreviewCanvas::askRegion(MaskShape shape)
+{
+    const bool on = shape != MaskShape::None;
+    m_drawing = false; m_asking = on; if (on) m_askShape = shape;
+    placeTools(); m_region = {}; m_lasso.clear();
+    setCursor(on ? Qt::CrossCursor : Qt::ArrowCursor);
+    if (on) setFocus();
+    update();
+}
 
-void PreviewCanvas::keyPressEvent(QKeyEvent *e) { if (m_drawing && e->key() == Qt::Key_Escape) finishMask(false); else if (m_drawing && (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter)) finishMask(true); else if (m_asking && e->key() == Qt::Key_Escape) askRegion(false); else e->ignore(); }
+QPainterPath PreviewCanvas::asked() const
+{
+    QPainterPath p;
+    if (m_askShape == MaskShape::Free) { p.addPolygon(m_lasso); p.closeSubpath(); }
+    else if (m_askShape == MaskShape::Ellipse) p.addEllipse(m_region);
+    else p.addRect(m_region);
+    p.setFillRule(Qt::WindingFill);
+    return p;
+}
+
+// Keeps the points that matter in a line drawn by hand (Douglas-Peucker).
+static void thin(const QPolygonF &in, int a, int b, double limit, std::vector<QPointF> &out)
+{
+    const QPointF k = in[b] - in[a]; const double len = std::hypot(k.x(), k.y());
+    double best = limit; int at = -1;
+    for (int i = a + 1; i < b; ++i) {
+        const QPointF w = in[i] - in[a];
+        const double d = len < 1e-6 ? std::hypot(w.x(), w.y()) : std::abs(w.x() * k.y() - w.y() * k.x()) / len;
+        if (d > best) { best = d; at = i; }
+    }
+    if (at < 0) { out.push_back(in[a]); return; }
+    thin(in, a, at, limit, out); thin(in, at, b, limit, out);
+}
+
+void PreviewCanvas::keyPressEvent(QKeyEvent *e) { if (m_drawing && e->key() == Qt::Key_Escape) finishMask(false); else if (m_drawing && (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter)) finishMask(true); else if (m_asking && e->key() == Qt::Key_Escape) askRegion(MaskShape::None); else e->ignore(); }
 
 void PreviewCanvas::mousePressEvent(QMouseEvent *e)
 {
-    if (m_asking) { m_press = e->position(); m_region = {}; return; }
+    if (m_asking) { m_press = e->position(); m_region = {}; m_lasso.clear(); return; }
     if (m_drawing) {
         if (e->button() == Qt::RightButton) { if (!m_drawn.empty()) m_drawn.pop_back(); update(); return; }
         const QPointF d = m_drawn.empty() ? QPointF(99, 99) : m_drawn.front() - e->position();
@@ -345,7 +379,13 @@ void PreviewCanvas::mousePressEvent(QMouseEvent *e)
 void PreviewCanvas::mouseMoveEvent(QMouseEvent *e)
 {
     if (m_drawing) { m_mouse = e->position(); update(); return; }
-    if (m_asking) { if (e->buttons() & Qt::LeftButton) { m_region = QRectF(m_press, e->position()).normalized().intersected(target()); update(); } return; }
+    if (m_asking) { if (e->buttons() & Qt::LeftButton) { 
+        const QRectF r = target();
+        auto in = [&](QPointF q) { return QPointF(std::clamp(q.x(), r.left(), r.right()), std::clamp(q.y(), r.top(), r.bottom())); };
+        if (m_askShape == MaskShape::Free) { if (m_lasso.isEmpty()) m_lasso << in(m_press); m_lasso << in(e->position()); m_region = m_lasso.boundingRect(); }
+        else m_region = QRectF(m_press, e->position()).normalized().intersected(r);
+        update();
+    } return; }
     if (const Clip *c = object()) {
         const auto x = context(*c);
         if (!m_dragging) { if (m_handles.hover(*c->object, x, e->position())) update(); setCursor(m_handles.cursor()); return; }
@@ -376,8 +416,17 @@ void PreviewCanvas::mouseReleaseEvent(QMouseEvent *)
     if (m_asking) {
         const QRectF r = target(), g = m_region;
         if (g.width() < 6 || g.height() < 6) return;
-        askRegion(false);
-        emit regionDrawn({(g.left() - r.left()) / r.width(), (g.top() - r.top()) / r.height(), g.width() / r.width(), g.height() / r.height()});
+        std::vector<QPointF> points;
+        if (m_askShape == MaskShape::Free) {
+            QPolygonF line = m_lasso; line << m_lasso.first();
+            int away = 0; double d = 0; // cut the loop in two at its farthest point
+            for (int i = 0; i < line.size(); ++i) if (const QPointF w = line[i] - line[0]; std::hypot(w.x(), w.y()) > d) { d = std::hypot(w.x(), w.y()); away = i; }
+            for (double limit = 1.5; points.empty() || int(points.size()) > 24; limit *= 1.4) { points.clear(); thin(line, 0, away, limit, points); thin(line, away, int(line.size()) - 1, limit, points); }
+            for (auto &q : points) q = {(q.x() - g.center().x()) * 2 / g.width(), (q.y() - g.center().y()) * 2 / g.height()};
+            if (points.size() < 3) return;
+        }
+        askRegion(MaskShape::None);
+        emit regionDrawn({(g.left() - r.left()) / r.width(), (g.top() - r.top()) / r.height(), g.width() / r.width(), g.height() / r.height()}, points);
         return;
     }
     if (!m_dragging) return;

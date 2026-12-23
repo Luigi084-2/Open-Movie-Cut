@@ -155,14 +155,25 @@ MainWindow::MainWindow() : m_play([this] { return m_doc.snapshot(); })
     connect(m_preview->canvas(), &PreviewCanvas::surfaceClicked, object, &ObjectPanel::surfaceClicked);
     connect(m_inspector, &Inspector::autoColourRequested, this, &MainWindow::autoColour);
     connect(m_inspector, &Inspector::loudnessRequested, this, &MainWindow::matchLoudness);
-    connect(m_inspector, &Inspector::trackRequested, this, [this](const QString &id) {
+    connect(m_inspector, &Inspector::trackRequested, this, [this](const QString &id, MaskShape shape) {
         const Clip *c = m_doc.project().findClip(id);
         if (!c) return;
         m_play.pause();
         if (m_play.position() < c->start || m_play.position() >= c->end()) m_play.seek(c->start);
-        m_trackClip = id;
-        m_preview->canvas()->askRegion(true);
+        m_trackClip = id; m_trackShape = shape; m_reshape.clear();
+        m_preview->canvas()->askRegion(shape);
     });
+    connect(m_inspector, &Inspector::trackerShapeRequested, this, [this](const QString &id, const QString &tracker) {
+        const auto &p = m_doc.project();
+        const Clip *c = p.findClip(id);
+        if (!c) return;
+        m_play.pause();
+        auto seen = [&](int64_t f) { for (auto &k : c->trackers) if (k.id == tracker && k.motion) return f >= c->start && f < c->end() && k.motion->visible(sourceSeconds(p, *c, f)); return false; };
+        if (!seen(m_play.position())) { int64_t f = c->start; while (f < c->end() && !seen(f)) ++f; if (f == c->end()) return; m_play.seek(f); }
+        m_trackClip = id; m_reshape = tracker;
+        m_preview->canvas()->askRegion(MaskShape::Free);
+    });
+    connect(m_inspector, &Inspector::objectOnTrackerRequested, this, &MainWindow::objectOnTracker);
     connect(m_inspector, &Inspector::drawMaskRequested, this, [this] { m_play.pause(); m_preview->canvas()->drawMask(); });
     connect(m_preview->canvas(), &PreviewCanvas::regionDrawn, this, &MainWindow::startTracking);
     connect(m_inspector, &Inspector::titleOnTrackerRequested, this, [this](const QString &clip, const QString &tracker) {
@@ -277,7 +288,7 @@ void MainWindow::buildActions()
     auto *title = add(tl, "title", tr("Add a title"), QKeySequence("T"), [this] { addTitle(); }, 1);
     Q_UNUSED(title);
     add(tl, nullptr, tr("Cross dissolve at the nearest cut"), QKeySequence("Ctrl+T"), [this] { applyEffect("transition:dissolve"); });
-    add(tl, nullptr, tr("Follow an object…"), QKeySequence("K"), [this] { if (!m_inspector->videoClip().isEmpty()) emit m_inspector->trackRequested(m_inspector->videoClip()); else statusBar()->showMessage(tr("Select a video clip first."), 4000); });
+    add(tl, nullptr, tr("Follow an object…"), QKeySequence("K"), [this] { if (!m_inspector->videoClip().isEmpty()) emit m_inspector->trackRequested(m_inspector->videoClip(), m_inspector->trackShape()); else statusBar()->showMessage(tr("Select a video clip first."), 4000); });
     auto *unl = add(tl, nullptr, tr("Separate picture and sound"), QKeySequence("Ctrl+L"), [this] { const auto s = m_timeline->selection(); m_doc.apply(tr("Separate picture and sound"), [&](Project &p) { edit::unlink(p, s); }); });
     add(tl, "angles", tr("Create a multicam from the selected files…"), QKeySequence("Ctrl+M"), [this] { createMulticam(); });
     auto *cams = tl->addMenu(tr("Cut to angle"));
@@ -469,7 +480,7 @@ void MainWindow::offerRecovery()
     QFile::remove(autosavePath());
 }
 
-void MainWindow::importFiles(const QStringList &in, std::optional<Placement> at)
+void MainWindow::importFiles(const QStringList &in, std::optional<Placement> at, const std::function<void(const QString &)> &then)
 {
     QStringList files;
     for (auto &f : in) {
@@ -495,9 +506,10 @@ void MainWindow::importFiles(const QStringList &in, std::optional<Placement> at)
     auto b = std::make_shared<Batch>();
     b->items.resize(size_t(files.size())); b->errors.resize(size_t(files.size())); b->left = int(files.size());
     statusBar()->showMessage(tr("Analysing %n file(s)…", nullptr, int(files.size())));
-    auto done = [this, b, at, files] {
+    auto done = [this, b, at, files, then] {
         statusBar()->clearMessage();
         QStringList bad, placed;
+        QString one;
         int64_t end = -1;
         m_doc.apply(at ? tr("Add to timeline") : tr("Import"), [&](Project &p) {
             int64_t pos = at ? at->frame : 0;
@@ -520,6 +532,7 @@ void MainWindow::importFiles(const QStringList &in, std::optional<Placement> at)
                     p.media.push_back(m);
                     id = m.id;
                 }
+                if (one.isEmpty()) one = id;
                 if (at) {
                     const auto ids = edit::addMedia(p, id, pos, at->nth);
                     if (!ids.isEmpty()) pos = end = p.findClip(ids.first())->end();
@@ -527,6 +540,7 @@ void MainWindow::importFiles(const QStringList &in, std::optional<Placement> at)
                 }
             }
         });
+        if (then && !one.isEmpty()) then(one);
         if (!placed.isEmpty()) {
             m_timeline->select(placed); if (end * m_timeline->zoom() > m_timeline->width()) m_timeline->zoomToFit();
             for (auto &id : placed) if (const Clip *c = m_doc.project().findClip(id); c && c->object) { if (m_play.position() < c->start || m_play.position() >= c->end()) m_play.seek(c->start); break; }
@@ -799,7 +813,23 @@ void MainWindow::matchLoudness(const QStringList &ids, double target)
     });
 }
 
-void MainWindow::startTracking(const QRectF &out)
+void MainWindow::objectOnTracker(const QString &clip, const QString &tracker, const QString &media)
+{
+    if (media.isEmpty()) {
+        const QString f = QFileDialog::getOpenFileName(this, tr("Add a 3D object that follows it"), QSettings().value("importDir").toString(), tr("3D objects") + " (*.step *.stp *.iges *.igs *.brep *.stl *.obj *.ply)");
+        if (f.isEmpty()) return;
+        QSettings().setValue("importDir", QFileInfo(f).absolutePath());
+        importFiles({f}, {}, [this, clip, tracker](const QString &id) { objectOnTracker(clip, tracker, id); });
+        return;
+    }
+    QString id;
+    m_doc.apply(tr("Add a 3D object that follows it"), [&](Project &p) { id = edit::addObjectOn(p, clip, tracker, media); });
+    if (id.isEmpty()) return;
+    m_timeline->select({id});
+    if (const Clip *c = m_doc.project().findClip(id); c && (m_play.position() < c->start || m_play.position() >= c->end())) m_play.seek(c->start);
+}
+
+void MainWindow::startTracking(const QRectF &out, const std::vector<QPointF> &points)
 {
     const auto p = m_doc.snapshot();
     const Clip *c = p->findClip(m_trackClip);
@@ -810,27 +840,50 @@ void MainWindow::startTracking(const QRectF &out)
     const QTransform inv = placement(*p, *c, s, {p->width, p->height}, f).inverted();
     const QRectF src = inv.mapRect(QRectF(out.x() * p->width, out.y() * p->height, out.width() * p->width, out.height() * p->height));
     const QRectF region(src.x() / s.width(), src.y() / s.height(), src.width() / s.width(), src.height() / s.height());
+    if (!m_reshape.isEmpty()) { // the shape alone: kept relative to the followed box
+        const QString tracker = std::exchange(m_reshape, {});
+        m_doc.apply(tr("Area"), [&](Project &q) {
+            const Clip *k = q.findClip(m_trackClip);
+            const Tracker *t = nullptr;
+            for (auto &x : k->trackers) if (x.id == tracker && x.motion) t = &x;
+            if (!t) return;
+            const auto at = t->motion->at(sourceSeconds(q, *k, f));
+            std::vector<QPointF> rel;
+            for (auto &v : points) {
+                const double x = (region.center().x() + v.x() * region.width() / 2 - at.x) * s.width(), y = (region.center().y() + v.y() * region.height() / 2 - at.y) * s.height();
+                const double ca = std::cos(at.rotation), sa = std::sin(at.rotation);
+                rel.push_back({(x * ca + y * sa) * 2 / std::max(1.0, at.w * s.width()), (y * ca - x * sa) * 2 / std::max(1.0, at.h * s.height())});
+            }
+            for (auto &tr : q.tracks) for (auto &c : tr.clips) for (auto &x : c.trackers) if (x.id == tracker) { x.shape = MaskShape::Free; x.points = rel; x.grow = 1; }
+        });
+        return;
+    }
     auto *pd = new QProgressDialog(tr("Following the object…"), tr("Cancel"), 0, 1000, this);
     pd->setWindowModality(Qt::WindowModal); pd->setMinimumDuration(300); pd->setAutoClose(false); pd->setAutoReset(false);
     auto stop = std::make_shared<std::atomic<bool>>(false);
     connect(pd, &QProgressDialog::canceled, this, [stop] { *stop = true; });
-    auto *worker = QThread::create([this, p, id = m_trackClip, f, region, stop, pd] {
+    auto *worker = QThread::create([this, p, id = m_trackClip, f, region, stop, pd, shape = m_trackShape, points] {
         int last = -1;
         const auto r = trackObject(*p, *p->findClip(id), f, region, [&](double x) {
             if (const int v = int(x * 999); v / 10 != last / 10) { last = v; QMetaObject::invokeMethod(pd, [pd, v] { pd->setValue(v); }, Qt::QueuedConnection); }
             return !*stop;
-        });
-        QMetaObject::invokeMethod(this, [this, r, id, stop, pd] {
+        }, shape, points);
+        QMetaObject::invokeMethod(this, [this, r, id, stop, pd, shape, points] {
             pd->deleteLater();
             if (*stop) return;
             if (!r.motion) { QMessageBox::information(this, tr("Tracking"), r.error); return; }
             m_doc.apply(tr("Follow an object"), [&](Project &q) {
                 int n = 1; for (auto &t : q.tracks) for (auto &k : t.clips) n += int(k.trackers.size());
-                if (auto *k = q.findClip(id)) k->trackers.push_back({newId(), tr("Object %1").arg(n), r.motion});
+                if (auto *k = q.findClip(id)) {
+                    Tracker t{newId(), tr("Object %1").arg(n), r.motion};
+                    t.shape = shape; t.points = points;
+                    k->trackers.push_back(t);
+                }
             });
             m_inspector->setCurrentIndex(Inspector::Tracking);
+            if (r.motion->outBefore || r.motion->outAfter) statusBar()->showMessage(tr("The object goes out of the picture: whatever hides it or follows it goes with it."), 10000);
             if (r.lostBefore || r.lostAfter)
-                QMessageBox::information(this, tr("Tracking"), tr("The object was lost before the end of the clip (hidden, blurred or out of the picture). It is followed over %1 of %2 frames.").arg(r.motion->points.size()).arg(m_doc.project().findClip(id) ? m_doc.project().findClip(id)->length : 0));
+                QMessageBox::information(this, tr("Tracking"), tr("The object was lost before the end of the clip (hidden or blurred). It is followed over %1 of %2 frames.").arg(r.motion->points.size()).arg(m_doc.project().findClip(id) ? m_doc.project().findClip(id)->length : 0));
         }, Qt::QueuedConnection);
     });
     connect(worker, &QThread::finished, worker, &QObject::deleteLater);

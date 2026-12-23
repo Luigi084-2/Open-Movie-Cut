@@ -396,6 +396,57 @@ private slots:
         QVERIFY(peak > 0.01); QVERIFY2(err < peak * 0.05, qPrintable(QString("%1 / %2").arg(err).arg(peak)));
     }
 
+    // A sign crosses the picture, goes out on the right, and the background moves the other way.
+    void trackingStopsOutsideAndTakesShapes()
+    {
+        std::srand(9);
+        QImage back(1200, 400, QImage::Format_RGB32), sign(120, 120, QImage::Format_ARGB32_Premultiplied);
+        back.fill(QColor(80, 90, 100)); { QPainter q(&back); for (int i = 0; i < 400; ++i) q.fillRect(std::rand() % 1200, std::rand() % 400, 8 + std::rand() % 40, 8 + std::rand() % 40, QColor(std::rand() % 200, std::rand() % 200, std::rand() % 200)); }
+        // A thin ring: most of its box is background.
+        sign.fill(Qt::transparent); { QPainter q(&sign); q.setRenderHint(QPainter::Antialiasing); for (int i = 0; i < 24; ++i) { q.setPen(QPen(QColor::fromHsv((i * 97) % 360, 255, i % 2 ? 255 : 120), 26, Qt::SolidLine, Qt::FlatCap)); q.drawArc(16, 16, 88, 88, i * 240, 240); } }
+        for (double speed : {2.0, 7.0}) {
+            const int frames = speed < 3 ? 110 : 60;
+            const double x0 = 640 + 60 - speed * (frames - 15); // completely out at frame `frames - 15`
+            QDir(file("out")).removeRecursively(); QDir().mkpath(file("out"));
+            for (int n = 0; n < frames; ++n) {
+                QImage f(640, 360, QImage::Format_RGB32); QPainter q(&f); q.setRenderHints(QPainter::SmoothPixmapTransform | QPainter::Antialiasing);
+                q.drawImage(QPointF(-560 + n * 2, 0), back); q.drawImage(QPointF(x0 + speed * n - 60, 120), sign); q.end();
+                f.save(file(qPrintable(QString("out/%1.png").arg(n, 3, 10, QChar('0')))));
+            }
+            QCOMPARE(QProcess::execute("ffmpeg", {"-v", "error", "-y", "-framerate", "25", "-i", file("out/%03d.png"), "-c:v", "libx264", "-crf", "16", "-pix_fmt", "yuv420p", file("out.mp4")}), 0);
+            Project p = Project::createDefault(); p.width = 640; p.height = 360;
+            p.media.push_back(probe(file("out.mp4")));
+            const QString id = edit::addMedia(p, p.media[0].id, 0)[0];
+            std::vector<QPointF> ring; for (int i = 0; i < 16; ++i) ring.push_back({std::cos(i * .3927), std::sin(i * .3927)});
+            for (auto shape : {MaskShape::Ellipse, MaskShape::Free}) {
+                const auto r = trackObject(p, *p.findClip(id), 2, QRectF((x0 + 2 * speed - 60) / 640, 120 / 360., 120 / 640., 120 / 360.), [](double) { return true; }, shape, ring);
+                QVERIFY2(r.motion, qPrintable(r.error));
+                const auto &pts = r.motion->points;
+                double worst = 0; for (size_t i = 0; i < pts.size(); ++i) worst = std::max(worst, std::abs(pts[i].x * 640 - x0 - speed * double(r.motion->first + int64_t(i))));
+                const QString what = QString("speed %1, shape %2: %3 points from %4, out %5, lost %6, %7 px off").arg(speed).arg(int(shape)).arg(pts.size()).arg(r.motion->first).arg(r.motion->outAfter).arg(r.lostAfter).arg(worst);
+                qInfo("%s", qPrintable(what));
+                QVERIFY2(r.motion->outAfter && !r.lostAfter && !r.motion->outBefore, qPrintable(what));
+                QVERIFY2(std::abs(double(pts.size()) - (frames - 15)) <= 3, qPrintable(what)); QVERIFY2(worst < 6, qPrintable(what));
+                // Whatever is hidden or attached goes with it.
+                Project q = p;
+                Tracker t{"T", "Ring", r.motion, Hide::Black}; t.shape = shape; t.points = ring; t.grow = 1;
+                q.findClip(id)->trackers = {t};
+                const QString title = edit::addTitle(q, "HELLO", 0, frames);
+                q.findClip(title)->followId = "T";
+                FrameRenderer cpu(Compositor::createCpu());
+                QCOMPARE(cpu.gather(q, frames - 30, {640, 360}).size(), size_t(2)); QCOMPARE(cpu.gather(q, frames - 5, {640, 360}).size(), size_t(1));
+                QVERIFY(effectParams(q, *q.findClip(id), {640, 360}, frames - 5, 0, false).empty());
+                q.tracks[0].clips.clear();
+                const int at = 10; const double cx = x0 + speed * at;
+                const QImage im = cpu.render(q, at, {640, 360});
+                QVERIFY(qGray(im.pixel(int(cx), 180)) < 12 && qGray(im.pixel(int(cx + 50), 180)) < 12);
+                int light = 0; for (int i = 0; i < 12; ++i) light += qGray(im.pixel(int(cx + 48 + i), 180 + 48 + i)); QVERIFY(light > 200); // the corner of the box stays visible
+                if (auto g = Compositor::createVulkan()) { FrameRenderer gr(std::move(g)); QVERIFY(difference(gr.render(q, at, {640, 360}), im) < 1.5); }
+                Project back; QString e; QVERIFY(Project::fromJson(q.toJson(), back, &e)); QVERIFY(back.findClip(id)->trackers[0].motion->outAfter); QCOMPARE(int(back.findClip(id)->trackers[0].shape), int(shape));
+            }
+        }
+    }
+
     void trackingFollowsShiftScaleAndRotation()
     {
         // A textured sign moves, grows and turns over a different, moving background.

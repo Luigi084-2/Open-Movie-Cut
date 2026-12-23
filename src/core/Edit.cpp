@@ -173,6 +173,31 @@ QStringList addMedia(Project &p, const QString &mediaId, int64_t at, int nth)
     return ids;
 }
 
+QString addObjectOn(Project &p, const QString &clip, const QString &tracker, const QString &mediaId)
+{
+    int t = -1;
+    const Clip *c = p.findClip(clip, &t);
+    const MediaItem *m = p.findMedia(mediaId), *film = c ? p.findMedia(c->mediaId) : nullptr;
+    if (!c || !film || !m || m->kind != MediaKind::Model) return {};
+    const Tracker *k = nullptr;
+    for (auto &x : c->trackers) if (x.id == tracker && x.motion) k = &x;
+    if (!k) return {};
+    // As large as the followed object when the clip starts.
+    const auto at = k->motion->at(p.toSeconds(c->in));
+    const QSizeF fit = QSizeF(film->width, film->height).scaled(QSizeF(p.width, p.height), Qt::KeepAspectRatio) * c->scale;
+    const double size = std::clamp(std::max(at.w * fit.width(), at.h * fit.height()) / p.height, 0.03, 1.5), half = m->unitHeight;
+    const int64_t start = c->start, length = c->length;
+    const QStringList ids = addMedia(p, mediaId, start, nthOfTrack(p, t) + 1);
+    Clip *n = ids.isEmpty() ? nullptr : p.findClip(ids[0], &t);
+    if (!n) return {};
+    int64_t end = start + length;
+    for (auto &x : p.tracks[size_t(t)].clips) if (x.id != n->id && x.start >= start) end = std::min(end, x.start);
+    n->length = std::max<int64_t>(1, end - start);
+    n->followId = tracker; n->followRotation = true;
+    n->object.edit([&](Object3D &o) { o.pose.scale = size; o.ground = -half * size; o.shadow = false; }); // it floats
+    return n->id;
+}
+
 QString addTitle(Project &p, const QString &text, int64_t at, int64_t length, int nth)
 {
     Clip c;

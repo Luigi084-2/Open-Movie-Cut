@@ -16,6 +16,7 @@
 #include <QFormLayout>
 #include <QLabel>
 #include <QListWidget>
+#include <QMenu>
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPushButton>
@@ -87,7 +88,7 @@ Inspector::Inspector(Document *d, QWidget *parent) : QTabWidget(parent), m_doc(d
     setDocumentMode(true);
     setMinimumWidth(286);
     buildPicture(); buildColour(); buildSound(); buildTracking();
-    auto *v = page(tr("3D"));
+    auto *v = m_objectPage = page(tr("3D"));
     m_object = new ObjectPanel(d);
     v->addWidget(m_object); v->addStretch();
     setTabVisible(Object, false);
@@ -97,7 +98,7 @@ Inspector::Inspector(Document *d, QWidget *parent) : QTabWidget(parent), m_doc(d
 
 void Inspector::buildPicture()
 {
-    auto *v = page(tr("Picture"));
+    auto *v = m_picturePage = page(tr("Picture"));
     m_name = new QLabel; m_name->setStyleSheet("font-weight:600;");
     m_empty = new QLabel(tr("Select a clip in the timeline to change its settings."));
     m_empty->setWordWrap(true); m_empty->setStyleSheet(QString("color:%1;").arg(theme::dim.name()));
@@ -331,12 +332,18 @@ void Inspector::buildTracking()
     v->setContentsMargins(0, 0, 0, 0);
     outer->addWidget(m_trackContent);
     outer->addStretch();
-    auto *help = new QLabel(tr("Follow a face, a car, a number plate… then hide it, attach a title to it or keep it still."));
+    auto *help = new QLabel(tr("Follow a face, a car, a number plate… then hide it, attach a title or a 3D object to it, or keep it still."));
     help->setWordWrap(true); help->setStyleSheet(QString("color:%1;").arg(theme::dim.name()));
     auto *go = new QPushButton(tr("Follow an object…"));
     m_trackers = new QListWidget; m_trackers->setMaximumHeight(110);
-    v->addWidget(help); v->addWidget(go); v->addWidget(m_trackers);
-    connect(go, &QPushButton::clicked, this, [this] { if (!m_video.isEmpty()) emit trackRequested(m_video); });
+    m_newShape = new QComboBox;
+    m_newShape->addItem(theme::icon("rect"), tr("Rectangle")); m_newShape->addItem(theme::icon("ellipse"), tr("Ellipse")); m_newShape->addItem(theme::icon("lasso"), tr("Drawn by hand"));
+    m_newShape->setToolTip(tr("Shape of the area to draw. Close to the object, the background disturbs the tracking less."));
+    m_newShape->setCurrentIndex(std::clamp(QSettings().value("trackShape", 0).toInt(), 0, 2));
+    connect(m_newShape, &QComboBox::activated, this, [](int i) { QSettings().setValue("trackShape", i); });
+    auto *start = new QHBoxLayout; start->addWidget(m_newShape); start->addWidget(go, 1);
+    v->addWidget(help); v->addLayout(start); v->addWidget(m_trackers);
+    connect(go, &QPushButton::clicked, this, [this] { if (!m_video.isEmpty()) emit trackRequested(m_video, trackShape()); });
     connect(m_trackers, &QListWidget::currentRowChanged, this, [this] { if (!m_loading) load(); });
     connect(m_trackers, &QListWidget::itemChanged, this, [this](QListWidgetItem *i) { changeTracker(tr("Rename"), [&](Clip &, Tracker &t) { t.name = i->text(); }); });
     QFormLayout *f;
@@ -344,15 +351,30 @@ void Inspector::buildTracking()
     m_hide = new QComboBox;
     m_hide->addItem(tr("Visible")); m_hide->addItem(tr("Pixelated")); m_hide->addItem(tr("Blurred")); m_hide->addItem(tr("Black"));
     m_amount = new ValueSlider(0, 100, 50, 0, " %"); m_grow = new ValueSlider(50, 250, 115, 0, " %");
-    m_ellipse = new QCheckBox(tr("Rounded area (faces)"));
+    m_trackShape = new QComboBox; m_trackShape->addItem(tr("Rectangle")); m_trackShape->addItem(tr("Ellipse")); m_trackShape->addItem(tr("Drawn by hand…"));
     m_lock = new QCheckBox(tr("Keep this object still (stabilise)"));
-    auto *title = new QPushButton(tr("Add a title that follows it")), *del = new QPushButton(tr("Delete the tracking"));
+    auto *title = new QPushButton(tr("Add a title that follows it")), *object = new QPushButton(tr("Add a 3D object that follows it")), *del = new QPushButton(tr("Delete the tracking"));
     f->addRow(tr("Object"), m_hide); f->addRow(tr("Strength"), m_amount); f->addRow(tr("Area"), m_grow);
-    f->addRow(m_ellipse); f->addRow(m_lock); f->addRow(title); f->addRow(del);
+    f->addRow(tr("Shape"), m_trackShape); f->addRow(m_lock); f->addRow(title); f->addRow(object); f->addRow(del);
     connect(m_hide, &QComboBox::activated, this, [this](int i) { changeTracker(tr("Hide the object"), [&](Clip &, Tracker &t) { t.hide = Hide(i); }); });
     connect(m_amount, &ValueSlider::changed, this, [this](double x) { changeTracker(tr("Strength"), [&](Clip &, Tracker &t) { t.amount = x / 100; }); });
     connect(m_grow, &ValueSlider::changed, this, [this](double x) { changeTracker(tr("Area"), [&](Clip &, Tracker &t) { t.grow = x / 100; }); });
-    connect(m_ellipse, &QCheckBox::toggled, this, [this](bool b) { changeTracker(tr("Area"), [&](Clip &, Tracker &t) { t.ellipse = b; }); });
+    connect(m_trackShape, &QComboBox::activated, this, [this](int i) {
+        const auto *t = currentTracker();
+        if (i == 2) { load(); if (t) emit trackerShapeRequested(m_video, t->id); return; }
+        changeTracker(tr("Area"), [&](Clip &, Tracker &t) { t.shape = MaskShape(i + 1); });
+    });
+    connect(object, &QPushButton::clicked, this, [this, object] {
+        const auto *t = currentTracker();
+        if (!t) return;
+        QMenu menu;
+        for (auto &m : m_doc->project().media) if (m.kind == MediaKind::Model) menu.addAction(theme::icon("cube"), m.name())->setData(m.id);
+        if (!menu.isEmpty()) menu.addSeparator();
+        auto *file = menu.addAction(tr("Choose a file…"));
+        const QString id = t->id;
+        auto *a = menu.actions().size() == 1 ? file : menu.exec(object->mapToGlobal(QPoint(0, object->height())));
+        if (a) emit objectOnTrackerRequested(m_video, id, a->data().toString());
+    });
     connect(m_lock, &QCheckBox::toggled, this, [this](bool b) { changeTracker(tr("Stabilise"), [&](Clip &c, Tracker &t) { c.lockId = b ? t.id : QString(); }); });
     connect(title, &QPushButton::clicked, this, [this] { if (auto *t = currentTracker()) emit titleOnTrackerRequested(m_video, t->id); });
     connect(del, &QPushButton::clicked, this, [this] {
@@ -364,6 +386,8 @@ void Inspector::buildTracking()
         });
     });
 }
+
+MaskShape Inspector::trackShape() const { return MaskShape(m_newShape->currentIndex() + 1); }
 
 const Tracker *Inspector::currentTracker() const
 {
@@ -402,6 +426,7 @@ void Inspector::load()
     for (int r = 2; r <= 5; ++r) m_pictureForm->setRowVisible(r, !model); // an object is placed in its own page
     if (model != isTabVisible(Object)) { setTabVisible(Object, model); if (model) setCurrentIndex(Object); }
     m_object->setClip(model ? m_video : QString());
+    if (auto *to = model ? m_objectPage : m_picturePage; to->indexOf(m_followGroup) < 0) to->insertWidget(model ? 0 : m_picturePage->indexOf(m_pictureGroup) + 1, m_followGroup);
     m_colourContent->setEnabled(vc); m_soundContent->setEnabled(ac);
     const auto *vm = vc ? p.findMedia(vc->mediaId) : nullptr;
     m_trackContent->setEnabled(vm && vm->kind == MediaKind::Video);
@@ -458,7 +483,7 @@ void Inspector::load()
     if (m_trackers->count()) m_trackers->setCurrentRow(row < 0 || row >= m_trackers->count() ? m_trackers->count() - 1 : row);
     const auto *t = currentTracker();
     m_trackerGroup->setVisible(t);
-    if (t) { m_hide->setCurrentIndex(int(t->hide)); m_amount->setValue(t->amount * 100); m_grow->setValue(t->grow * 100); m_ellipse->setChecked(t->ellipse); m_lock->setChecked(vc->lockId == t->id); }
+    if (t) { m_hide->setCurrentIndex(int(t->hide)); m_amount->setValue(t->amount * 100); m_grow->setValue(t->grow * 100); m_trackShape->setCurrentIndex(int(t->shape) - 1); m_lock->setChecked(vc->lockId == t->id); }
     m_loading = false;
 }
 

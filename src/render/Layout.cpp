@@ -79,6 +79,14 @@ QTransform placement(const Project &p, const Clip &c, QSizeF im, QSize out, int6
     return t * m;
 }
 
+bool followedOut(const Project &p, const Clip &c, int64_t f)
+{
+    if (c.followId.isEmpty()) return false;
+    const Tracker *k = nullptr;
+    const Clip *t = clipOfTracker(p, c.followId, f, &k);
+    return t && t != &c && t->followId.isEmpty() && !k->motion->visible(sourceSeconds(p, *t, std::clamp(f, t->start, t->end() - 1)));
+}
+
 static Mask moveMask(const Project &p, const Clip &c, int64_t f, Mask m, bool back)
 {
     for (auto &k : c.trackers) {
@@ -93,11 +101,13 @@ static Mask moveMask(const Project &p, const Clip &c, int64_t f, Mask m, bool ba
 Mask maskAt(const Project &p, const Clip &c, int64_t f) { return moveMask(p, c, f, c.mask, false); }
 Mask maskFromFrame(const Project &p, const Clip &c, int64_t f, Mask m) { return moveMask(p, c, f, std::move(m), true); }
 
+static bool hides(const Tracker &t, double sec) { return t.hide != Hide::None && t.motion && !t.motion->points.empty() && t.motion->visible(sec); }
+
 std::vector<float> effectParams(const Project &p, const Clip &c, QSizeF im, int64_t frame, int lutN, bool convert)
 {
     const double sec = sourceSeconds(p, c, frame);
     int masks = 0;
-    for (auto &t : c.trackers) masks += t.hide != Hide::None && t.motion && !t.motion->points.empty();
+    for (auto &t : c.trackers) masks += hides(t, sec);
     const Grade &g = c.grade;
     if (!masks && g.neutral() && !c.key.on && !convert && c.mask.shape == MaskShape::None) return {};
     std::vector<float> v(kParams, 0.f);
@@ -110,12 +120,25 @@ std::vector<float> effectParams(const Project &p, const Clip &c, QSizeF im, int6
     set(21, g.vignette); set(22, g.sharpen); set(23, lutN); set(24, g.lutMix); set(26, g.grain); set(27, double(frame % 997));
     int n = 0;
     for (auto &t : c.trackers) {
-        if (t.hide == Hide::None || !t.motion || t.motion->points.empty() || n >= 4) continue;
+        if (!hides(t, sec) || n >= 4) continue;
         const auto q = t.motion->at(sec);
-        const int b = 29 + n++ * 8;
+        const int slot = n++, b = 29 + slot * 8;
         set(b, int(t.hide)); set(b + 1, q.x * im.width()); set(b + 2, q.y * im.height());
         set(b + 3, std::max(1.0, q.w * im.width() * t.grow / 2)); set(b + 4, std::max(1.0, q.h * im.height() * t.grow / 2));
-        set(b + 5, q.rotation); set(b + 6, t.amount); set(b + 7, t.ellipse);
+        set(b + 5, q.rotation); set(b + 6, t.amount); set(b + 7, t.shape == MaskShape::Ellipse);
+        if (t.shape == MaskShape::Free && t.points.size() > 2) {
+            const double w = v[size_t(b + 3)], h = v[size_t(b + 4)];
+            const auto o = outlineOf(t.points, t.curved, 32);
+            double reach[2] = {0, 0};
+            int k = 0;
+            for (auto &q : o) {
+                if (k == 32) break;
+                set(208 + slot * 64 + k * 2, q.x() * w); set(209 + slot * 64 + k * 2, q.y() * h); ++k;
+                reach[0] = std::max(reach[0], std::abs(q.x() * w)); reach[1] = std::max(reach[1], std::abs(q.y() * h));
+            }
+            const double edge = 0.05 * std::min(w, h);
+            set(b + 7, k); set(464 + slot * 2, reach[0] + edge); set(465 + slot * 2, reach[1] + edge);
+        }
     }
     set(28, n);
     if (c.key.on) { set(61, c.key.colour); set(62, 0.001 + c.key.tolerance * 0.6); set(63, std::floor(c.key.softness * 100) + std::min(0.99, c.key.spill)); }

@@ -28,12 +28,15 @@ public:
     void focusText();
     void setPicture(const QImage &);     // feeds the scopes
     ObjectPanel *objectPanel() { return m_object; }
+    MaskShape trackShape() const;        // chosen for the next object to follow
     QString videoClip() const { return m_video; }
 signals:
     void drawMaskRequested();
     void autoColourRequested(const QString &clip);
     void loudnessRequested(const QStringList &clips, double lufs);
-    void trackRequested(const QString &clip);
+    void trackRequested(const QString &clip, omc::MaskShape shape);
+    void trackerShapeRequested(const QString &clip, const QString &tracker); // to be drawn by hand
+    void objectOnTrackerRequested(const QString &clip, const QString &tracker, const QString &media); // no media: ask for a file
     void titleOnTrackerRequested(const QString &clip, const QString &tracker);
 private:
     using ClipFn = std::function<void(Clip &, const Project &)>;
@@ -58,12 +61,13 @@ private:
     QCheckBox *m_key; QPushButton *m_keyColour;
     QFormLayout *m_pictureForm;
     QWidget *m_titleGroup, *m_pictureGroup, *m_fadeGroup, *m_transitionGroup, *m_followGroup;
+    QVBoxLayout *m_picturePage, *m_objectPage;
     QWidget *m_colourContent, *m_soundContent, *m_trackContent, *m_trackerGroup;
     QPlainTextEdit *m_text;
     QFontComboBox *m_font;
     QPushButton *m_color, *m_lut, *m_lutClear;
-    QCheckBox *m_bold, *m_shadow, *m_followScale, *m_followRotation, *m_ellipse, *m_lock;
-    QComboBox *m_transition, *m_follow, *m_hide, *m_source, *m_maskShape, *m_maskMode, *m_maskFollow;
+    QCheckBox *m_bold, *m_shadow, *m_followScale, *m_followRotation, *m_lock;
+    QComboBox *m_transition, *m_follow, *m_hide, *m_source, *m_maskShape, *m_maskMode, *m_maskFollow, *m_trackShape, *m_newShape;
     QCheckBox *m_maskInvert, *m_maskCurved;
     QDoubleSpinBox *m_transitionLength;
     QListWidget *m_trackers;

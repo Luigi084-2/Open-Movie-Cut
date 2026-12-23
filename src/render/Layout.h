@@ -10,6 +10,8 @@ inline double sourceSeconds(const Project &p, const Clip &c, int64_t frame) { re
 // Where a picture of the given size lands in the output: fit, scale, position,
 // rotation, then the motion of a tracked object (attached or kept still).
 QTransform placement(const Project &, const Clip &, QSizeF image, QSize out, int64_t frame);
+// The object this clip is attached to went out of the picture.
+bool followedOut(const Project &, const Clip &, int64_t frame);
 // Clip carrying a tracker, preferably the one visible at this frame.
 const Clip *clipOfTracker(const Project &, const QString &trackerId, int64_t frame, const Tracker **tracker = nullptr);
 QSizeF sourceSize(const Project &, const Clip &); // displayed size of the media, empty for titles

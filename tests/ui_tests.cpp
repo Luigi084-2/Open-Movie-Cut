@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Drives the real main window with simulated mouse, keyboard and drops.
 // OMC_SHOTS=folder also saves screenshots (used for the README).
+#include "media/Media.h"
+#include "render/Layout.h"
 #include "ui/EffectsPanel.h"
 #include "ui/AnglesPanel.h"
 #include "ui/ExportDialog.h"
@@ -297,6 +299,45 @@ private slots:
         QTest::qWait(700);
         shot("tracking");
         doc->undoStack()->undo(); doc->undoStack()->undo();
+        // A 3D object on it, then another shape drawn by hand.
+        auto *in = w->findChild<Inspector *>();
+        MediaItem cube; QString err; QVERIFY2(probeMedia(OMC_TEST_DATA "/speaker.step", cube, &err), qPrintable(err));
+        const int steps = doc->undoStack()->index();
+        doc->apply("cube", [&](Project &p) { p.media.push_back(cube); });
+        emit in->objectOnTrackerRequested(c.id, k.id, cube.id);
+        const Clip *o3 = nullptr;
+        for (auto &t : doc->project().tracks) for (auto &q : t.clips) if (q.object) o3 = &q;
+        QVERIFY(o3); QCOMPARE(o3->followId, k.id); QCOMPARE(o3->start, c.start); QCOMPARE(o3->length, c.length);
+        const auto &pr = doc->project();
+        const QPointF centre = placement(pr, *o3, {1280, 720}, {1280, 720}, c.start + 20).map(QPointF(640, 360));
+        QVERIFY2(std::abs(centre.x() - (300 + 4.0 * double(c.in + 20))) < 8 && std::abs(centre.y() - 320) < 8, qPrintable(QString("%1 %2").arg(centre.x()).arg(centre.y())));
+        QTest::qWait(1500);
+        shot("tracking-3d");
+        tl->select({c.id}); in->setCurrentIndex(Inspector::Tracking);
+        emit in->trackerShapeRequested(c.id, k.id);
+        const double cx = 300 + 4.0 * double(tl->playhead() - c.start + c.in), cy = 320;
+        auto drag = [&](QPoint q) { QMouseEvent m(QEvent::MouseMove, q, canvas->mapToGlobal(q), Qt::NoButton, Qt::LeftButton, {}); QApplication::sendEvent(canvas, &m); };
+        QTest::mousePress(canvas, Qt::LeftButton, {}, at(cx + 110, cy));
+        for (int i = 1; i <= 90; ++i) drag(at(cx + 110 * std::cos(i * .0698), cy + 75 * std::sin(i * .0698)));
+        shot("lasso");
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(cx + 110, cy));
+        QCOMPARE(int(doc->project().findClip(c.id)->trackers[0].shape), int(MaskShape::Free));
+        const auto line = doc->project().findClip(c.id)->trackers[0].points;
+        QVERIFY(line.size() >= 6 && line.size() <= 24);
+        double reach = 0; for (auto &q : line) reach = std::max(reach, std::abs(q.x())); QVERIFY2(reach > .9 && reach < 1.3, qPrintable(QString::number(reach)));
+        doc->apply("blur", [&](Project &p) { p.findClip(c.id)->trackers[0].hide = Hide::Blur; });
+        QTest::qWait(800);
+        shot("tracking-shape");
+        while (doc->undoStack()->index() > steps) doc->undoStack()->undo();
+        // Followed from the start inside an outline drawn by hand.
+        emit in->trackRequested(c.id, MaskShape::Free);
+        QTest::mousePress(canvas, Qt::LeftButton, {}, at(cx + 100, cy));
+        for (int i = 1; i <= 90; ++i) drag(at(cx + 100 * std::cos(i * .0698), cy + 60 * std::sin(i * .0698)));
+        QTest::mouseRelease(canvas, Qt::LeftButton, {}, at(cx + 100, cy));
+        QTRY_COMPARE_WITH_TIMEOUT(doc->project().findClip(c.id)->trackers.size(), size_t(2), 60000);
+        QCOMPARE(int(doc->project().findClip(c.id)->trackers[1].shape), int(MaskShape::Free));
+        QCOMPARE(int64_t(doc->project().findClip(c.id)->trackers[1].motion->points.size()), c.length);
+        while (doc->undoStack()->index() > steps) doc->undoStack()->undo();
     }
 
     void playAndExport()

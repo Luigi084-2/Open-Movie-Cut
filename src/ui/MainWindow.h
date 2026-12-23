@@ -27,7 +27,7 @@ public:
     MainWindow();
     ~MainWindow() override;
     struct Placement { int64_t frame; int nth; };
-    void importFiles(const QStringList &paths, std::optional<Placement> at = {});
+    void importFiles(const QStringList &paths, std::optional<Placement> at = {}, const std::function<void(const QString &mediaId)> &then = {});
     bool openProject(const QString &path);
     void offerRecovery();
     void resumeAfterUpdate(bool openProjectToo);
@@ -61,7 +61,8 @@ private:
     void applyEffect(const QString &effect, QString clip = {}, bool rightEdge = false);
     void autoColour(const QString &clip);
     void matchLoudness(const QStringList &clips, double lufs);
-    void startTracking(const QRectF &output);
+    void startTracking(const QRectF &output, const std::vector<QPointF> &points);
+    void objectOnTracker(const QString &clip, const QString &tracker, const QString &media);
     void deleteSelection(bool ripple);
     void onUpdate(const QString &version, const QString &notes, const QUrl &);
     static QString autosavePath();
@@ -87,7 +88,8 @@ private:
     QList<QAction *> m_needSelection;
     std::vector<std::pair<Clip, std::pair<bool, int>>> m_clipboard; // clip, (video, nth track)
     QTimer m_autosave;
-    QString m_trackClip;
+    QString m_trackClip, m_reshape;  // m_reshape: only a new shape for this tracker
+    MaskShape m_trackShape = MaskShape::Rectangle;
     QPointer<QThread> m_trackThread;
     std::shared_ptr<std::atomic<bool>> m_trackStop;
 };

@@ -19,6 +19,12 @@ TrackPoint Motion::at(double s) const
     return {m(a.x, b.x), m(a.y, b.y), m(a.w, b.w), m(a.h, b.h), m(a.rotation, b.rotation)};
 }
 
+bool Motion::visible(double s) const
+{
+    const double f = s * fps - double(first);
+    return !(outBefore && f < -0.5) && !(outAfter && f > double(points.size()) - 0.5);
+}
+
 static double num(const QJsonObject &o, const char *k, double def, double lo, double hi) { return std::clamp(o[k].toDouble(def), lo, hi); }
 static QJsonArray arr(const Rgb &v) { return {v[0], v[1], v[2]}; }
 static Rgb rgb(const QJsonObject &o, const char *k, double def, double lo, double hi)
@@ -38,12 +44,12 @@ QJsonObject toJson(const Grade &g)
     return o;
 }
 
-std::vector<QPointF> Mask::outline() const
+std::vector<QPointF> outlineOf(const std::vector<QPointF> &points, bool curved, int most)
 {
     const size_t n = points.size();
     if (!curved || n < 3) return points;
     std::vector<QPointF> o;
-    const int steps = std::max(1, 64 / int(n));
+    const int steps = std::max(1, most / int(n));
     for (size_t i = 0; i < n; ++i) { // Catmull-Rom: through every point
         const QPointF a = points[(i + n - 1) % n], b = points[i], c = points[(i + 1) % n], d = points[(i + 2) % n];
         for (int k = 0; k < steps; ++k) {
@@ -53,19 +59,29 @@ std::vector<QPointF> Mask::outline() const
     }
     return o;
 }
+std::vector<QPointF> Mask::outline() const { return outlineOf(points, curved, 64); }
+
+static QJsonArray toJson(const std::vector<QPointF> &points)
+{
+    QJsonArray a;
+    for (auto &q : points) { a.append(q.x()); a.append(q.y()); }
+    return a;
+}
+static std::vector<QPointF> pointsFromJson(const QJsonArray &a)
+{
+    std::vector<QPointF> pts;
+    for (int i = 0; i + 1 < a.size() && int(pts.size()) < kMaskPoints; i += 2) pts.push_back({std::clamp(a[i].toDouble(), -100.0, 100.0), std::clamp(a[i + 1].toDouble(), -100.0, 100.0)});
+    return pts;
+}
 
 QJsonObject toJson(const Mask &m)
 {
-    QJsonArray pts;
-    for (auto &q : m.points) { pts.append(q.x()); pts.append(q.y()); }
-    return {{"points", pts}, {"curved", m.curved}, {"shape", int(m.shape)}, {"x", m.x}, {"y", m.y}, {"w", m.w}, {"h", m.h}, {"rotation", m.rotation}, {"feather", m.feather},
+    return {{"points", toJson(m.points)}, {"curved", m.curved}, {"shape", int(m.shape)}, {"x", m.x}, {"y", m.y}, {"w", m.w}, {"h", m.h}, {"rotation", m.rotation}, {"feather", m.feather},
             {"invert", m.invert}, {"colourOnly", m.colourOnly}, {"follow", m.followId}};
 }
 Mask maskFromJson(const QJsonObject &o)
 {
-    std::vector<QPointF> pts;
-    const auto a = o["points"].toArray();
-    for (int i = 0; i + 1 < a.size() && int(pts.size()) < kMaskPoints; i += 2) pts.push_back({std::clamp(a[i].toDouble(), -100.0, 100.0), std::clamp(a[i + 1].toDouble(), -100.0, 100.0)});
+    const auto pts = pointsFromJson(o["points"].toArray());
     return {MaskShape(std::clamp(o["shape"].toInt(), 0, pts.size() > 2 ? 3 : 2)), num(o, "x", .5, -5, 5), num(o, "y", .5, -5, 5), num(o, "w", .5, .002, 10), num(o, "h", .5, .002, 10),
             num(o, "rotation", 0, -3600, 3600), num(o, "feather", .15, 0, 2), o["invert"].toBool(), o["colourOnly"].toBool(true), o["follow"].toString(), pts, o["curved"].toBool(true)};
 }
@@ -114,16 +130,19 @@ QJsonObject toJson(const Tracker &t)
 {
     QJsonArray a;
     if (t.motion) for (auto &p : t.motion->points) for (double v : {p.x, p.y, p.w, p.h, p.rotation}) a.append(v);
-    return {{"id", t.id}, {"name", t.name}, {"hide", int(t.hide)}, {"amount", t.amount}, {"grow", t.grow}, {"ellipse", t.ellipse},
+    return {{"id", t.id}, {"name", t.name}, {"hide", int(t.hide)}, {"amount", t.amount}, {"grow", t.grow}, {"shape", int(t.shape)}, {"outline", toJson(t.points)}, {"curved", t.curved},
+            {"outBefore", t.motion && t.motion->outBefore}, {"outAfter", t.motion && t.motion->outAfter},
             {"fps", t.motion ? t.motion->fps : 25}, {"first", double(t.motion ? t.motion->first : 0)}, {"points", a}};
 }
 
 Tracker trackerFromJson(const QJsonObject &o)
 {
-    Tracker t{o["id"].toString(), o["name"].toString(), {}, Hide(std::clamp(o["hide"].toInt(), 0, 3)), num(o, "amount", .5, 0, 1), num(o, "grow", 1.15, .2, 5), o["ellipse"].toBool()};
+    Tracker t{o["id"].toString(), o["name"].toString(), {}, Hide(std::clamp(o["hide"].toInt(), 0, 3)), num(o, "amount", .5, 0, 1), num(o, "grow", 1.15, .2, 5)};
+    t.points = pointsFromJson(o["outline"].toArray()); t.curved = o["curved"].toBool(true);
+    t.shape = MaskShape(std::clamp(o["shape"].toInt(o["ellipse"].toBool() ? 2 : 1), 1, t.points.size() > 2 ? 3 : 2)); // "ellipse": before 0.5.2
     auto m = std::make_shared<Motion>();
     m->fps = num(o, "fps", 25, 1, 1000);
-    m->first = int64_t(o["first"].toDouble());
+    m->first = int64_t(o["first"].toDouble()); m->outBefore = o["outBefore"].toBool(); m->outAfter = o["outAfter"].toBool();
     const auto a = o["points"].toArray();
     for (int i = 0; i + 4 < a.size(); i += 5)
         m->points.push_back({a[i].toDouble(), a[i + 1].toDouble(), a[i + 2].toDouble(), a[i + 3].toDouble(), a[i + 4].toDouble()});

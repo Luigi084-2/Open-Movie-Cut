@@ -4,6 +4,7 @@
 #include "core/Document.h"
 #include "engine/Playback.h"
 #include <QImage>
+#include <QPainterPath>
 #include <QWidget>
 class QLabel;
 class QToolButton;
@@ -22,9 +23,11 @@ public:
     void setPlaying(bool on) { m_playing = on; update(); }
     void drawMask();             // the next clicks place the points of a mask
     bool drawing() const { return m_drawing; }
-    void askRegion(bool on);     // the next drag draws a frame around an object
+    // The next drag draws the outline of an object, in this shape. None: stop asking.
+    void askRegion(MaskShape);
 signals:
-    void regionDrawn(const QRectF &output); // fractions of the picture
+    // Fractions of the picture; points of a free shape in half sizes of the rectangle, from its centre.
+    void regionDrawn(const QRectF &output, const std::vector<QPointF> &points);
     void surfaceClicked(int surface, int part);
     void toolChanged(omc::Tool3D);
 public:
@@ -63,6 +66,9 @@ private:
     QString m_clip;
     int64_t m_frame = 0;
     bool m_dragging = false, m_asking = false;
+    MaskShape m_askShape = MaskShape::Rectangle;
+    QPolygonF m_lasso;
+    QPainterPath asked() const;  // what is being drawn
     QRectF m_region;
     QPointF m_press;
     Project m_base;
