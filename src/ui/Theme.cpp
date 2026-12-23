@@ -63,6 +63,10 @@ void apply(QApplication &app)
         QProgressBar { background: %1; border: 1px solid %4; border-radius: 6px; text-align: center; min-height: 18px; }
         QProgressBar::chunk { background: %5; border-radius: 5px; }
         QToolTip { background: %3; color: %6; border: 1px solid %4; padding: 5px; }
+        QCheckBox { spacing: 8px; }
+        QCheckBox::indicator { width: 15px; height: 15px; border: 1px solid %7; border-radius: 4px; background: %3; }
+        QCheckBox::indicator:hover { border-color: %5; }
+        QCheckBox::indicator:checked { background: %5; border-color: %5; image: url(:/check.svg); }
         QStatusBar { background: %1; color: %7; } QStatusBar::item { border: 0; }
         QScrollArea { border: 0; }
         QTabWidget::pane { border: 0; }

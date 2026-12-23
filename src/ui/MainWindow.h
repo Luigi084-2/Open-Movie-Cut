@@ -28,6 +28,7 @@ public:
     void importFiles(const QStringList &paths, std::optional<Placement> at = {});
     bool openProject(const QString &path);
     void offerRecovery();
+    void resumeAfterUpdate(bool openProjectToo);
     Document *document() { return &m_doc; }
 protected:
     void closeEvent(QCloseEvent *) override;
@@ -62,6 +63,7 @@ private:
     Proxies m_proxies;
     Playback m_play;
     Updater m_updater;
+    bool m_quietCheck = true;
     TimelineWidget *m_timeline;
     MediaBin *m_bin;
     EffectsPanel *m_effects;

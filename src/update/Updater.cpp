@@ -17,7 +17,8 @@ extern "C" {
 
 namespace omc {
 
-Updater::Updater(QObject *parent) : QObject(parent) {}
+Updater::Updater(QObject *parent)
+    : QObject(parent), m_releases("https://api.github.com/repos/" OMC_REPO "/releases?per_page=10"), m_key(OMC_UPDATE_KEY), m_package(package()) {}
 
 Updater::Package Updater::package()
 {
@@ -36,7 +37,21 @@ Updater::Package Updater::package()
 #endif
 }
 
-bool Updater::canInstall() { return sizeof(OMC_UPDATE_KEY) == 65 && package() != Package::None; }
+bool Updater::canInstall() const { return m_key.size() == 64 && m_package != Package::None; }
+
+QString Updater::newNotes(const QString &text, const QVersionNumber &current)
+{
+    QStringList out;
+    bool keep = true;
+    for (const QString &l : text.split('\n')) {
+        if (l.startsWith("## ")) {
+            const auto v = QVersionNumber::fromString(l.mid(3).trimmed());
+            keep = v.isNull() || v > current;
+        }
+        if (keep) out << l;
+    }
+    return out.join('\n').trimmed();
+}
 
 bool Updater::verify(const QByteArray &data, const QByteArray &sig, const QByteArray &keyHex)
 {
@@ -62,6 +77,7 @@ QNetworkReply *Updater::get(const QUrl &u)
 {
     QNetworkRequest r(u);
     r.setRawHeader("User-Agent", "Open-Movie-Cut/" OMC_VERSION);
+    r.setTransferTimeout(30000); // without any data
     r.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
     auto *rep = m_net.get(r);
     connect(rep, &QNetworkReply::finished, rep, &QObject::deleteLater);
@@ -71,9 +87,9 @@ QNetworkReply *Updater::get(const QUrl &u)
 void Updater::check(bool quiet)
 {
     m_quiet = quiet;
-    auto *r = get(QUrl("https://api.github.com/repos/" OMC_REPO "/releases?per_page=10"));
+    auto *r = get(m_releases);
     connect(r, &QNetworkReply::finished, this, [this, r] {
-        if (r->error() != QNetworkReply::NoError) { if (!m_quiet) emit failed(r->errorString()); return; }
+        if (r->error() != QNetworkReply::NoError) { if (!m_quiet) emit checkFailed(r->errorString()); return; }
         QVersionNumber best = QVersionNumber::fromString(OMC_VERSION);
         QJsonObject pick;
         for (auto v : QJsonDocument::fromJson(r->readAll()).array()) {
@@ -98,24 +114,27 @@ void Updater::download()
         emit failed(tr("This release cannot be installed automatically. Please download it from the website."));
         return;
     }
-    m_downloading = true;
+    m_downloading = true; m_cancelled = false;
     fetchManifest();
 }
 
 void Updater::fetchManifest()
 {
-    auto stop = [this](const QString &m) { m_downloading = false; emit failed(m); };
+    auto stop = [this](const QString &m) { m_downloading = false; if (!m_cancelled) emit failed(m); };
     auto *j = get(m_assets["update.json"]);
+    m_reply = j;
     connect(j, &QNetworkReply::finished, this, [this, j, stop] {
         if (j->error() != QNetworkReply::NoError) return stop(j->errorString());
         const QByteArray json = j->readAll();
         auto *s = get(m_assets["update.json.sig"]);
+        m_reply = s;
         connect(s, &QNetworkReply::finished, this, [this, s, json, stop] {
             if (s->error() != QNetworkReply::NoError) return stop(s->errorString());
-            if (!verify(json, s->readAll(), OMC_UPDATE_KEY) || !parseManifest(json, package(), m_manifest)
+            if (!verify(json, s->readAll(), m_key) || !parseManifest(json, m_package, m_manifest)
                 || m_manifest.version <= QVersionNumber::fromString(OMC_VERSION) || !m_assets.contains(m_manifest.file))
                 return stop(tr("The update signature is not valid. Nothing was installed."));
             auto *d = get(m_assets[m_manifest.file]);
+            m_reply = d;
             connect(d, &QNetworkReply::downloadProgress, this, [this, d](qint64 a, qint64) {
                 if (a > m_manifest.size) d->abort();
                 emit downloadProgress(a, m_manifest.size);
@@ -138,24 +157,40 @@ void Updater::fetchManifest()
     });
 }
 
-bool Updater::install(QString *error)
+void Updater::cancel()
 {
-    const auto p = package();
-    if (p == Package::Windows) // the installer waits for us, updates, then starts the new version
-        return QProcess::startDetached(m_file, {"/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/UPDATE=1"});
+    if (!m_downloading) return;
+    m_cancelled = true;
+    if (m_reply) m_reply->abort();
+}
+
+void Updater::install()
+{
+#ifdef Q_OS_WIN
+    // The installer closes what is still open, shows its progress, then starts the new version.
+    if (QProcess::startDetached(m_file, {"/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/UPDATE=1"})) emit installed();
+    else emit failed(tr("The update could not be installed.\n%1").arg(QDir::toNativeSeparators(m_file)));
+#else
     QStringList cmd;
-    if (p == Package::Deb) cmd = {"apt-get", "install", "-y", m_file};
+    if (m_package == Package::Deb) cmd = {"apt-get", "install", "-y", m_file};
     else if (QFileInfo::exists("/usr/bin/dnf")) cmd = {"dnf", "install", "-y", "--nogpgcheck", m_file}; // authenticity already checked above
     else if (QFileInfo::exists("/usr/bin/zypper")) cmd = {"zypper", "--non-interactive", "install", "--allow-unsigned-rpm", m_file};
     else cmd = {"rpm", "-U", m_file};
-    QProcess pr;
-    pr.start("pkexec", cmd);
-    if (!pr.waitForStarted() || !pr.waitForFinished(600000) || pr.exitCode() != 0) {
-        if (error) *error = QString::fromLocal8Bit(pr.readAllStandardError()).right(600);
-        return false;
-    }
-    QProcess::startDetached(QCoreApplication::applicationFilePath(), {});
-    return true;
+    auto *pr = new QProcess(this);
+    connect(pr, &QProcess::errorOccurred, this, [this, pr](QProcess::ProcessError e) {
+        if (e != QProcess::FailedToStart) return;
+        emit failed(tr("The update could not be installed.\n%1").arg(pr->errorString()));
+        pr->deleteLater();
+    });
+    connect(pr, &QProcess::finished, this, [this, pr](int code, QProcess::ExitStatus st) {
+        pr->deleteLater();
+        if (code == 0 && st == QProcess::NormalExit) {
+            QProcess::startDetached("/opt/open-movie-cut/bin/open-movie-cut", {});
+            emit installed();
+        } else emit failed(tr("The update could not be installed.\n%1").arg(QString::fromLocal8Bit(pr->readAllStandardError()).right(600)));
+    });
+    pr->start("pkexec", cmd); // the system asks for the password
+#endif
 }
 
 } // namespace omc

@@ -1039,7 +1039,7 @@
     <message>
         <location filename="../src/ui/ObjectHandles.cpp" line="97"/>
         <source>Click where the object should go</source>
-        <translation>Clique là où l&apos;objet doit aller</translation>
+        <translation>Cliquez là où l&apos;objet doit aller</translation>
     </message>
 </context>
 <context>
@@ -1907,386 +1907,383 @@
 <context>
     <name>omc::MainWindow</name>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="65"/>
+        <location filename="../src/ui/MainWindow.cpp" line="66"/>
         <source>Library</source>
         <translation>Bibliothèque</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="70"/>
+        <location filename="../src/ui/MainWindow.cpp" line="71"/>
         <source>Settings of the clip</source>
         <translation>Réglages du clip</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="71"/>
+        <location filename="../src/ui/MainWindow.cpp" line="72"/>
         <source>Timeline</source>
         <translation>Montage</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="99"/>
+        <location filename="../src/ui/MainWindow.cpp" line="100"/>
         <source>Rendering: %1</source>
         <translation>Rendu : %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="115"/>
+        <location filename="../src/ui/MainWindow.cpp" line="116"/>
         <source>Import media</source>
         <translation>Importer des médias</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="121"/>
-        <location filename="../src/ui/MainWindow.cpp" line="455"/>
+        <location filename="../src/ui/MainWindow.cpp" line="122"/>
+        <location filename="../src/ui/MainWindow.cpp" line="456"/>
         <source>Add to timeline</source>
         <translation>Ajouter au montage</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="164"/>
-        <location filename="../src/ui/MainWindow.cpp" line="306"/>
-        <location filename="../src/ui/MainWindow.cpp" line="775"/>
-        <location filename="../src/ui/MainWindow.cpp" line="786"/>
-        <location filename="../src/ui/MainWindow.cpp" line="791"/>
+        <location filename="../src/ui/MainWindow.cpp" line="165"/>
+        <location filename="../src/ui/MainWindow.cpp" line="166"/>
         <source>Updates</source>
         <translation>Mises à jour</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="164"/>
+        <location filename="../src/ui/MainWindow.cpp" line="166"/>
         <source>You have the latest version.</source>
         <translation>Vous avez la dernière version.</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="205"/>
+        <location filename="../src/ui/MainWindow.cpp" line="207"/>
         <source>&amp;File</source>
         <translation>&amp;Fichier</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="206"/>
+        <location filename="../src/ui/MainWindow.cpp" line="208"/>
         <source>&amp;New project</source>
         <translation>&amp;Nouveau projet</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="207"/>
+        <location filename="../src/ui/MainWindow.cpp" line="209"/>
         <source>&amp;Open…</source>
         <translation>&amp;Ouvrir…</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="208"/>
-        <location filename="../src/ui/MainWindow.cpp" line="367"/>
+        <location filename="../src/ui/MainWindow.cpp" line="210"/>
+        <location filename="../src/ui/MainWindow.cpp" line="368"/>
         <source>Open a project</source>
         <translation>Ouvrir un projet</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="211"/>
+        <location filename="../src/ui/MainWindow.cpp" line="213"/>
         <source>Open &amp;recent</source>
         <translation>Projets &amp;récents</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="213"/>
+        <location filename="../src/ui/MainWindow.cpp" line="215"/>
         <source>&amp;Save</source>
         <translation>&amp;Enregistrer</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="214"/>
+        <location filename="../src/ui/MainWindow.cpp" line="216"/>
         <source>Save &amp;as…</source>
         <translation>Enregistrer &amp;sous…</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="216"/>
+        <location filename="../src/ui/MainWindow.cpp" line="218"/>
         <source>&amp;Import media…</source>
         <translation>&amp;Importer des médias…</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="217"/>
+        <location filename="../src/ui/MainWindow.cpp" line="219"/>
         <source>&amp;Export the movie…</source>
         <translation>&amp;Exporter le film…</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="219"/>
+        <location filename="../src/ui/MainWindow.cpp" line="221"/>
         <source>&amp;Project settings…</source>
         <translation>&amp;Réglages du projet…</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="221"/>
+        <location filename="../src/ui/MainWindow.cpp" line="223"/>
         <source>&amp;Quit</source>
         <translation>&amp;Quitter</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="223"/>
+        <location filename="../src/ui/MainWindow.cpp" line="225"/>
         <source>&amp;Edit</source>
         <translation>&amp;Édition</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="224"/>
+        <location filename="../src/ui/MainWindow.cpp" line="226"/>
         <source>Undo</source>
         <translation>Annuler</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="224"/>
+        <location filename="../src/ui/MainWindow.cpp" line="226"/>
         <source>Redo</source>
         <translation>Rétablir</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="230"/>
-        <location filename="../src/ui/MainWindow.cpp" line="694"/>
+        <location filename="../src/ui/MainWindow.cpp" line="232"/>
+        <location filename="../src/ui/MainWindow.cpp" line="695"/>
         <source>Cut to clipboard</source>
         <translation>Couper vers le presse-papiers</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="231"/>
+        <location filename="../src/ui/MainWindow.cpp" line="233"/>
         <source>Copy</source>
         <translation>Copier</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="232"/>
+        <location filename="../src/ui/MainWindow.cpp" line="234"/>
         <source>Paste at the playhead</source>
         <translation>Coller à la tête de lecture</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="234"/>
-        <location filename="../src/ui/MainWindow.cpp" line="514"/>
+        <location filename="../src/ui/MainWindow.cpp" line="236"/>
+        <location filename="../src/ui/MainWindow.cpp" line="515"/>
         <source>Delete</source>
         <translation>Supprimer</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="235"/>
-        <location filename="../src/ui/MainWindow.cpp" line="514"/>
+        <location filename="../src/ui/MainWindow.cpp" line="237"/>
+        <location filename="../src/ui/MainWindow.cpp" line="515"/>
         <source>Delete and close the gap</source>
         <translation>Supprimer et refermer le trou</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="237"/>
+        <location filename="../src/ui/MainWindow.cpp" line="239"/>
         <source>Select all</source>
         <translation>Tout sélectionner</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="239"/>
+        <location filename="../src/ui/MainWindow.cpp" line="241"/>
         <source>&amp;Timeline</source>
         <translation>&amp;Montage</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="241"/>
+        <location filename="../src/ui/MainWindow.cpp" line="243"/>
         <source>Selection tool</source>
         <translation>Outil de sélection</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="242"/>
+        <location filename="../src/ui/MainWindow.cpp" line="244"/>
         <source>Cutting tool</source>
         <translation>Outil ciseaux</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="246"/>
+        <location filename="../src/ui/MainWindow.cpp" line="248"/>
         <source>Cut at the playhead</source>
         <translation>Couper à la tête de lecture</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="249"/>
+        <location filename="../src/ui/MainWindow.cpp" line="251"/>
         <source>Cut</source>
         <translation>Couper</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="251"/>
-        <location filename="../src/ui/MainWindow.cpp" line="501"/>
+        <location filename="../src/ui/MainWindow.cpp" line="253"/>
+        <location filename="../src/ui/MainWindow.cpp" line="502"/>
         <source>Add a title</source>
         <translation>Ajouter un titre</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="255"/>
+        <location filename="../src/ui/MainWindow.cpp" line="257"/>
         <source>Separate picture and sound</source>
         <translation>Dissocier l’image et le son</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="257"/>
+        <location filename="../src/ui/MainWindow.cpp" line="259"/>
         <source>Add a video track</source>
         <translation>Ajouter une piste vidéo</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="258"/>
+        <location filename="../src/ui/MainWindow.cpp" line="260"/>
         <source>Add an audio track</source>
         <translation>Ajouter une piste audio</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="259"/>
-        <location filename="../src/ui/MainWindow.cpp" line="260"/>
+        <location filename="../src/ui/MainWindow.cpp" line="261"/>
+        <location filename="../src/ui/MainWindow.cpp" line="262"/>
         <source>Remove empty tracks</source>
         <translation>Supprimer les pistes vides</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="263"/>
+        <location filename="../src/ui/MainWindow.cpp" line="265"/>
         <source>Play / pause</source>
         <translation>Lecture / pause</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="264"/>
+        <location filename="../src/ui/MainWindow.cpp" line="266"/>
         <source>Previous frame</source>
         <translation>Image précédente</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="265"/>
+        <location filename="../src/ui/MainWindow.cpp" line="267"/>
         <source>Next frame</source>
         <translation>Image suivante</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="266"/>
+        <location filename="../src/ui/MainWindow.cpp" line="268"/>
         <source>Back one second</source>
         <translation>Reculer d’une seconde</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="267"/>
+        <location filename="../src/ui/MainWindow.cpp" line="269"/>
         <source>Forward one second</source>
         <translation>Avancer d’une seconde</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="268"/>
+        <location filename="../src/ui/MainWindow.cpp" line="270"/>
         <source>Previous cut</source>
         <translation>Coupe précédente</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="269"/>
+        <location filename="../src/ui/MainWindow.cpp" line="271"/>
         <source>Next cut</source>
         <translation>Coupe suivante</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="270"/>
+        <location filename="../src/ui/MainWindow.cpp" line="272"/>
         <source>Go to start</source>
         <translation>Aller au début</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="271"/>
+        <location filename="../src/ui/MainWindow.cpp" line="273"/>
         <source>Go to end</source>
         <translation>Aller à la fin</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="273"/>
+        <location filename="../src/ui/MainWindow.cpp" line="275"/>
         <source>&amp;View</source>
         <translation>&amp;Affichage</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="274"/>
+        <location filename="../src/ui/MainWindow.cpp" line="276"/>
         <source>Magnet</source>
         <translation>Aimantation</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="276"/>
+        <location filename="../src/ui/MainWindow.cpp" line="278"/>
         <source>Zoom in</source>
         <translation>Zoom avant</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="277"/>
+        <location filename="../src/ui/MainWindow.cpp" line="279"/>
         <source>Zoom out</source>
         <translation>Zoom arrière</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="278"/>
+        <location filename="../src/ui/MainWindow.cpp" line="280"/>
         <source>See the whole movie</source>
         <translation>Voir tout le film</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="279"/>
+        <location filename="../src/ui/MainWindow.cpp" line="281"/>
         <source>Full screen</source>
         <translation>Plein écran</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="294"/>
-        <location filename="../src/ui/MainWindow.cpp" line="770"/>
+        <location filename="../src/ui/MainWindow.cpp" line="296"/>
+        <location filename="../src/ui/MainWindow.cpp" line="771"/>
         <source>Language</source>
         <translation>Langue</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="297"/>
+        <location filename="../src/ui/MainWindow.cpp" line="299"/>
         <source>System language</source>
         <translation>Langue du système</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="303"/>
+        <location filename="../src/ui/MainWindow.cpp" line="305"/>
         <source>&amp;Help</source>
         <translation>&amp;Aide</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="304"/>
+        <location filename="../src/ui/MainWindow.cpp" line="306"/>
         <source>Check for updates…</source>
         <translation>Rechercher des mises à jour…</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="309"/>
+        <location filename="../src/ui/MainWindow.cpp" line="310"/>
         <source>Check at start-up</source>
         <translation>Vérifier au démarrage</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="312"/>
+        <location filename="../src/ui/MainWindow.cpp" line="313"/>
         <source>Website</source>
         <translation>Site web</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="314"/>
-        <location filename="../src/ui/MainWindow.cpp" line="316"/>
+        <location filename="../src/ui/MainWindow.cpp" line="315"/>
+        <location filename="../src/ui/MainWindow.cpp" line="317"/>
         <source>About Open-Movie-Cut</source>
         <translation>À propos d’Open-Movie-Cut</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="319"/>
+        <location filename="../src/ui/MainWindow.cpp" line="320"/>
         <source>Free software under the GNU GPL version 3 or later. It comes with no warranty.</source>
         <translation>Logiciel libre sous licence GNU GPL version 3 ou ultérieure, fourni sans aucune garantie.</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="320"/>
-        <source>Built with Qt, FFmpeg, Vulkan, miniaudio and Monocypher.</source>
-        <translation>Réalisé avec Qt, FFmpeg, Vulkan, miniaudio et Monocypher.</translation>
+        <location filename="../src/ui/MainWindow.cpp" line="797"/>
+        <source>Open-Movie-Cut is now up to date: version %1.</source>
+        <translation>Open-Movie-Cut est à jour : version %1.</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="343"/>
+        <location filename="../src/ui/MainWindow.cpp" line="344"/>
         <source>Untitled</source>
         <translation>Sans titre</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="367"/>
+        <location filename="../src/ui/MainWindow.cpp" line="368"/>
         <source>Cannot open %1:
 %2</source>
         <translation>Impossible d’ouvrir %1 :
 %2</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="376"/>
+        <location filename="../src/ui/MainWindow.cpp" line="377"/>
         <source>Missing files</source>
         <translation>Fichiers manquants</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="376"/>
+        <location filename="../src/ui/MainWindow.cpp" line="377"/>
         <source>These files cannot be found:
 %1</source>
         <translation>Ces fichiers sont introuvables :
 %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="384"/>
+        <location filename="../src/ui/MainWindow.cpp" line="385"/>
         <source>Save</source>
         <translation>Enregistrer</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="392"/>
+        <location filename="../src/ui/MainWindow.cpp" line="393"/>
         <source>Save the project</source>
         <translation>Enregistrer le projet</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="392"/>
-        <location filename="../src/ui/MainWindow.cpp" line="739"/>
+        <location filename="../src/ui/MainWindow.cpp" line="393"/>
+        <location filename="../src/ui/MainWindow.cpp" line="740"/>
         <source>My movie</source>
         <translation>Mon film</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="405"/>
+        <location filename="../src/ui/MainWindow.cpp" line="406"/>
         <source>Save the changes to this project?</source>
         <translation>Enregistrer les modifications de ce projet ?</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="424"/>
-        <location filename="../src/ui/MainWindow.cpp" line="427"/>
+        <location filename="../src/ui/MainWindow.cpp" line="425"/>
+        <location filename="../src/ui/MainWindow.cpp" line="428"/>
         <source>Recovery</source>
         <translation>Récupération</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="424"/>
+        <location filename="../src/ui/MainWindow.cpp" line="425"/>
         <source>Open-Movie-Cut did not close properly. Restore your last work?</source>
         <translation>Open-Movie-Cut ne s’est pas fermé correctement. Restaurer votre dernier travail ?</translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/ui/MainWindow.cpp" line="450"/>
+        <location filename="../src/ui/MainWindow.cpp" line="451"/>
         <source>Analysing %n file(s)…</source>
         <translation>
             <numerusform>Analyse de %n fichier…</numerusform>
@@ -2294,230 +2291,203 @@
         </translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="455"/>
-        <location filename="../src/ui/MainWindow.cpp" line="487"/>
+        <location filename="../src/ui/MainWindow.cpp" line="456"/>
+        <location filename="../src/ui/MainWindow.cpp" line="488"/>
         <source>Import</source>
         <translation>Importer</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="487"/>
+        <location filename="../src/ui/MainWindow.cpp" line="488"/>
         <source>Some files could not be imported:
 %1</source>
         <translation>Certains fichiers n’ont pas pu être importés :
 %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="155"/>
-        <location filename="../src/ui/MainWindow.cpp" line="501"/>
+        <location filename="../src/ui/MainWindow.cpp" line="156"/>
+        <location filename="../src/ui/MainWindow.cpp" line="502"/>
         <source>My title</source>
         <translation>Mon titre</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="704"/>
+        <location filename="../src/ui/MainWindow.cpp" line="705"/>
         <source>Paste</source>
         <translation>Coller</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="736"/>
+        <location filename="../src/ui/MainWindow.cpp" line="737"/>
         <source>Export the movie</source>
         <translation>Exporter le film</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="736"/>
+        <location filename="../src/ui/MainWindow.cpp" line="737"/>
         <source>The timeline is empty.</source>
         <translation>Le montage est vide.</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="750"/>
+        <location filename="../src/ui/MainWindow.cpp" line="751"/>
         <source>Project settings</source>
         <translation>Réglages du projet</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="760"/>
         <location filename="../src/ui/MainWindow.cpp" line="761"/>
+        <location filename="../src/ui/MainWindow.cpp" line="762"/>
         <source>Remove from project</source>
         <translation>Retirer du projet</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="760"/>
+        <location filename="../src/ui/MainWindow.cpp" line="761"/>
         <source>These media are used in the timeline. Remove their clips too?</source>
         <translation>Ces médias sont utilisés dans le montage. Supprimer aussi leurs clips ?</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="770"/>
+        <location filename="../src/ui/MainWindow.cpp" line="771"/>
         <source>The language will change the next time you start Open-Movie-Cut.</source>
         <translation>La langue changera au prochain démarrage d’Open-Movie-Cut.</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="775"/>
-        <source>Open-Movie-Cut %1 is available.</source>
-        <translation>Open-Movie-Cut %1 est disponible.</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/MainWindow.cpp" line="777"/>
-        <source>Install now</source>
-        <translation>Installer maintenant</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/MainWindow.cpp" line="777"/>
-        <source>Download</source>
-        <translation>Télécharger</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/MainWindow.cpp" line="778"/>
-        <source>Later</source>
-        <translation>Plus tard</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/MainWindow.cpp" line="782"/>
-        <source>Downloading the update…</source>
-        <translation>Téléchargement de la mise à jour…</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/MainWindow.cpp" line="791"/>
-        <source>The update could not be installed.
-%1</source>
-        <translation>La mise à jour n’a pas pu être installée.
-%1</translation>
-    </message>
-    <message>
-        <location filename="../src/ui/MainWindow.cpp" line="100"/>
+        <location filename="../src/ui/MainWindow.cpp" line="101"/>
         <source>No sound card</source>
         <translation>Aucune carte son</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="100"/>
+        <location filename="../src/ui/MainWindow.cpp" line="101"/>
         <source>Sound output: %1</source>
         <translation>Sortie son : %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="281"/>
+        <location filename="../src/ui/MainWindow.cpp" line="283"/>
         <source>Light copies of heavy videos (4K60, 8K…)</source>
         <translation>Copies légères des vidéos lourdes (4K60, 8K…)</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="283"/>
+        <location filename="../src/ui/MainWindow.cpp" line="285"/>
         <source>Smooth preview; exports always use the original files.</source>
         <translation>Aperçu fluide ; les exports utilisent toujours les fichiers d’origine.</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="286"/>
+        <location filename="../src/ui/MainWindow.cpp" line="288"/>
         <source>Delete the light copies</source>
         <translation>Supprimer les copies légères</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="288"/>
+        <location filename="../src/ui/MainWindow.cpp" line="290"/>
         <source>Exclusive sound output (bypasses the Windows mixer)</source>
         <translation>Sortie son exclusive (contourne le mélangeur de Windows)</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="66"/>
+        <location filename="../src/ui/MainWindow.cpp" line="67"/>
         <source>Effects</source>
         <translation>Effets</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="149"/>
+        <location filename="../src/ui/MainWindow.cpp" line="150"/>
         <source>Add a title that follows it</source>
         <translation>Ajouter un titre qui le suit</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="253"/>
+        <location filename="../src/ui/MainWindow.cpp" line="255"/>
         <source>Cross dissolve at the nearest cut</source>
         <translation>Fondu enchaîné sur la coupe la plus proche</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="254"/>
+        <location filename="../src/ui/MainWindow.cpp" line="256"/>
         <source>Follow an object…</source>
         <translation>Suivre un objet…</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="254"/>
+        <location filename="../src/ui/MainWindow.cpp" line="256"/>
         <source>Select a video clip first.</source>
         <translation>Sélectionnez d’abord un clip vidéo.</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="509"/>
+        <location filename="../src/ui/MainWindow.cpp" line="321"/>
+        <source>Built with Qt, FFmpeg, Vulkan, OpenCASCADE, miniaudio and Monocypher.</source>
+        <translation>Construit avec Qt, FFmpeg, Vulkan, OpenCASCADE, miniaudio et Monocypher.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/MainWindow.cpp" line="510"/>
         <source>Remove the transition</source>
         <translation>Supprimer la transition</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="524"/>
+        <location filename="../src/ui/MainWindow.cpp" line="525"/>
         <source>Select a clip first, or drag the effect onto it.</source>
         <translation>Sélectionnez d’abord un clip, ou glissez l’effet dessus.</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="525"/>
+        <location filename="../src/ui/MainWindow.cpp" line="526"/>
         <source>Sound style</source>
         <translation>Style de son</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="525"/>
+        <location filename="../src/ui/MainWindow.cpp" line="526"/>
         <source>Colour style</source>
         <translation>Style de couleur</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="554"/>
+        <location filename="../src/ui/MainWindow.cpp" line="555"/>
         <source>Add a clip to the timeline first.</source>
         <translation>Ajoutez d’abord un clip au montage.</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="556"/>
+        <location filename="../src/ui/MainWindow.cpp" line="557"/>
         <source>Transition</source>
         <translation>Transition</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="616"/>
+        <location filename="../src/ui/MainWindow.cpp" line="617"/>
         <source>Automatic colours</source>
         <translation>Couleurs automatiques</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="627"/>
+        <location filename="../src/ui/MainWindow.cpp" line="628"/>
         <source>Measuring the loudness…</source>
         <translation>Mesure du volume perçu…</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="633"/>
+        <location filename="../src/ui/MainWindow.cpp" line="634"/>
         <source>Match the loudness</source>
         <translation>Ajuster le volume perçu</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="636"/>
+        <location filename="../src/ui/MainWindow.cpp" line="637"/>
         <source>Loudness: %1 LUFS, gain %2 dB</source>
         <translation>Volume perçu : %1 LUFS, gain %2 dB</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="639"/>
+        <location filename="../src/ui/MainWindow.cpp" line="640"/>
         <source>This clip is silent.</source>
         <translation>Ce clip est silencieux.</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="655"/>
+        <location filename="../src/ui/MainWindow.cpp" line="656"/>
         <source>Following the object…</source>
         <translation>Suivi de l’objet…</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="655"/>
+        <location filename="../src/ui/MainWindow.cpp" line="656"/>
         <source>Cancel</source>
         <translation>Annuler</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="668"/>
-        <location filename="../src/ui/MainWindow.cpp" line="675"/>
+        <location filename="../src/ui/MainWindow.cpp" line="669"/>
+        <location filename="../src/ui/MainWindow.cpp" line="676"/>
         <source>Tracking</source>
         <translation>Suivi</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="669"/>
+        <location filename="../src/ui/MainWindow.cpp" line="670"/>
         <source>Follow an object</source>
         <translation>Suivre un objet</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="671"/>
+        <location filename="../src/ui/MainWindow.cpp" line="672"/>
         <source>Object %1</source>
         <translation>Objet %1</translation>
     </message>
     <message>
-        <location filename="../src/ui/MainWindow.cpp" line="675"/>
+        <location filename="../src/ui/MainWindow.cpp" line="676"/>
         <source>The object was lost before the end of the clip (hidden, blurred or out of the picture). It is followed over %1 of %2 frames.</source>
         <translation>L’objet a été perdu avant la fin du clip (caché, flou ou sorti de l’image). Il est suivi sur %1 images sur %2.</translation>
     </message>
@@ -2618,7 +2588,7 @@ ou double-cliquez pour importer</translation>
     <message>
         <location filename="../src/ui/ObjectPanel.cpp" line="101"/>
         <source>Put a key, go further in the timeline, then move the object: it travels from one to the other.</source>
-        <translation>Pose une image clé, avance dans la timeline, puis déplace l&apos;objet : il va de l&apos;une à l&apos;autre.</translation>
+        <translation>Posez une image clé, avancez dans la timeline, puis déplacez l&apos;objet : il va de l&apos;une à l&apos;autre.</translation>
     </message>
     <message>
         <location filename="../src/ui/ObjectPanel.cpp" line="104"/>
@@ -2898,22 +2868,22 @@ ou double-cliquez pour importer</translation>
     <message>
         <location filename="../src/ui/ObjectPanel.cpp" line="343"/>
         <source>Choose a material: it covers the whole object.</source>
-        <translation>Choisis un matériau : il recouvre tout l&apos;objet.</translation>
+        <translation>Choisissez un matériau : il recouvre tout l&apos;objet.</translation>
     </message>
     <message>
         <location filename="../src/ui/ObjectPanel.cpp" line="344"/>
         <source>Choose a material, then click on the object.</source>
-        <translation>Choisis un matériau, puis clique sur l&apos;objet.</translation>
+        <translation>Choisissez un matériau, puis cliquez sur l&apos;objet.</translation>
     </message>
     <message>
         <location filename="../src/ui/ObjectPanel.cpp" line="344"/>
         <source>Part %1 · click another one to paint it too.</source>
-        <translation>Pièce %1 · clique sur une autre pour la peindre aussi.</translation>
+        <translation>Pièce %1 · cliquez sur une autre pour la peindre aussi.</translation>
     </message>
     <message>
         <location filename="../src/ui/ObjectPanel.cpp" line="345"/>
         <source>Surface %1 · click another one to paint it too.</source>
-        <translation>Surface %1 · clique sur une autre pour la peindre aussi.</translation>
+        <translation>Surface %1 · cliquez sur une autre pour la peindre aussi.</translation>
     </message>
 </context>
 <context>
@@ -2921,22 +2891,22 @@ ou double-cliquez pour importer</translation>
     <message>
         <location filename="../src/ui/PreviewPanel.cpp" line="32"/>
         <source>Move the object: pull an arrow, or the object itself. Wheel: size</source>
-        <translation>Déplacer : tire une flèche, ou l&apos;objet lui-même. Molette : taille</translation>
+        <translation>Déplacer : tirez une flèche, ou l&apos;objet lui-même. Molette : taille</translation>
     </message>
     <message>
         <location filename="../src/ui/PreviewPanel.cpp" line="33"/>
         <source>Turn the object: pull a ring, or anywhere to turn freely</source>
-        <translation>Pivoter : tire un anneau, ou n&apos;importe où pour tourner librement</translation>
+        <translation>Pivoter : tirez un anneau, ou n&apos;importe où pour tourner librement</translation>
     </message>
     <message>
         <location filename="../src/ui/PreviewPanel.cpp" line="34"/>
         <source>Path: click to add points, pull them (Shift: height), right-click to remove one</source>
-        <translation>Chemin : clique pour ajouter des points, tire-les (Maj : hauteur), clic droit pour en retirer un</translation>
+        <translation>Chemin : cliquez pour ajouter des points, tirez-les (Maj : hauteur), clic droit pour en retirer un</translation>
     </message>
     <message>
         <location filename="../src/ui/PreviewPanel.cpp" line="35"/>
         <source>Paint: click a part of the object</source>
-        <translation>Peindre : clique sur une partie de l&apos;objet</translation>
+        <translation>Peindre : cliquez sur une partie de l&apos;objet</translation>
     </message>
     <message>
         <location filename="../src/ui/PreviewPanel.cpp" line="145"/>
@@ -3129,21 +3099,113 @@ ou double-cliquez pour importer</translation>
     </message>
 </context>
 <context>
+    <name>omc::UpdateDialog</name>
+    <message>
+        <location filename="../src/ui/UpdateDialog.cpp" line="20"/>
+        <source>Update available</source>
+        <translation>Mise à jour disponible</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/UpdateDialog.cpp" line="25"/>
+        <source>Open-Movie-Cut %1 is available</source>
+        <translation>Open-Movie-Cut %1 est disponible</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/UpdateDialog.cpp" line="25"/>
+        <source>You have version %1.</source>
+        <translation>Vous avez la version %1.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/UpdateDialog.cpp" line="37"/>
+        <source>Skip this version</source>
+        <translation>Sauter cette version</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/UpdateDialog.cpp" line="51"/>
+        <source>Downloading… %1 of %2 MB</source>
+        <translation>Téléchargement… %1 sur %2 Mo</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/UpdateDialog.cpp" line="55"/>
+        <source>Update</source>
+        <translation>Mise à jour</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/UpdateDialog.cpp" line="70"/>
+        <source>Install</source>
+        <translation>Installer</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/UpdateDialog.cpp" line="70"/>
+        <source>Open the download page</source>
+        <translation>Ouvrir la page de téléchargement</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/UpdateDialog.cpp" line="72"/>
+        <source>Cancel</source>
+        <translation>Annuler</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/UpdateDialog.cpp" line="72"/>
+        <source>Close</source>
+        <translation>Fermer</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/UpdateDialog.cpp" line="72"/>
+        <source>Later</source>
+        <translation>Plus tard</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/UpdateDialog.cpp" line="73"/>
+        <source>Open-Movie-Cut closes, updates itself and starts again on your project. You can save it first.</source>
+        <translation>Open-Movie-Cut se ferme, se met à jour et se relance sur votre projet. Vous pourrez l&apos;enregistrer avant.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/UpdateDialog.cpp" line="74"/>
+        <source>This copy was not installed with the installer: it cannot update itself.</source>
+        <translation>Cette copie n&apos;a pas été installée avec l&apos;installeur : elle ne peut pas se mettre à jour seule.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/UpdateDialog.cpp" line="75"/>
+        <source>Downloading…</source>
+        <translation>Téléchargement…</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/UpdateDialog.cpp" line="76"/>
+        <source>The update is ready.</source>
+        <translation>La mise à jour est prête.</translation>
+    </message>
+    <message>
+        <location filename="../src/ui/UpdateDialog.cpp" line="77"/>
+        <source>Installing…</source>
+        <translation>Installation…</translation>
+    </message>
+</context>
+<context>
     <name>omc::Updater</name>
     <message>
-        <location filename="../src/update/Updater.cpp" line="98"/>
+        <location filename="../src/update/Updater.cpp" line="114"/>
         <source>This release cannot be installed automatically. Please download it from the website.</source>
         <translation>Cette version ne peut pas être installée automatiquement. Téléchargez-la depuis le site.</translation>
     </message>
     <message>
-        <location filename="../src/update/Updater.cpp" line="117"/>
+        <location filename="../src/update/Updater.cpp" line="135"/>
         <source>The update signature is not valid. Nothing was installed.</source>
         <translation>La signature de la mise à jour n’est pas valide. Rien n’a été installé.</translation>
     </message>
     <message>
-        <location filename="../src/update/Updater.cpp" line="127"/>
+        <location filename="../src/update/Updater.cpp" line="146"/>
         <source>The downloaded file is damaged. Nothing was installed.</source>
         <translation>Le fichier téléchargé est endommagé. Rien n’a été installé.</translation>
+    </message>
+    <message>
+        <location filename="../src/update/Updater.cpp" line="172"/>
+        <location filename="../src/update/Updater.cpp" line="182"/>
+        <location filename="../src/update/Updater.cpp" line="190"/>
+        <source>The update could not be installed.
+%1</source>
+        <translation>La mise à jour n&apos;a pas pu être installée.
+%1</translation>
     </message>
 </context>
 <context>

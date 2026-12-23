@@ -7,6 +7,8 @@
 #include "ui/MainWindow.h"
 #include "ui/MediaBin.h"
 #include "ui/ObjectPanel.h"
+#include "ui/UpdateDialog.h"
+#include "update/Updater.h"
 #include "ui/PreviewPanel.h"
 #include "ui/Theme.h"
 #include <QComboBox>
@@ -23,6 +25,10 @@
 #include <QStandardPaths>
 #include <QTemporaryDir>
 #include <QWindow>
+#include <QCheckBox>
+#include <QMessageBox>
+#include <QTextBrowser>
+#include <QTimer>
 #include <QToolButton>
 #include <QTranslator>
 #include <QtTest>
@@ -444,6 +450,60 @@ private slots:
         QVERIFY(mean > p1.x + 0.04 && mean < obj().keys[1].pose.x - 0.04);
         QTest::keyClick(w.get(), Qt::Key_Delete);
         QVERIFY(!doc->project().findClip(id));
+    }
+
+    // One click on "Install": download, save, install, leave.
+    void updateWindow()
+    {
+#ifdef Q_OS_WIN
+        QSKIP("tried for real, with the installer, by the build on GitHub");
+#else
+        Updater u;
+        u.setSource(QUrl("http://127.0.0.1:1/"), QByteArray(64, 'a'), Updater::Package::Deb);
+        QString notes = "## 99.0 beta\n\n- Une nouveauté très attendue\n- Une autre, **encore mieux**\n\n## 0.0.1\n\n- vieux";
+        QTemporaryDir tmp;
+        QDir().mkpath(tmp.path() + "/bin");
+        QFile fake(tmp.path() + "/bin/pkexec"); // stands for the system's password window
+        QVERIFY(fake.open(QIODevice::WriteOnly)); fake.write("#!/bin/sh\necho \"$@\" >> \"$0.log\"\n[ -e \"$0.ok\" ]\n"); fake.close();
+        fake.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        const QByteArray path = qgetenv("PATH");
+        qputenv("PATH", (tmp.path() + "/bin:").toLocal8Bit() + path);
+        int asked = 0; bool agree = false, left = false;
+        UpdateDialog d(u, "99.0", notes, QUrl(), [&] { ++asked; return agree; }, w.get());
+        connect(&d, &UpdateDialog::restarting, this, [&] { left = true; });
+        d.show();
+        auto *go = d.findChild<QPushButton *>("primary");
+        auto *skip = d.findChild<QCheckBox *>();
+        skip->setChecked(true); QVERIFY(!go->isEnabled()); QCOMPARE(QSettings().value("skippedUpdate").toString(), QString("99.0"));
+        skip->setChecked(false); QVERIFY(go->isEnabled()); QVERIFY(!QSettings().contains("skippedUpdate"));
+        QVERIFY(!d.findChild<QTextBrowser *>()->toPlainText().contains("vieux"));
+        if (qEnvironmentVariableIsSet("OMC_SHOTS")) { QTest::qWait(300); d.grab().save(qEnvironmentVariable("OMC_SHOTS") + "/update.png"); }
+        emit u.ready();          // the download is over: asks to save, the user says no
+        QCOMPARE(asked, 1); QVERIFY(!left); QVERIFY(go->isVisible());
+        agree = true;            // then yes, but the password is refused
+        QTimer::singleShot(1500, this, [] { if (auto *b = qobject_cast<QMessageBox *>(QApplication::activeModalWidget())) b->accept(); });
+        go->click(); QTest::qWait(2500);
+        QVERIFY(!left); QVERIFY(go->isVisible());
+        QFile ok(fake.fileName() + ".ok"); QVERIFY(ok.open(QIODevice::WriteOnly)); ok.close();
+        go->click();
+        QTRY_VERIFY(left); QVERIFY(!d.isVisible());
+        qputenv("PATH", path);
+#endif
+    }
+
+    // After the restart: same project, same place, and only once.
+    void resumesAfterUpdate()
+    {
+        const QString path = QDir(m_dir.path()).filePath("resume.omc");
+        QVERIFY(doc->save(path, nullptr));
+        const int64_t length = doc->project().duration();
+        doc->reset(Project::createDefault());
+        QSettings s;
+        s.setValue("updatedFrom", "0.0.1"); s.setValue("reopen", path); s.setValue("reopenFrame", 30);
+        w->resumeAfterUpdate(true);
+        QCOMPARE(doc->project().duration(), length); QCOMPARE(doc->path(), path);
+        QTRY_COMPARE(int(tl->playhead()), 30);
+        QVERIFY(!QSettings().contains("reopen"));
     }
 
     void cleanupTestCase() { doc->undoStack()->setClean(); w.reset(); }

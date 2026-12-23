@@ -63,5 +63,6 @@ int main(int argc, char **argv)
     w.show();
     if (!files.isEmpty()) w.importFiles(files);
     else w.offerRecovery();
+    w.resumeAfterUpdate(files.isEmpty());
     return app.exec();
 }

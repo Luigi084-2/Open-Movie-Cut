@@ -21,8 +21,16 @@ Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
 ChangesAssociations=yes
-CloseApplications=yes
+; Open during an update: closed without a question (the program has already offered to save).
+CloseApplications=force
+RestartApplications=no
 DisableProgramGroupPage=yes
+DisableReadyPage=yes
+DisableDirPage=auto
+UsePreviousAppDir=yes
+UsePreviousTasks=yes
+UsePreviousLanguage=yes
+ShowLanguageDialog=auto
 
 [Languages]
 Name: "fr"; MessagesFile: "compiler:Languages\French.isl"
@@ -50,9 +58,19 @@ Root: HKA; Subkey: "Software\Classes\OpenMovieCut.Project\shell\open\command"; V
 
 [Run]
 Filename: "{app}\open-movie-cut.exe"; Description: "{cm:LaunchProgram,Open-Movie-Cut}"; Flags: nowait postinstall skipifsilent
-Filename: "{app}\open-movie-cut.exe"; Flags: nowait; Check: IsUpdate
+Filename: "{app}\open-movie-cut.exe"; Flags: nowait runasoriginaluser; Check: IsUpdate
 
 [Code]
+const
+  UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{6E0C52B1-5B0E-4E43-9C1E-0A6B7E5D1F20}_is1';
+
+// Already installed: started by hand, the installer updates in place without asking anything again.
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := ((PageID = wpLicense) or (PageID = wpSelectDir) or (PageID = wpSelectTasks)) and
+    (RegKeyExists(HKCU, UninstallKey) or RegKeyExists(HKLM, UninstallKey));
+end;
+
 function IsUpdate: Boolean;
 begin
   Result := WizardSilent and (ExpandConstant('{param:UPDATE|0}') = '1');

@@ -1,3 +1,9 @@
+## 0.3.1 beta
+
+- Mise à jour en un clic : une seule fenêtre montre les nouveautés, télécharge, installe et relance le logiciel sur le projet en cours
+- « Sauter cette version » pour ne plus la proposer au démarrage
+- Relancé à la main sur un logiciel déjà installé, l'installeur Windows met à jour sans reposer ses questions
+
 ## 0.3.0 beta
 
 - Objets 3D dans la vidéo : import STEP, IGES, BREP, STL, OBJ et PLY, avec les couleurs et les pièces du fichier

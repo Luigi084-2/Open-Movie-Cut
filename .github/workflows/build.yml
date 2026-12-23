@@ -147,6 +147,24 @@ jobs:
             exit 1
           }
           Write-Host "Installed, started and exported $size bytes."
+          # The update, as the program does it: while it is open. The old one must
+          # close, and the new one start by itself from the same folder.
+          $env:OMC_NO_UPDATE = '1'
+          $old = Start-Process "$dir\open-movie-cut.exe" -PassThru
+          Start-Sleep 8
+          if ($old.HasExited) { throw "the program did not stay open: exit code $($old.ExitCode)" }
+          $p = Start-Process $setup "/SILENT /SUPPRESSMSGBOXES /NORESTART /UPDATE=1 /LOG=`"$env:RUNNER_TEMP\update.log`"" -PassThru
+          $null = $p.Handle # keeps the exit code readable
+          if (-not $p.WaitForExit(240000)) { Get-Content "$env:RUNNER_TEMP\update.log" -Tail 60; throw "the update never ended" }
+          Start-Sleep 6
+          $new = @(Get-Process open-movie-cut -ErrorAction SilentlyContinue)
+          if ($p.ExitCode -or -not $old.HasExited -or $new.Count -ne 1 -or $new[0].Path -ne "$dir\open-movie-cut.exe") {
+            Get-Content "$env:RUNNER_TEMP\update.log" -Tail 60
+            Write-Host "::error title=Update::exit code $($p.ExitCode), old closed: $($old.HasExited), running now: $($new.Path)"
+            exit 1
+          }
+          $new | Stop-Process -Force
+          Write-Host "Updated while open, then started again."
       - uses: actions/upload-artifact@v4
         with: { name: windows, path: dist/* }
 

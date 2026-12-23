@@ -12,6 +12,9 @@
 #include "render/Layout.h"
 #include "track/ObjectTracker.h"
 #include "update/Updater.h"
+#include <QCryptographicHash>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QJsonDocument>
 #include <QPainter>
 #include <QProcess>
@@ -669,6 +672,63 @@ private slots:
         QVERIFY(!Updater::parseManifest(json, Updater::Package::Windows, m));
         json.replace("a.deb", "../a.deb");
         QVERIFY(!Updater::parseManifest(json, Updater::Package::Deb, m));
+    }
+
+    // The whole way against a small web server: found, checked, downloaded.
+    void updateDownloads()
+    {
+        uint8_t seed[32], sk[64], pk[32], sig[64];
+        for (int i = 0; i < 32; ++i) seed[i] = uint8_t(i * 3 + 1);
+        crypto_ed25519_key_pair(sk, pk, seed);
+        const QByteArray key = QByteArray(reinterpret_cast<char *>(pk), 32).toHex();
+        const QByteArray package(3'000'000, 'p');
+        QHash<QByteArray, QByteArray> files;
+        files["/app.exe"] = package;
+        files["/update.json"] = "{\"version\":\"99.0.0\",\"files\":{\"windows\":{\"name\":\"app.exe\",\"size\":3000000,\"sha256\":\""
+            + QCryptographicHash::hash(package, QCryptographicHash::Sha256).toHex() + "\"}}}";
+        crypto_ed25519_sign(sig, sk, reinterpret_cast<const uint8_t *>(files["/update.json"].constData()), size_t(files["/update.json"].size()));
+        files["/update.json.sig"] = QByteArray(reinterpret_cast<char *>(sig), 64);
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        const QByteArray base = "http://127.0.0.1:" + QByteArray::number(server.serverPort());
+        QByteArray assets;
+        for (auto it = files.cbegin(); it != files.cend(); ++it) assets += (assets.isEmpty() ? "" : ",") + QByteArray("{\"name\":\"") + it.key().mid(1) + "\",\"browser_download_url\":\"" + base + it.key() + "\"}";
+        files["/releases"] = "[{\"tag_name\":\"v99.0.0\",\"draft\":false,\"html_url\":\"" + base + "\",\"body\":\"## 99.0.0 beta\\nnew\\n## 0.0.1\\nold\",\"assets\":[" + assets + "]}]";
+        connect(&server, &QTcpServer::newConnection, &server, [&] {
+            auto *s = server.nextPendingConnection();
+            connect(s, &QTcpSocket::disconnected, s, &QObject::deleteLater);
+            connect(s, &QTcpSocket::readyRead, s, [&files, s] {
+                const auto line = s->readAll().split(' ');
+                const QByteArray d = files.value(line.value(1));
+                s->write("HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: " + QByteArray::number(d.size()) + "\r\n\r\n" + d);
+                s->disconnectFromHost();
+            });
+        });
+        Updater u;
+        u.setSource(QUrl(base + "/releases"), key, Updater::Package::Windows);
+        QVERIFY(u.canInstall());
+        QString version, notes, error;
+        bool ready = false;
+        connect(&u, &Updater::available, this, [&](const QString &v, const QString &n) { version = v; notes = n; });
+        connect(&u, &Updater::failed, this, [&](const QString &e) { error = e; });
+        connect(&u, &Updater::ready, this, [&] { ready = true; });
+        u.check(true);
+        QTRY_COMPARE(version, QString("99.0.0"));
+        QCOMPARE(Updater::newNotes(notes, QVersionNumber(0, 3)), QString("## 99.0.0 beta\nnew"));
+        u.download();
+        QTRY_VERIFY2_WITH_TIMEOUT(ready || !error.isEmpty(), "nothing happened", 20000);
+        QVERIFY2(ready, qPrintable(error));
+        QFile f(u.file()); QVERIFY(f.open(QIODevice::ReadOnly)); QCOMPARE(f.readAll() == package, true);
+        // One changed byte: refused, with another package as with another key.
+        files["/app.exe"][5] = 'x'; ready = false;
+        u.download(); QTRY_VERIFY(!error.isEmpty()); QVERIFY(!ready);
+        files["/app.exe"] = package; error.clear();
+        u.setSource(QUrl(base + "/releases"), QByteArray(64, 'a'), Updater::Package::Windows);
+        u.download(); QTRY_VERIFY(!error.isEmpty()); QVERIFY(!ready);
+        // Cancelled: silent, and it can start again.
+        u.setSource(QUrl(base + "/releases"), key, Updater::Package::Windows); error.clear();
+        u.download(); u.cancel(); QTest::qWait(200); QVERIFY(error.isEmpty() && !ready);
+        u.download(); QTRY_VERIFY(ready);
     }
 
     // ---- 3D objects

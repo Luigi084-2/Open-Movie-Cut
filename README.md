@@ -28,11 +28,11 @@
 
 ![Les transitions / All the transitions](docs/transitions-all.png)
 
-> **Bêta 0.3** : utilisable, mais encore jeune. / **Beta 0.3**: usable, still young.
+> **Bêta 0.3.1** : utilisable, mais encore jeune. / **Beta 0.3**: usable, still young.
 
 ## Français
 
-**Ce que fait la 0.3**
+**Ce que fait la 0.3.1**
 - **Objets 3D** : STEP, IGES, BREP, STL, OBJ et PLY, posés dans la vidéo avec ombres, reflets et flou de mouvement
 - **Peinture réaliste** : 28 matériaux (peinture auto, métaux, bois, carbone, verre, impression 3D…), sur tout l'objet, une pièce ou une surface, en cliquant dessus
 - **Déplacement et rotation sur tous les axes** à la souris, images clés, 10 animations toutes prêtes, **chemin dessiné dans l'image**, 5 ambiances lumineuses

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(open-movie-cut VERSION 0.3.0 LANGUAGES C CXX)
+project(open-movie-cut VERSION 0.3.1 LANGUAGES C CXX)
 set(OMC_CHANNEL "beta" CACHE STRING "Shown after the version number")
 set(OMC_REPO "Luigi084-2/Open-Movie-Cut" CACHE STRING "GitHub repository used for updates")
 set(FFMPEG_ROOT "" CACHE PATH "Folder holding FFmpeg's include/ and lib/")
@@ -89,12 +89,12 @@ endif()
 add_library(omcui STATIC
   src/ui/Theme.cpp src/ui/Theme.h src/ui/MainWindow.cpp src/ui/MainWindow.h
   src/ui/TimelineWidget.cpp src/ui/TimelineWidget.h src/ui/MediaBin.cpp src/ui/MediaBin.h
-  src/ui/Inspector.cpp src/ui/Inspector.h src/ui/ObjectPanel.cpp src/ui/ObjectPanel.h src/ui/ObjectHandles.cpp src/ui/ObjectHandles.h src/ui/Widgets.cpp src/ui/Widgets.h src/ui/EffectsPanel.cpp src/ui/EffectsPanel.h src/ui/PreviewPanel.cpp src/ui/PreviewPanel.h
+  src/ui/Inspector.cpp src/ui/Inspector.h src/ui/UpdateDialog.cpp src/ui/UpdateDialog.h src/ui/ObjectPanel.cpp src/ui/ObjectPanel.h src/ui/ObjectHandles.cpp src/ui/ObjectHandles.h src/ui/Widgets.cpp src/ui/Widgets.h src/ui/EffectsPanel.cpp src/ui/EffectsPanel.h src/ui/PreviewPanel.cpp src/ui/PreviewPanel.h
   src/ui/ExportDialog.cpp src/ui/ExportDialog.h src/ui/ProjectDialog.cpp src/ui/ProjectDialog.h)
 target_link_libraries(omcui PUBLIC omccore Qt6::Svg)
 qt_add_executable(open-movie-cut WIN32 src/ui/main.cpp)
 target_link_libraries(open-movie-cut PRIVATE omcui)
-qt_add_resources(open-movie-cut res PREFIX "/" BASE resources FILES resources/open-movie-cut.svg)
+qt_add_resources(open-movie-cut res PREFIX "/" BASE resources FILES resources/open-movie-cut.svg resources/check.svg)
 qt_add_translations(open-movie-cut TS_FILES translations/omc_fr.ts RESOURCE_PREFIX "/i18n"
   LUPDATE_OPTIONS -no-obsolete SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/src)
 if(WIN32)

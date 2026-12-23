@@ -8,6 +8,7 @@
 #include "PreviewPanel.h"
 #include "ProjectDialog.h"
 #include "Theme.h"
+#include "UpdateDialog.h"
 #include "media/Media.h"
 #include "media/SoundFx.h"
 #include "render/Layout.h"
@@ -161,6 +162,7 @@ MainWindow::MainWindow() : m_play([this] { return m_doc.snapshot(); })
     connect(&m_doc, &Document::changed, this, [this] { m_play.refresh(); updateActions(); m_proxies.update(m_doc.project()); });
     connect(&m_doc, &Document::stateChanged, this, &MainWindow::updateTitle);
     connect(&m_updater, &Updater::available, this, &MainWindow::onUpdate);
+    connect(&m_updater, &Updater::checkFailed, this, [this](const QString &e) { QMessageBox::warning(this, tr("Updates"), e); });
     connect(&m_updater, &Updater::upToDate, this, [this] { QMessageBox::information(this, tr("Updates"), tr("You have the latest version.")); });
 
     // A crash or a power cut costs at most half a minute of work.
@@ -180,7 +182,7 @@ MainWindow::MainWindow() : m_play([this] { return m_doc.snapshot(); })
     updateTitle();
     updateActions();
     if (s.value("checkUpdates", true).toBool() && !qEnvironmentVariableIsSet("OMC_NO_UPDATE"))
-        QTimer::singleShot(4000, this, [this] { m_updater.check(true); });
+        QTimer::singleShot(4000, this, [this] { m_quietCheck = true; m_updater.check(true); });
 }
 
 MainWindow::~MainWindow()
@@ -302,8 +304,7 @@ void MainWindow::buildActions()
 
     auto *help = menuBar()->addMenu(tr("&Help"));
     add(help, nullptr, tr("Check for updates…"), {}, [this] {
-        disconnect(&m_updater, &Updater::failed, this, nullptr);
-        connect(&m_updater, &Updater::failed, this, [this](const QString &e) { QMessageBox::warning(this, tr("Updates"), e); });
+        m_quietCheck = false;
         m_updater.check(false);
     });
     auto *autoUp = help->addAction(tr("Check at start-up"));
@@ -317,7 +318,7 @@ void MainWindow::buildActions()
         b.setIconPixmap(QIcon(":/open-movie-cut.svg").pixmap(96, 96));
         b.setText(QString("<h2>Open-Movie-Cut " OMC_VERSION " " OMC_CHANNEL "</h2><p>© 2026 Luigi Laplace</p><p>%1</p><p>%2</p>")
             .arg(tr("Free software under the GNU GPL version 3 or later. It comes with no warranty."),
-                 tr("Built with Qt, FFmpeg, Vulkan, miniaudio and Monocypher.")));
+                 tr("Built with Qt, FFmpeg, Vulkan, OpenCASCADE, miniaudio and Monocypher.")));
         b.exec();
     });
 
@@ -772,27 +773,29 @@ void MainWindow::setLanguage(const QString &code)
 
 void MainWindow::onUpdate(const QString &version, const QString &notes, const QUrl &page)
 {
-    QMessageBox b(QMessageBox::Information, tr("Updates"), tr("Open-Movie-Cut %1 is available.").arg(version), QMessageBox::NoButton, this);
-    b.setInformativeText(notes.left(900));
-    auto *go = b.addButton(Updater::canInstall() ? tr("Install now") : tr("Download"), QMessageBox::AcceptRole);
-    b.addButton(tr("Later"), QMessageBox::RejectRole);
-    b.exec();
-    if (b.clickedButton() != go) return;
-    if (!Updater::canInstall()) { QDesktopServices::openUrl(page); return; }
-    auto *pd = new QProgressDialog(tr("Downloading the update…"), {}, 0, 1000, this);
-    pd->setAttribute(Qt::WA_DeleteOnClose);
-    pd->setMinimumDuration(0);
-    connect(&m_updater, &Updater::downloadProgress, pd, [pd](qint64 d, qint64 t) { pd->setValue(int(d * 999 / std::max<qint64>(1, t))); });
-    connect(&m_updater, &Updater::failed, pd, [this, pd](const QString &e) { pd->close(); QMessageBox::warning(this, tr("Updates"), e); });
-    connect(&m_updater, &Updater::ready, pd, [this, pd] {
-        pd->close();
-        if (!confirmClose()) return;
-        QString e;
-        if (!m_updater.install(&e)) { QMessageBox::warning(this, tr("Updates"), tr("The update could not be installed.\n%1").arg(e)); return; }
-        m_doc.undoStack()->setClean();
-        qApp->quit();
+    if (m_quietCheck && QSettings().value("skippedUpdate").toString() == version) return;
+    UpdateDialog d(m_updater, version, notes, page, [this] { return confirmClose(); }, this);
+    connect(&d, &UpdateDialog::restarting, this, [this] {
+        QSettings s; // where to start again
+        s.setValue("updatedFrom", OMC_VERSION);
+        s.setValue("reopen", m_doc.path());
+        s.setValue("reopenFrame", qlonglong(m_play.position()));
+        s.sync();
+        m_doc.undoStack()->setClean(); // saved or given up just before
+        QTimer::singleShot(0, qApp, &QCoreApplication::quit);
     });
-    m_updater.download();
+    d.exec();
+}
+
+void MainWindow::resumeAfterUpdate(bool openProjectToo)
+{
+    QSettings s;
+    const QString from = s.value("updatedFrom").toString(), path = s.value("reopen").toString();
+    const qint64 frame = s.value("reopenFrame").toLongLong();
+    for (const char *k : {"updatedFrom", "reopen", "reopenFrame"}) s.remove(k);
+    if (from.isEmpty()) return;
+    if (from != OMC_VERSION) statusBar()->showMessage(tr("Open-Movie-Cut is now up to date: version %1.").arg(OMC_VERSION), 15000);
+    if (openProjectToo && !path.isEmpty() && QFileInfo::exists(path) && openProject(path)) m_play.seek(frame);
 }
 
 void MainWindow::dragEnterEvent(QDragEnterEvent *e) { if (e->mimeData()->hasUrls()) e->acceptProposedAction(); }

@@ -5,6 +5,7 @@
 #pragma once
 #include <QNetworkAccessManager>
 #include <QObject>
+#include <QPointer>
 #include <QUrl>
 #include <QVersionNumber>
 
@@ -21,26 +22,38 @@ public:
     explicit Updater(QObject *parent = nullptr);
     enum class Package { None, Windows, Deb, Rpm };
     static Package package();           // how this copy was installed
-    static bool canInstall();           // key present and installed from a package
+    bool canInstall() const;            // key present and installed from a package
+    // The part of the notes about versions newer than this one.
+    static QString newNotes(const QString &changelog, const QVersionNumber &current);
+    // For the tests: another server, key and kind of package.
+    void setSource(const QUrl &releases, const QByteArray &key, Package p) { m_releases = releases; m_key = key; m_package = p; }
+    QString file() const { return m_file; }
     static bool verify(const QByteArray &data, const QByteArray &signature, const QByteArray &publicKeyHex);
     static bool parseManifest(const QByteArray &json, Package, Manifest &out);
     void check(bool quiet);
     void download();
-    bool install(QString *error);       // the application must quit afterwards
+    void cancel();                      // stops the download
+    void install();                     // then installed(): the application must quit, the new one starts by itself
 signals:
     void available(const QString &version, const QString &notes, const QUrl &page);
     void upToDate();
+    void checkFailed(const QString &message);
     void failed(const QString &message);
     void downloadProgress(qint64 done, qint64 total);
     void ready();
+    void installed();
 private:
     void fetchManifest();
     QNetworkReply *get(const QUrl &);
     QNetworkAccessManager m_net;
+    QUrl m_releases;
+    QByteArray m_key;
+    Package m_package;
+    QPointer<QNetworkReply> m_reply;
     QHash<QString, QUrl> m_assets;
     Manifest m_manifest;
     QString m_file;
-    bool m_quiet = false, m_downloading = false;
+    bool m_quiet = false, m_downloading = false, m_cancelled = false;
 };
 
 } // namespace omc
