@@ -6,6 +6,7 @@
 - Mixeur : micro et son de l'ordinateur, retouche, retard, niveaux ; les horloges des cartes son sont recalées en continu
 - Transitions entre les scènes, touches F1 à F12
 - Fond vert, dans le studio et au montage
+- Au changement de scène, la nouvelle scène arrive dès l’image suivante, avec toutes ses sources, et en même temps que le son
 
 ## 0.3.1 beta
 

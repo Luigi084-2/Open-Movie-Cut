@@ -13,7 +13,7 @@
 namespace omc {
 
 static constexpr int kRate = AudioInput::kRate;
-static constexpr int64_t kSoundDelay = 40'000;       // us: the time for the inputs to arrive
+static constexpr int64_t kSoundDelay = 30'000;       // us; with a block of 10 ms, the age of the sound that leaves an input
 
 // Encoders and their threads. Alive as long as something is sent or recorded.
 struct LiveEngine::Encoding {
@@ -146,7 +146,7 @@ void LiveEngine::setSetup(LiveSnapshot s, Snapshot timeline)
     sync();
 }
 
-void LiveEngine::sync()
+void LiveEngine::sync(const QString &coming)
 {
     LiveSnapshot s; Snapshot tl; QString now, before;
     std::map<QString, std::shared_ptr<Feed>> feeds;
@@ -155,9 +155,11 @@ void LiveEngine::sync()
     std::map<QString, std::shared_ptr<Feed>> keep;
     for (auto &sc : s->scenes)
         for (auto &x : sc.sources) {
-            const bool shown = (sc.id == now || sc.id == before) && x.visible;
-            // Cameras stay ready in every scene: they take seconds to start. Screens are heavy, movies have their own time.
-            if (!shown && x.kind != SourceKind::Camera && x.kind != SourceKind::Image) continue;
+            const bool shown = (sc.id == now || sc.id == before || sc.id == coming) && x.visible;
+            // Cameras stay ready in every scene: they take seconds to start; what never moves costs nothing.
+            // Screens are heavy, movies have their own time.
+            const bool heavy = x.kind == SourceKind::Screen || x.kind == SourceKind::Window || x.kind == SourceKind::Movie || x.kind == SourceKind::Project;
+            if (!shown && heavy) continue;
             const QString k = Feed::identity(x, *s);
             if (keep.count(k)) continue;
             auto it = feeds.find(k);
@@ -188,6 +190,8 @@ void LiveEngine::sync()
 
 void LiveEngine::show(const QString &id, bool animated)
 {
+    { std::lock_guard l(m_mutex); if (!m_setup->scene(id) || id == m_scene) return; }
+    sync(id); // its sources are ready first: the viewers never see it half empty
     {
         std::lock_guard l(m_mutex);
         if (!m_setup->scene(id) || id == m_scene) return;
@@ -284,7 +288,8 @@ void LiveEngine::pictures()
     while (!m_quit) {
         LiveSnapshot s; QString now, before; int64_t changed;
         std::shared_ptr<Encoding> enc;
-        { std::lock_guard l(m_mutex); s = m_setup; now = m_scene; before = m_previous; changed = m_changed; enc = m_encoding; }
+        auto look = [&] { std::lock_guard l(m_mutex); s = m_setup; now = m_scene; before = m_previous; changed = m_changed; enc = m_encoding; };
+        look();
         if (s->fps != fps) { fps = s->fps; n = (liveNow() - start) * fps / 1'000'000 + 1; }
         const int64_t due = start + n * 1'000'000 / fps, t0 = liveNow();
         if (due > t0) std::this_thread::sleep_for(std::chrono::microseconds(due - t0));
@@ -293,6 +298,7 @@ void LiveEngine::pictures()
             m_late += int(to - n);
             n = to;
         }
+        look(); // again: the scene may have changed during the wait
         const int64_t begin = liveNow();
         const QSize size(s->width, s->height);
         QImage im;

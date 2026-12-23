@@ -53,7 +53,7 @@ private:
     struct Encoding;
     void pictures();
     void sound();
-    void sync();                             // opens and closes what the scenes need
+    void sync(const QString &coming = {}); // coming: scene about to be shown                             // opens and closes what the scenes need
     bool startEncoding(QString *error);
     void stopEncodingIfIdle();
     std::vector<Item> layers(const LiveSetup &, const QString &scene);
