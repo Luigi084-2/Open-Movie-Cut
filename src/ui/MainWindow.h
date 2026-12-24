@@ -46,6 +46,7 @@ private:
     bool saveAs();
     bool confirmClose();
     void addTitle();
+    void addDrawnShape(const QPolygonF &fractions, bool closed);
     void copy(bool cut);
     void paste();
     void jumpToCut(int direction);

@@ -86,13 +86,15 @@ Mask maskFromJson(const QJsonObject &o)
             num(o, "rotation", 0, -3600, 3600), num(o, "feather", .15, 0, 2), o["invert"].toBool(), o["colourOnly"].toBool(true), o["follow"].toString(), pts, o["curved"].toBool(true)};
 }
 
-QJsonObject toJson(const Key &k) { return {{"on", k.on}, {"colour", k.colour}, {"tolerance", k.tolerance}, {"softness", k.softness}, {"spill", k.spill}}; }
+QJsonObject toJson(const Key &k) { return {{"on", k.on}, {"colour", k.colour}, {"tolerance", k.tolerance}, {"softness", k.softness}, {"spill", k.spill}, {"mode", k.mode}, {"choke", k.choke}, {"edge", k.edge}, {"black", k.black}, {"white", k.white}, {"show", k.show}}; }
 Key keyFromJson(const QJsonObject &o)
 {
     Key k;
     k.on = o["on"].toBool(); k.colour = o["colour"].toInt(k.colour) & 0xffffff;
     k.tolerance = std::clamp(o["tolerance"].toDouble(k.tolerance), 0.0, 1.0); k.softness = std::clamp(o["softness"].toDouble(k.softness), 0.0, 1.0);
     k.spill = std::clamp(o["spill"].toDouble(k.spill), 0.0, 1.0);
+    k.mode = std::clamp(o["mode"].toInt(), 0, 2); k.choke = std::clamp(o["choke"].toDouble(), -1.0, 1.0); k.edge = std::clamp(o["edge"].toDouble(), 0.0, 1.0);
+    k.black = std::clamp(o["black"].toDouble(), 0.0, 0.95); k.white = std::clamp(o["white"].toDouble(1), k.black + 0.02, 1.0); k.show = o["show"].toBool();
     return k;
 }
 

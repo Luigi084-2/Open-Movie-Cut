@@ -16,7 +16,7 @@ layout(push_constant) uniform Pc {
     int base;        // first parameter, -1 without effects
     int lutBase;
     int inBase;      // table of the source colours
-    int deep;        // 1: source in 16 bits per channel, 2: result too, 4: over black
+    int deep;        // 1: source in 16 bits per channel, 2: result too, 4: over black, blend mode from bit 8
 } pc;
 
 vec4 texel(ivec2 p) {
@@ -53,10 +53,10 @@ void main() {
     uint k = uint(o.y * pc.dstSize.x + o.x);
     if ((pc.deep & 2) != 0) {
         vec4 below = vec4(unpackUnorm2x16(dst[k * 2]), unpackUnorm2x16(dst[k * 2 + 1]));
-        vec4 r = c + below * (1.0 - c.a);
+        vec4 r = blended(pc.deep >> 8, c, below);
         dst[k * 2] = packUnorm2x16(r.xy); dst[k * 2 + 1] = packUnorm2x16(r.zw);
         return;
     }
     vec4 under = unpackUnorm4x8(dst[k]);
-    dst[k] = packUnorm4x8(c + under * (1.0 - c.a));
+    dst[k] = packUnorm4x8(blended(pc.deep >> 8, c, under));
 }

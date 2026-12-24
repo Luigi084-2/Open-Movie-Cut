@@ -4,6 +4,7 @@
 #pragma once
 #include "Effects.h"
 #include "Object3D.h"
+#include "Style.h"
 #include <QColor>
 #include <QJsonObject>
 #include <QSize>
@@ -51,7 +52,7 @@ struct MediaItem {
 enum class Fill { Repeat, Mix, Generate };
 constexpr double kMinSpeed = 0.05, kMaxSpeed = 20;
 
-enum class ClipKind { Media, Title, Adjust, Particles }; // Adjust: its settings apply to everything below
+enum class ClipKind { Media, Title, Adjust, Particles, Shape }; // Adjust: its settings apply to everything below
 
 // One animated setting, see Curves.h.
 struct CurveKey { int64_t frame = 0; double value = 0; Ease ease = Ease::Smooth; bool operator==(const CurveKey &) const = default; };
@@ -76,6 +77,11 @@ struct Clip {
     double textSize = 0.09;      // fraction of the frame height
     QColor color = Qt::white;
     bool bold = true, shadow = true;
+    TextStyle style;
+    TextMotion motion;
+    Ref<Shape> shape;            // set for drawn shapes only
+    Blend blend = Blend::Normal; // with what is below
+    Matte matte = Matte::None;
     Grade grade;
     Fx fx;
     Key key;

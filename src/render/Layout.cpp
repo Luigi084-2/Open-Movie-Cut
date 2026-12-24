@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "Layout.h"
+#include "Drawing.h"
 #include "Soft.h"
 #include "core/Curves.h"
 #include <QCoreApplication>
@@ -51,6 +52,7 @@ static QTransform basic(const Project &p, const Clip &c, QSizeF im, QSize out, c
         const QSizeF fit = s.scaled(QSizeF(out), Qt::KeepAspectRatio) * c.scale;
         kx = fit.width() / im.width(); ky = fit.height() / im.height();
     } else if (c.object || c.kind == ClipKind::Particles) kx = ky = c.scale; // drawn straight at its place
+    else if (c.kind == ClipKind::Shape) kx = ky = c.scale / shapeScale(c, out);
     else kx = ky = c.scale * c.textSize / titleSize(moving); // titles are drawn at their final size
     QTransform t;
     t.translate(out.width() * (0.5 + c.x), out.height() * (0.5 + c.y));
@@ -173,7 +175,16 @@ std::vector<float> effectParams(const Project &p, const Clip &c, QSizeF im, int6
         }
     }
     set(28, n);
-    if (c.key.on) { set(61, c.key.colour); set(62, 0.001 + c.key.tolerance * 0.6); set(63, std::floor(c.key.softness * 100) + std::min(0.99, c.key.spill)); }
+    if (c.key.on) {
+        const double H = height > 0 ? height : im.height(), choke = std::abs(c.key.choke), edge = c.key.edge;
+        set(488, c.key.mode); set(492, c.key.black); set(493, 1 / std::max(.02, c.key.white - c.key.black)); set(494, c.key.show);
+        if (choke > 0 || edge > 0) { set(489, std::max(1.2, std::max(choke, edge) * H * .02)); set(490, .5 + .44 * c.key.choke); set(491, .05 + .45 * std::max(edge, .25 * (1 - choke))); }
+        // The colour to remove, in chroma whatever its light.
+        const double kr = (c.key.colour >> 16 & 255) / 255.0, kg = (c.key.colour >> 8 & 255) / 255.0, kb = (c.key.colour & 255) / 255.0, lk = kr * 0.2126 + kg * 0.7152 + kb * 0.0722, f = std::max(lk + 0.12, 0.2);
+        const double qx = (kb - lk) / f, qy = (kr - lk) / f;
+        set(495, qx); set(496, qy); set(497, std::max(std::hypot(qx, qy), 0.001)); set(498, c.key.softness * 0.6 + 0.004); set(499, c.key.spill);
+        set(62, 0.001 + c.key.tolerance * (c.key.mode ? 1 : 0.6));
+    }
     if (const Fx &x = c.fx; !x.neutral()) {
         const double H = height > 0 ? height : im.height(), sigma = blurSigma(x, H);
         if (sigma < 3) set(472, sigma * 2);

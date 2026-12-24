@@ -1,3 +1,15 @@
+## 0.8.0 beta
+
+- Modes de fusion : 22 façons de mélanger un clip à ce qui est dessous (produit, superposition, addition, incrustation, différence, couleur…), aussi pour les calques d'effets
+- Découpe par le clip du dessus : une vidéo dans un titre ou dans une forme, selon la forme ou la lumière, et l'inverse ; un calque d'effets peut aussi être limité à une zone de cette façon
+- Textes animés lettre par lettre, mot par mot ou ligne par ligne : 12 entrées et sorties, 5 mouvements continus, 13 styles tout prêts (machine à écrire, bandeau de nom, néon, or…)
+- Aspect des textes : contour, dégradé, bandeau, alignement, italique, espacement des lettres et des lignes
+- Formes : rectangle, ellipse, polygone, étoile, cœur, bulle, ligne, flèche, ou tracée à la main (touche D) ; dégradés, contours, tirets, tracé qui se dessine ; 17 modèles, poignées dans l'image, images clés
+- Fond vert plus précis : nettoyer le fond, remplir le sujet, resserrer ou adoucir le contour, retirer ce qui est sombre ou clair, voir le détourage en noir et blanc
+- Panneau Effets réorganisé, avec les textes et les formes, animés sous la souris
+- Couper un titre animé en deux ne relance pas son animation
+- Un projet enregistré avec la 0.8 ne s'ouvre pas dans les versions précédentes
+
 ## 0.7.0 beta
 
 - Personnages et scènes 3D animés en glTF, GLB et FBX : squelette, animations, formes du visage, textures, relief, zones transparentes ou lumineuses

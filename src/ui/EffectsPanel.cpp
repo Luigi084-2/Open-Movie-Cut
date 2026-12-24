@@ -2,13 +2,18 @@
 #include "EffectsPanel.h"
 #include "Theme.h"
 #include "core/Edit.h"
+#include "render/FrameRenderer.h"
 #include "render/Layout.h"
 #include "render/ParticleRenderer.h"
+#include <QButtonGroup>
 #include <QEvent>
+#include <QGridLayout>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMimeData>
 #include <QPainter>
+#include <QPushButton>
+#include <QStackedWidget>
 #include <QVBoxLayout>
 
 namespace omc {
@@ -74,9 +79,49 @@ QPixmap particleTile(const ParticlePreset &d, double seconds)
     return px;
 }
 
+// A text or a shape in a film of its own, larger than life.
+QPixmap drawnTile(const char *text, const char *shape, double seconds)
+{
+    static FrameRenderer draw(Compositor::createCpu());
+    Project p = Project::createDefault();
+    p.width = kTile.width() * 2; p.height = kTile.height() * 2; p.fps = {30, 1};
+    const QString back = edit::addShape(p, "back", 0, 78, 0);
+    p.findClip(back)->shape.edit([](Shape &s) { s.colour = QColor(0x20, 0x24, 0x42); s.colour2 = QColor(0x4a, 0x35, 0x52); });
+    if (text) {
+        Clip &c = *p.findClip(edit::addTitle(p, EffectsPanel::tr("Text"), 0, 78, 1));
+        applyText(c, text);
+        c.x = c.y = 0; c.textSize = std::min(.36, c.textSize * 3.6);
+    } else {
+        Clip &c = *p.findClip(edit::addShape(p, shape, 0, 78, 1));
+        c.y = 0;
+        if (c.shape->w < 2) c.shape.edit([&](Shape &s) { const double k = std::min(1.35 / s.w, .74 / s.h); s.w *= k; s.h *= k; s.stroke *= std::min(k, 1.8) * 1.5; });
+    }
+    QPixmap px = QPixmap::fromImage(draw.render(p, int64_t(seconds * 30) % 78, kTile * 2)); px.setDevicePixelRatio(2);
+    return px;
+}
+
 } // namespace
 
-QListWidget *EffectsPanel::makeList(const QString &title)
+int EffectsPanel::currentIndex() const { return m_pages->currentIndex(); }
+void EffectsPanel::setCurrentIndex(int i) { m_buttons[i]->setChecked(true); m_pages->setCurrentIndex(i); }
+
+void EffectsPanel::moving(QListWidget *l, double rest, std::function<QPixmap(int, double)> tile)
+{
+    auto *timer = new QTimer(l);
+    auto now = std::make_shared<std::pair<QListWidgetItem *, double>>(nullptr, 0.0);
+    connect(l, &QListWidget::itemEntered, timer, [=](QListWidgetItem *i) {
+        if (now->first && now->first != i) now->first->setIcon(tile(l->row(now->first), rest));
+        *now = {i, i->data(Qt::UserRole + 2).toDouble()}; timer->start(40);
+    });
+    connect(timer, &QTimer::timeout, l, [=] {
+        const bool on = now->first && l->viewport()->underMouse();
+        if (on) now->second += .04; else timer->stop();
+        if (now->first) now->first->setIcon(tile(l->row(now->first), on ? now->second : rest));
+        if (!on) now->first = nullptr;
+    });
+}
+
+QListWidget *EffectsPanel::makeList(int n, const QString &title)
 {
     auto *page = new QWidget;
     auto *v = new QVBoxLayout(page);
@@ -88,7 +133,10 @@ QListWidget *EffectsPanel::makeList(const QString &title)
     l->setResizeMode(QListView::Adjust); l->setMovement(QListView::Static); l->setDragEnabled(true); l->setDragDropMode(QAbstractItemView::DragOnly);
     l->setWordWrap(true); l->setMouseTracking(true); l->setTextElideMode(Qt::ElideRight);
     v->addWidget(search); v->addWidget(l, 1);
-    addTab(page, title);
+    m_pages->addWidget(page);
+    auto *b = m_buttons[n] = new QPushButton(title);
+    b->setCheckable(true); b->setAutoExclusive(true); b->setFocusPolicy(Qt::NoFocus);
+    connect(b, &QPushButton::clicked, this, [this, n] { setCurrentIndex(n); });
     connect(search, &QLineEdit::textChanged, l, [l](const QString &t) {
         for (int i = 0; i < l->count(); ++i) l->item(i)->setHidden(!(l->item(i)->text() + ' ' + l->item(i)->data(Qt::UserRole + 1).toString()).contains(t, Qt::CaseInsensitive));
     });
@@ -96,18 +144,32 @@ QListWidget *EffectsPanel::makeList(const QString &title)
     return l;
 }
 
-EffectsPanel::EffectsPanel(QWidget *parent) : QTabWidget(parent), m_a(scene(false)), m_b(scene(true)), m_picture(scene(false))
+EffectsPanel::EffectsPanel(QWidget *parent) : QWidget(parent), m_a(scene(false)), m_b(scene(true)), m_picture(scene(false))
 {
-    setDocumentMode(true);
     setMinimumWidth(170);
-    m_transitions = makeList(tr("Transitions"));
-    m_looks = makeList(tr("Colours"));
-    m_sounds = makeList(tr("Sounds"));
-    m_fx = makeList(tr("Effects"));
-    m_particles = makeList(tr("Particles"));
-    setStyleSheet("QTabBar::tab{padding:7px 6px;}");
+    m_pages = new QStackedWidget;
+    m_transitions = makeList(Transitions, tr("Transitions"));
+    m_looks = makeList(Looks, tr("Colours"));
+    m_sounds = makeList(Sounds, tr("Sounds"));
+    m_fx = makeList(Effects, tr("Effects"));
+    m_particles = makeList(Particles, tr("Particles"));
+    m_texts = makeList(Texts, tr("Texts"));
+    m_shapes = makeList(Shapes, tr("Shapes"));
+    auto *bar = new QWidget; // seven kinds do not fit in tabs
+    bar->setStyleSheet(QString("QPushButton{padding:5px 2px;border:0;border-radius:5px;background:transparent;color:%1;} QPushButton:hover{color:%2;} QPushButton:checked{background:%3;color:%4;font-weight:600;}").arg(theme::dim.name(), theme::text.name(), theme::raised.name(), theme::accent.name()));
+    auto *g = new QGridLayout(bar); g->setContentsMargins(6, 6, 6, 0); g->setSpacing(2);
+    int at = 0;
+    for (int n : {Transitions, Effects, Texts, Shapes, Particles, Looks, Sounds}) { g->addWidget(m_buttons[n], at / 4, at % 4); ++at; }
+    auto *box = new QVBoxLayout(this); box->setContentsMargins(0, 0, 0, 0); box->setSpacing(0);
+    box->addWidget(bar); box->addWidget(m_pages, 1);
+    m_buttons[0]->setChecked(true);
+    const QString own = tr("Drag onto the timeline, or double-click to put it at the playhead");
+    for (auto &d : textPresets()) { auto *i = new QListWidgetItem(drawnTile(d.id, nullptr, 1.4), styleText(d.name), m_texts); i->setData(Qt::UserRole, QString("text:") + d.id); i->setToolTip(own + "\n" + tr("On a title: gives it this style")); }
+    for (auto &d : shapePresets()) { auto *i = new QListWidgetItem(drawnTile(nullptr, d.id, QLatin1String(d.id) == QLatin1String("radar") ? .45 : 1.4), styleText(d.name), m_shapes); i->setData(Qt::UserRole, QString("shape:") + d.id); i->setToolTip(own); }
+    moving(m_texts, 1.4, [](int n, double t) { return drawnTile(textPresets()[size_t(n)].id, nullptr, t); });
+    moving(m_shapes, 1.4, [](int n, double t) { return drawnTile(nullptr, shapePresets()[size_t(n)].id, t); });
     for (auto &d : fxPresets()) { auto *i = new QListWidgetItem(effectText(d.name), m_fx); i->setData(Qt::UserRole, QString("fx:") + d.id); i->setToolTip(tr("Drag onto a clip, or onto an empty place to make a layer over the whole film")); }
-    for (auto &d : particlePresets()) { auto *i = new QListWidgetItem(particleTile(d, 2.2), effectText(d.name), m_particles); i->setData(Qt::UserRole, QString("particles:") + d.id); i->setToolTip(tr("Drag onto the timeline, or double-click to put it at the playhead")); }
+    for (auto &d : particlePresets()) { auto *i = new QListWidgetItem(particleTile(d, 2.2), effectText(d.name), m_particles); i->setData(Qt::UserRole, QString("particles:") + d.id); i->setData(Qt::UserRole + 2, QLatin1String(d.id) == QLatin1String("burst") ? 0 : 2.2); i->setToolTip(own); }
     for (auto &d : transitionDefs()) {
         auto *i = new QListWidgetItem(transitionTile(m_a, m_b, d, 0.45), effectText(d.name), m_transitions);
         i->setData(Qt::UserRole, QString("transition:") + d.id); i->setData(Qt::UserRole + 1, effectText(d.group));
@@ -131,19 +193,12 @@ EffectsPanel::EffectsPanel(QWidget *parent) : QTabWidget(parent), m_a(scene(fals
         i->setIcon(QIcon(px));
     }
     drawLooks();
-    connect(this, &QTabWidget::currentChanged, this, [this](int i) { if (i == 1 || i == 3) m_redraw.start(); });
+    connect(m_pages, &QStackedWidget::currentChanged, this, [this](int i) { if (i == 1 || i == 3) m_redraw.start(); });
     connect(m_transitions, &QListWidget::itemEntered, this, [this](QListWidgetItem *i) {
         if (m_hover && m_hover != i) if (auto *d = findTransition(m_hover->data(Qt::UserRole).toString().mid(11))) m_hover->setIcon(transitionTile(m_a, m_b, *d, 0.45));
         m_hover = i; m_phase = 0; m_timer.start(33);
     });
-    connect(m_particles, &QListWidget::itemEntered, this, [this](QListWidgetItem *i) { m_dots = i; m_dotsTime = QLatin1String("particles:burst") == i->data(Qt::UserRole).toString() ? 0 : 2.2; m_dotsTimer.start(40); });
-    connect(&m_dotsTimer, &QTimer::timeout, this, [this] {
-        const int n = m_dots ? m_particles->row(m_dots) : -1;
-        const bool on = n >= 0 && m_particles->viewport()->underMouse();
-        if (on) m_dotsTime += .04; else m_dotsTimer.stop();
-        if (n >= 0) m_dots->setIcon(particleTile(particlePresets()[size_t(n)], on ? m_dotsTime : 2.2));
-        if (!on) m_dots = nullptr;
-    });
+    moving(m_particles, 2.2, [](int n, double t) { return particleTile(particlePresets()[size_t(n)], t); });
     connect(&m_timer, &QTimer::timeout, this, &EffectsPanel::animate);
     m_redraw.setSingleShot(true); m_redraw.setInterval(350);
     connect(&m_redraw, &QTimer::timeout, this, &EffectsPanel::drawLooks);

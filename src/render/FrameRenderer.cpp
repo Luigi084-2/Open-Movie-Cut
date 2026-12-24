@@ -15,7 +15,9 @@
 #include <algorithm>
 #include <cmath>
 #include <deque>
+#include <functional>
 #include <thread>
+#include <utility>
 
 namespace omc {
 
@@ -25,34 +27,6 @@ FrameRenderer::FrameRenderer(std::unique_ptr<Compositor> c) : m_comp(std::move(c
 }
 
 FrameRenderer::~FrameRenderer() { m_pool.waitForDone(); }
-
-QImage renderTitle(const Clip &c, QSize frame)
-{
-    QFont f(c.font.isEmpty() ? QStringLiteral("Sans Serif") : c.font);
-    f.setPixelSize(std::max(4, int(std::lround(c.textSize * frame.height()))));
-    f.setBold(c.bold);
-    const QFontMetricsF fm(f);
-    const auto lines = c.text.split('\n');
-    double w = 1;
-    for (auto &l : lines) w = std::max(w, fm.horizontalAdvance(l));
-    const double pad = fm.height() * 0.35, lh = fm.lineSpacing();
-    QImage im(int(std::ceil(w + pad * 2)), int(std::ceil(lh * double(lines.size()) + pad * 2)), QImage::Format_RGBA8888_Premultiplied);
-    if (im.isNull()) return im;
-    im.fill(Qt::transparent);
-    QPainterPath path;
-    for (int i = 0; i < lines.size(); ++i)
-        path.addText(pad + (w - fm.horizontalAdvance(lines[i])) / 2, pad + fm.ascent() + lh * i, f, lines[i]);
-    QPainter p(&im);
-    p.setRenderHint(QPainter::Antialiasing);
-    if (c.shadow) {
-        const double o = fm.height() * 0.035;
-        p.setPen(QPen(QColor(0, 0, 0, 40), o * 3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        p.setBrush(QColor(0, 0, 0, 130));
-        p.drawPath(path.translated(o, o * 1.4));
-    }
-    p.fillPath(path, c.color);
-    return im;
-}
 
 FrameRenderer::Dec *FrameRenderer::acquire(const QString &path, double t)
 {
@@ -129,22 +103,39 @@ QImage FrameRenderer::between(const QImage &a, const QImage &b, double part, Fil
     return im;
 }
 
+// Several items as one picture, to be cut out or to cut another one out.
+Layer FrameRenderer::flat(QSize out, const std::vector<Item> &v)
+{
+    if (v.size() == 1 && v[0].transition < 0 && !v[0].adjust && !v[0].matte) return v[0].a;
+    Layer l;
+    if (std::any_of(v.begin(), v.end(), [](auto &i) { return !i.a.image.isNull() || !i.b.image.isNull(); })) l.image = compose(out, v, {true, nullptr});
+    return l;
+}
+
 QImage FrameRenderer::compose(QSize out, const std::vector<Item> &items, const Finish &f)
 {
-    if (std::none_of(items.begin(), items.end(), [](auto &i) { return i.adjust; })) return m_comp->compose(out, items, f);
-    // An effect layer works on the finished picture of what is below it.
+    if (std::none_of(items.begin(), items.end(), [](auto &i) { return i.adjust || i.matte; })) return m_comp->compose(out, items, f);
     std::vector<Item> list;
     for (auto &i : items) {
-        if (!i.adjust) { list.push_back(i); continue; }
-        if (list.empty()) continue;
-        const QImage below = m_comp->compose(out, list, {true, nullptr});
-        if (below.isNull()) return {};
-        list.clear();
         Item k = i;
-        k.adjust = false;
-        k.a.image = below;
-        addSoft(k.a);
-        if (k.a.opacity < 1) { Item &u = list.emplace_back(); u.a.image = below; }
+        if (i.adjust) { // an effect layer works on the finished picture of what is below it
+            if (list.empty()) continue;
+            const QImage below = m_comp->compose(out, list, {true, nullptr});
+            if (below.isNull()) return {};
+            list.clear();
+            k.adjust = false;
+            k.a.image = below;
+            addSoft(k.a);
+            if (k.a.opacity < 1 || k.blend || k.matte) { Item &u = list.emplace_back(); u.a.image = below; }
+        }
+        if (k.matte) {
+            Item cut;
+            cut.transition = 89 + k.matte; cut.blend = k.blend;
+            if (k.by) cut.b = flat(out, *k.by);
+            k.matte = 0; k.blend = 0; k.by.reset();
+            cut.a = flat(out, {k});
+            k = std::move(cut);
+        }
         list.push_back(std::move(k));
     }
     return m_comp->compose(out, list, f);
@@ -152,16 +143,22 @@ QImage FrameRenderer::compose(QSize out, const std::vector<Item> &items, const F
 
 std::vector<Item> FrameRenderer::gather(const Project &p, int64_t frame, QSize out)
 {
-    struct Job { const Clip *source, *clip; const MediaItem *media; Layer *target; Dec *dec = nullptr; double t = 0; QString key; QImage image; std::shared_ptr<const Mesh> mesh = {}; bool deep = false; QImage after = {}; double part = 0; };
+    struct Job { const Clip *source, *clip; const MediaItem *media; Layer *target; Dec *dec = nullptr; double t = 0; QString key; QImage image; std::shared_ptr<const Mesh> mesh = {}; bool deep = false; QImage after = {}; double part = 0; bool keep = true; double since = 0, left = 0, time = 0; };
     std::vector<Item> items;
     std::vector<Job> jobs;
     std::deque<Clip> live; // animated clips, as they are at this frame
     m_sawObjects = m_sawDrawn = false;
+    bool stencil = false; // a shadow would let a ghost of the picture through
     items.reserve(p.tracks.size() * 2 + 2); // jobs point into it
     auto add = [&](const Clip *source, Layer &l, double part = 1) {
         if (!source) return;
         const Clip *c = source;
         if (!c->curves.empty()) c = &live.emplace_back(clipAt(*source, double(std::clamp(frame, c->start, c->end() - 1))));
+        if (stencil && ((c->kind == ClipKind::Title && c->shadow) || (c->shape && c->shape->shadow))) {
+            Clip &k = live.emplace_back(*c);
+            k.shadow = false; if (k.shape) k.shape.edit([](Shape &s) { s.shadow = false; });
+            c = &k;
+        }
         const auto *m = c->kind == ClipKind::Media ? p.findMedia(c->mediaId) : nullptr;
         if (c->kind == ClipKind::Media && (!m || m->kind == MediaKind::Audio)) return;
         // Half a frame in, so a one-frame fade is neither 0 nor 1. A transition may
@@ -180,25 +177,41 @@ std::vector<Item> FrameRenderer::gather(const Project &p, int64_t frame, QSize o
         }
         jobs.push_back({source, c, m, &l});
     };
-    auto adjust = [&](const Clip *c, double part) { Item &i = items.emplace_back(); i.adjust = true; i.a.opacity = 0; add(c, i.a, part); };
-    for (auto t = p.tracks.rbegin(); t != p.tracks.rend(); ++t) { // bottom track first
-        if (!t->video || t->muted) continue;
+    auto adjust = [&](std::vector<Item> &to, const Clip *c, double part) { Item &i = to.emplace_back(); i.adjust = true; i.a.opacity = 0; add(c, i.a, part); };
+    // The clip on the next track above cuts this one out, and is not shown itself.
+    std::vector<char> hidden(p.tracks.size(), 0);
+    std::function<void(size_t, std::vector<Item> &)> put = [&](size_t n, std::vector<Item> &to) {
+        const Track &t = p.tracks[n];
+        const size_t first = to.size();
+        const Clip *lead = nullptr; // the one that decides how the track is mixed
         edit::ActiveTransition tr;
-        if (edit::transitionAt(*t, frame, tr)) {
+        if (edit::transitionAt(t, frame, tr)) {
             const auto is = [](const Clip *c) { return c && c->kind == ClipKind::Adjust; };
+            lead = tr.to && (!tr.from || tr.progress >= .5) ? tr.to : tr.from;
             if (is(tr.from) || is(tr.to)) { // no picture to move around: one fades into the other
-                for (const Clip *c : {tr.from, tr.to}) if (c) { const double part = c == tr.from ? 1 - tr.progress : tr.progress; if (is(c)) adjust(c, part); else add(c, items.emplace_back().a, part); }
-                continue;
+                for (const Clip *c : {tr.from, tr.to}) if (c) { const double part = c == tr.from ? 1 - tr.progress : tr.progress; if (is(c)) adjust(to, c, part); else add(c, to.emplace_back().a, part); }
+            } else {
+                const auto *d = findTransition(tr.type);
+                Item &i = to.emplace_back();
+                i.transition = d ? d->shader : 0;
+                i.progress = float(tr.progress); i.dx = d ? float(d->dx) : 0; i.dy = d ? float(d->dy) : 0;
+                add(tr.from, i.a); add(tr.to, i.b);
             }
-            const auto *d = findTransition(tr.type);
-            Item &i = items.emplace_back();
-            i.transition = d ? d->shader : 0;
-            i.progress = float(tr.progress); i.dx = d ? float(d->dx) : 0; i.dy = d ? float(d->dy) : 0;
-            add(tr.from, i.a); add(tr.to, i.b);
-            continue;
+        } else for (auto &c : t.clips) if (frame >= c.start && frame < c.end()) { lead = &c; if (c.kind == ClipKind::Adjust) adjust(to, &c, 1); else add(&c, to.emplace_back().a); break; }
+        if (!lead) return;
+        std::shared_ptr<std::vector<Item>> by;
+        if (lead->matte != Matte::None) {
+            size_t up = n;
+            while (up-- > 0) if (p.tracks[up].video) break;
+            if (up < n) {
+                bool cuts = false;
+                for (auto &c : p.tracks[up].clips) cuts |= frame >= c.start && frame < c.end() && c.kind != ClipKind::Adjust;
+                if (cuts) { hidden[up] = 1; by = std::make_shared<std::vector<Item>>(); by->reserve(4); const bool before = std::exchange(stencil, true); put(up, *by); stencil = before; for (auto &i : *by) i.blend = 0; }
+            }
         }
-        for (auto &c : t->clips) if (frame >= c.start && frame < c.end()) { if (c.kind == ClipKind::Adjust) adjust(&c, 1); else add(&c, items.emplace_back().a); break; }
-    }
+        for (size_t i = first; i < to.size(); ++i) { to[i].blend = int(lead->blend); if (by) { to[i].matte = int(lead->matte); to[i].by = by; } }
+    };
+    for (size_t n = p.tracks.size(); n-- > 0;) if (p.tracks[n].video && !p.tracks[n].muted && !hidden[n]) put(n, items); // bottom track first
     for (auto &j : jobs) {
         const Clip &c = *j.clip;
         if (j.media && j.media->kind == MediaKind::Model) {
@@ -214,15 +227,26 @@ std::vector<Item> FrameRenderer::gather(const Project &p, int64_t frame, QSize o
         // Zoomed-in clips are decoded larger to stay sharp.
         const QSize want = (QSizeF(out) * largestScale(*j.source)).toSize().expandedTo({16, 16});
         if (!j.media) {
-            j.key = QString("t|%1|%2|%3|%4|%5%6|%7").arg(c.text, c.font).arg(titleSize(*j.source)).arg(c.color.rgba()).arg(c.bold).arg(c.shadow).arg(out.height());
+            for (auto *k : {"tracking", "leading", "outline"}) j.keep &= !c.curves.count(k);
+            for (auto &[k, v] : j.source->curves) j.keep &= !(c.kind == ClipKind::Shape && (k == "scale" || (k.startsWith('s') && k.size() > 1 && k[1].isUpper())));
+            if (c.kind == ClipKind::Shape) j.key = QString("s|%1|%2|%3").arg(QString::fromUtf8(QJsonDocument(toJson(*c.shape)).toJson(QJsonDocument::Compact))).arg(c.scale).arg(out.height());
+            else {
+                const int64_t at = std::clamp(frame, c.start, c.end() - 1);
+                j.since = p.toSeconds(at - c.start); j.left = p.toSeconds(c.end() - at); j.time = p.toSeconds(c.in + at - c.start);
+                j.keep &= titleAtRest(c, j.since, j.left);
+                j.key = QString("t|%1|%2|%3|%4|%5%6|%7").arg(c.text, c.font).arg(titleSize(*j.source)).arg(c.color.rgba()).arg(c.bold).arg(c.shadow).arg(out.height());
+                if (!(c.style == TextStyle())) j.key += QString::fromUtf8(QJsonDocument(toJson(c.style)).toJson(QJsonDocument::Compact));
+                if (c.motion.any()) j.key += QString("|%1%2%3").arg(c.motion.in, c.motion.out, c.motion.loop) + QString::number(c.motion.by); // room for the movement
+            }
         } else if (j.media->kind == MediaKind::Image) {
             j.key = QString("i|%1|%2").arg(j.media->path).arg(std::max(want.width(), want.height()));
         }
         if (!j.key.isEmpty()) {
-            if (auto it = m_stills.constFind(j.key); it != m_stills.constEnd()) { j.image = *it; continue; }
+            if (auto it = j.keep ? m_stills.constFind(j.key) : m_stills.constEnd(); it != m_stills.constEnd()) { j.image = *it; continue; }
             m_pool.start([&j, want, out] {
                 if (j.media) j.image = loadStill(j.media->path, std::max(want.width(), want.height()));
-                else { Clip c = *j.clip; c.textSize = titleSize(*j.source); j.image = renderTitle(c, out); }
+                else if (j.clip->shape) j.image = renderShape(*j.clip, out);
+                else { Clip c = *j.clip; c.textSize = titleSize(*j.source); j.image = renderTitle(c, out, j.since, j.left, j.time); }
             });
             continue;
         }
@@ -250,6 +274,7 @@ std::vector<Item> FrameRenderer::gather(const Project &p, int64_t frame, QSize o
             j.target->input = inputLut(QStringLiteral("rec709"), p.hdr);
             j.target->lut = loadLut(j.clip->grade.lut); j.target->fx = j.clip->fx;
             j.target->params = effectParams(p, *j.clip, j.target->image.size(), frame, lutSize(j.target->lut.get()), bool(j.target->input));
+            if (m_quality == Quality::Final && !j.target->params.empty()) j.target->params[494] = 0;
             addSoft(*j.target);
             continue;
         }
@@ -257,12 +282,12 @@ std::vector<Item> FrameRenderer::gather(const Project &p, int64_t frame, QSize o
         if (!j.after.isNull()) j.image = between(j.image, j.after, j.part, j.clip->fill);
         if (j.dec) j.dec->busy = false;
         else if (j.media && j.media->kind == MediaKind::Model) { if (j.mesh) m_meshes[j.media->path] = j.mesh; }
-        else if (!j.image.isNull()) m_stills.insert(j.key, j.image);
+        else if (!j.image.isNull() && j.keep) m_stills.insert(j.key, j.image);
         if (j.image.isNull()) continue;
         const Clip &c = *j.clip;
         Layer &l = *j.target;
         l.image = std::move(j.image);
-        const bool title = c.kind == ClipKind::Title;
+        const bool title = c.kind == ClipKind::Title || c.shape; // drawn at the size of the screen
         if (title && (c.fx.blur > 0 || c.fx.glow > 0)) { // room around the letters for the blur
             const int pad = int(out.height() * (.05 + c.fx.blur * c.fx.blur * .25));
             QImage big(l.image.size() + QSize(pad, pad) * 2, l.image.format());
@@ -275,9 +300,11 @@ std::vector<Item> FrameRenderer::gather(const Project &p, int64_t frame, QSize o
         l.input = inputLut(j.media && j.media->kind != MediaKind::Model ? j.media->colour : QStringLiteral("rec709"), p.hdr);
         l.params = effectParams(p, c, l.image.size(), frame, lutSize(l.lut.get()), bool(l.input), title ? out.height() : 0);
         l.fx = c.fx;
+        if (m_quality == Quality::Final && !l.params.empty()) l.params[494] = 0; // never in the film
         addSoft(l, title ? out.height() : 0);
     }
     std::erase_if(items, [](const Item &i) { if (i.adjust) return i.a.opacity <= 0; return i.a.image.isNull() && i.b.image.isNull(); });
+    for (auto &i : items) if (i.by) std::erase_if(*i.by, [](const Item &k) { return k.a.image.isNull() && k.b.image.isNull(); });
     return items;
 }
 

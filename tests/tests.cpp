@@ -73,6 +73,9 @@ class Tests : public QObject {
     static double level(const QImage &i) { return qGray(i.pixel(i.width() / 2, i.height() / 2)); }
     static MediaItem probe(const QString &f) { MediaItem m; QString e; if (!probeMedia(f, m, &e)) qFatal("%s", qPrintable(e)); return m; }
 
+    // Other tests ask for a graphics card imitated by the processor: far too slow for those that watch the clock.
+    struct RealTime { RealTime() { qputenv("OMC_NO_VULKAN", "1"); } ~RealTime() { qunsetenv("OMC_NO_VULKAN"); } };
+
 private slots:
     void initTestCase()
     {
@@ -404,7 +407,7 @@ private slots:
     {
         { // every entry of the table reads what it writes, and nothing else moves
             QSet<QString> seen;
-            Clip c; c.particles.set({});
+            Clip c; c.particles.set({}); c.shape.set({});
             for (auto &p : params()) {
                 QVERIFY2(!seen.contains(p.id), p.id); seen << p.id;
                 Clip k = c; const double v = p.lo + (p.hi - p.lo) * .37;
@@ -907,6 +910,7 @@ private slots:
 
     void playbackRunsInRealTime()
     {
+        const RealTime clock;
         Document d;
         Project p = Project::createDefault();
         p.width = 320; p.height = 180;
@@ -1084,6 +1088,7 @@ private slots:
     // Records and streams at once, changes scene, and checks what came out.
     void studioRecordsAndStreams()
     {
+        const RealTime clock;
         LiveSetup s = LiveSetup::createDefault();
         s.width = 640; s.height = 360; s.fps = 30; s.videoKbps = 1500; s.transition.clear(); s.losslessSound = true;
         s.audio = {{"mic", "mic", {}, false}};
@@ -1910,6 +1915,157 @@ private slots:
         for (size_t k = 0; k < 6; ++k) QCOMPARE(c.mask.outline()[k * 10], c.mask.points[k]); // the curve goes through every point
         Project p = Project::createDefault(), q; edit::addTitle(p, "x", 0, 10); p.tracks[0].clips.empty() ? p.tracks[1].clips[0].mask = c.mask : p.tracks[0].clips[0].mask = c.mask;
         QString e; QVERIFY(Project::fromJson(p.toJson(), q, &e)); QCOMPARE(q, p);
+    }
+
+    // ---- compositing
+    Project coloured(const std::vector<QColor> &c) // one picture of a plain colour per track, the first one below
+    {
+        Project p = Project::createDefault(); p.width = 160; p.height = 90;
+        for (size_t i = 0; i < c.size(); ++i) {
+            QImage im(160, 90, QImage::Format_RGBA8888); im.fill(c[i]);
+            const QString f = file(qPrintable("k" + c[i].name(QColor::HexArgb).mid(1) + ".png")); im.save(f);
+            p.media.push_back(probe(f)); edit::addMedia(p, p.media.back().id, 0, int(i));
+        }
+        return p;
+    }
+    static Project again(const Project &p) { Project q; if (!Project::fromJson(p.toJson(), q, nullptr)) qFatal("project"); return q; }
+    static Clip &onTrack(Project &p, int nth) { for (size_t t = 0; t < p.tracks.size(); ++t) if (p.tracks[t].video && edit::nthOfTrack(p, int(t)) == nth && !p.tracks[t].clips.empty()) return p.tracks[t].clips[0]; qFatal("no clip"); }
+    static int apart(const QImage &a, const QImage &b) { int d = a.size() == b.size() ? 0 : 999; for (int y = 0; d < 999 && y < a.height(); ++y) for (int x = 0; x < a.width(); ++x) { const QColor u = a.pixelColor(x, y), v = b.pixelColor(x, y); d = std::max({d, std::abs(u.red() - v.red()), std::abs(u.green() - v.green()), std::abs(u.blue() - v.blue()), std::abs(u.alpha() - v.alpha())}); } return d; }
+
+    void blendModes()
+    {
+        const QColor below(200, 90, 40), above(80, 160, 230);
+        Project p = coloured({below, above});
+        FrameRenderer cpu(Compositor::createCpu());
+        auto vk = Compositor::createVulkan(); std::unique_ptr<FrameRenderer> gpu; if (vk) gpu = std::make_unique<FrameRenderer>(std::move(vk));
+        auto want = [&](Blend m, auto f) {
+            onTrack(p, 1).blend = m; const QColor g = cpu.render(p, 5, {160, 90}).pixelColor(80, 45);
+            const double b[3] = {below.redF(), below.greenF(), below.blueF()}, s[3] = {above.redF(), above.greenF(), above.blueF()}; const int k[3] = {g.red(), g.green(), g.blue()};
+            for (int i = 0; i < 3; ++i) QVERIFY2(std::abs(std::clamp(f(b[i], s[i]), 0.0, 1.0) * 255 - k[i]) < 1.6, qPrintable(QString("%1 %2").arg(int(m)).arg(k[i])));
+        };
+        want(Blend::Multiply, [](double b, double s) { return b * s; }); want(Blend::Screen, [](double b, double s) { return b + s - b * s; });
+        want(Blend::Add, [](double b, double s) { return b + s; }); want(Blend::Difference, [](double b, double s) { return std::abs(b - s); });
+        want(Blend::Overlay, [](double b, double s) { return b < .5 ? 2 * b * s : 1 - 2 * (1 - b) * (1 - s); }); want(Blend::ColourDodge, [](double b, double s) { return b / (1 - s); });
+        want(Blend::Subtract, [](double b, double s) { return b - s; }); want(Blend::Lighten, [](double b, double s) { return std::max(b, s); });
+        // Luminosity: the colour of what is below, the light of the clip.
+        onTrack(p, 1).blend = Blend::Luminosity; { const QColor g = cpu.render(p, 5, {160, 90}).pixelColor(80, 45); auto l = [](QColor c) { return c.red() * .3 + c.green() * .59 + c.blue() * .11; }; QVERIFY(std::abs(l(g) - l(above)) < 2.5); QVERIFY(g.red() > g.blue()); }
+        // Every mode: same on the card, in 16 bits, half transparent, on nothing, turned, in a transition.
+        for (auto &b : blendDefs()) {
+            Clip &c = onTrack(p, 1); c.blend = b.mode; c.opacity = .6; c.scale = .7; c.rotation = 20;
+            for (const bool alone : {false, true}) {
+                Project q = p; if (alone) onTrack(q, 0).scale = .4; // the clip goes over an empty part
+                const QImage a = cpu.render(q, 5, {160, 90}), d = cpu.compose({160, 90}, cpu.gather(q, 5, {160, 90}), {true, nullptr});
+                QImage flat(160, 90, QImage::Format_RGBA64_Premultiplied); flat.fill(Qt::black); { QPainter k(&flat); k.drawImage(0, 0, d); }
+                QVERIFY2(apart(a, flat) <= 2, b.id); QCOMPARE(a.pixelColor(0, 0).alpha(), 255);
+                if (gpu && b.mode != Blend::Normal) QVERIFY2(apart(a, gpu->render(q, 5, {160, 90})) <= 2, b.id);
+            }
+            QCOMPARE(again(p), p);
+        }
+        Project t = p; Clip &c = onTrack(t, 1); c.opacity = 1; c.scale = 1; c.rotation = 0; c.blend = Blend::Multiply; c.in_ = {"dissolve", 20};
+        QVERIFY(cpu.render(t, 1, {160, 90}).pixelColor(80, 45).red() > cpu.render(t, 30, {160, 90}).pixelColor(80, 45).red() + 60); // comes in, already multiplied
+    }
+
+    void mattes()
+    {
+        Project p = coloured({QColor(20, 40, 200), QColor(250, 200, 30)});
+        QImage half(160, 90, QImage::Format_RGBA8888); half.fill(Qt::transparent); { QPainter k(&half); k.fillRect(0, 0, 80, 90, QColor(128, 128, 128)); } half.save(file("half.png"));
+        p.media.push_back(probe(file("half.png"))); edit::addMedia(p, p.media.back().id, 0, 2);
+        FrameRenderer cpu(Compositor::createCpu()); auto vk = Compositor::createVulkan(); std::unique_ptr<FrameRenderer> gpu; if (vk) gpu = std::make_unique<FrameRenderer>(std::move(vk));
+        auto at = [&](const Project &q, int x) { const QImage a = cpu.render(q, 5, {160, 90}); if (gpu && apart(a, gpu->render(q, 5, {160, 90})) > 2) return QColor(1, 2, 3); return a.pixelColor(x, 45); };
+        const QColor blue(20, 40, 200), yellow(250, 200, 30);
+        auto close = [](QColor a, QColor b) { return std::abs(a.red() - b.red()) + std::abs(a.green() - b.green()) + std::abs(a.blue() - b.blue()) < 6; };
+        Clip &c = onTrack(p, 1);
+        QVERIFY(close(at(p, 40), QColor(128, 128, 128))); QVERIFY(close(at(p, 120), yellow));
+        c.matte = Matte::Alpha; QVERIFY(close(at(p, 40), yellow)); QVERIFY(close(at(p, 120), blue));
+        c.matte = Matte::AlphaInverted; QVERIFY(close(at(p, 40), blue)); QVERIFY(close(at(p, 120), yellow));
+        const QColor mid((20 + 250) / 2, 120, 115);
+        c.matte = Matte::Luma; QVERIFY(close(at(p, 40), mid)); QVERIFY(close(at(p, 120), blue));
+        c.matte = Matte::LumaInverted; QVERIFY(close(at(p, 40), mid)); QVERIFY(close(at(p, 120), yellow));
+        c.matte = Matte::Alpha; c.blend = Blend::Add; QVERIFY(close(at(p, 40), QColor(255, 240, 230))); QVERIFY(close(at(p, 120), blue)); c.blend = Blend::Normal;
+        QCOMPARE(again(p), p);
+        // The picture that cuts is gone after its end: the clip is whole again.
+        { Project q = p; onTrack(q, 2).length = 3; QVERIFY(close(at(q, 120), yellow)); }
+        // It fades: so does what it shows.
+        { Project q = p; onTrack(q, 2).opacity = .5; QVERIFY(close(at(q, 40), mid)); }
+        // The shadow of a title lets nothing through.
+        { Project q = coloured({blue, yellow}); const QString t = edit::addTitle(q, "OO", 0, 50, 2); q.findClip(t)->textSize = .5; onTrack(q, 1).matte = Matte::Alpha; const QImage a = cpu.render(q, 5, {160, 90}); q.findClip(t)->shadow = false; QCOMPARE(cpu.render(q, 5, {160, 90}), a); }
+        // One that is itself cut out, and an effect layer seen through a shape.
+        { Project q = p; const QString s = edit::addShape(q, "rect", 0, 50, 3); q.findClip(s)->shape.edit([](Shape &k) { k.w = 10; k.h = .5; }); onTrack(q, 2).matte = Matte::Alpha; QVERIFY(close(at(q, 40), yellow)); QVERIFY(close(cpu.render(q, 5, {160, 90}).pixelColor(40, 5), blue)); }
+        { Project q = coloured({yellow}); const QString l = edit::addAdjust(q, 0, 50, 1); q.findClip(l)->grade.saturation = 0; q.media.push_back(probe(file("half.png"))); edit::addMedia(q, q.media.back().id, 0, 2); q.findClip(l)->matte = Matte::Alpha;
+          const QColor in = at(q, 40), out = at(q, 120); QVERIFY2(std::abs(in.red() - in.blue()) < 40, qPrintable(in.name() + out.name())); QVERIFY(close(out, yellow)); }
+    }
+
+    void keyingInDetail()
+    {
+        QImage im(320, 180, QImage::Format_RGBA8888); im.fill(QColor(0, 200, 60)); { QPainter k(&im); k.fillRect(100, 40, 120, 100, QColor(200, 60, 60)); k.fillRect(20, 20, 30, 30, QColor(60, 190, 90)); } im.save(file("key.png"));
+        Project p = Project::createDefault(); p.width = 320; p.height = 180; p.media.push_back(probe(file("key.png"))); edit::addMedia(p, p.media[0].id, 0);
+        FrameRenderer cpu(Compositor::createCpu()); cpu.setQuality(Quality::Preview); auto vk = Compositor::createVulkan(); std::unique_ptr<FrameRenderer> gpu; if (vk) { gpu = std::make_unique<FrameRenderer>(std::move(vk)); gpu->setQuality(Quality::Preview); }
+        Clip &c = onTrack(p, 0); c.key.on = true; c.key.colour = 0x00c83c; c.key.show = true; c.key.tolerance = .1;
+        auto kept = [&](const Key &k) { c.key = k; const QImage a = cpu.render(p, 0, {320, 180}); if (gpu && apart(a, gpu->render(p, 0, {320, 180})) > 2) return -1; int n = 0; for (int y = 0; y < 180; ++y) for (int x = 60; x < 320; ++x) n += qRed(a.pixel(x, y)) > 127; return n; };
+        const Key plain = c.key; const int n = kept(plain); QVERIFY2(std::abs(n - 12000) < 150, qPrintable(QString::number(n)));
+        Key k = plain; k.choke = .8; const int in = kept(k); k.choke = -.8; const int out = kept(k); QVERIFY2(in > 0 && in < n - 300 && out > n + 300, qPrintable(QString("%1 %2").arg(in).arg(out)));
+        k = plain; k.edge = 1; QVERIFY(std::abs(kept(k) - n) < 300); { const QImage a = cpu.render(p, 0, {320, 180}); int grey = 0; for (int x = 85; x < 115; ++x) { const int v = qRed(a.pixel(x, 90)); grey += v > 20 && v < 235; } QVERIFY2(grey >= 2, qPrintable(QString::number(grey))); }
+        // A badly lit corner of the background, removed by the cleaning.
+        k = plain; k.softness = .6; kept(k); const int before = qRed(cpu.render(p, 0, {320, 180}).pixel(35, 35)); k.black = .6; kept(k); QVERIFY(before > 10 && qRed(cpu.render(p, 0, {320, 180}).pixel(35, 35)) < before);
+        // By the light: what is dark, what is light.
+        k = plain; k.mode = 1; k.tolerance = .4; QVERIFY(kept(k) > 0); QVERIFY(qRed(cpu.render(p, 0, {320, 180}).pixel(160, 90)) < 10 && qRed(cpu.render(p, 0, {320, 180}).pixel(300, 90)) > 245);
+        k.mode = 2; k.tolerance = .5; kept(k); QVERIFY(qRed(cpu.render(p, 0, {320, 180}).pixel(160, 90)) > 245 && qRed(cpu.render(p, 0, {320, 180}).pixel(300, 90)) < 10);
+        // The outline in black and white never goes in the film.
+        c.key = plain; cpu.setQuality(Quality::Final); const QColor f = cpu.render(p, 0, {320, 180}).pixelColor(160, 90); QVERIFY(f.red() > 180 && f.green() < 90);
+        c.key.choke = .3; c.key.edge = .2; c.key.black = .1; c.key.white = .8; c.key.mode = 1; QCOMPARE(again(p), p);
+    }
+
+    void shapes()
+    {
+        FrameRenderer r(Compositor::createCpu()); const QSize S(320, 180);
+        auto ink = [](const QImage &i) { double n = 0; for (int y = 0; y < i.height(); ++y) for (int x = 0; x < i.width(); ++x) n += qGray(i.pixel(x, y)); return n / 255; };
+        for (auto &k : shapePresets()) {
+            Project p = Project::createDefault(); p.width = 320; p.height = 180; const QString id = edit::addShape(p, k.id, 0, 100); QVERIFY(p.findClip(id)->shape);
+            QCOMPARE(again(p), p); QVERIFY2(ink(r.render(p, 12, S)) > 20, k.id); checkSane(p);
+        }
+        Project p = Project::createDefault(); p.width = 320; p.height = 180; const QString id = edit::addShape(p, "", 0, 100); Clip *c = p.findClip(id);
+        auto set = [&](auto f) { c->shape.edit(f); return ink(r.render(p, 5, S)); };
+        // The size asked for, at any scale of the clip.
+        const double a = set([](Shape &s) { s.w = .5; s.h = .5; s.colour = Qt::white; }); QVERIFY2(std::abs(a - 8100) < 20, qPrintable(QString::number(a)));
+        c->scale = 1.5; QVERIFY(std::abs(ink(r.render(p, 5, S)) - 8100 * 2.25) < 60); c->scale = 1;
+        QVERIFY(std::abs(set([](Shape &s) { s.kind = ShapeKind::Ellipse; }) - 8100 * 3.14159 / 4) < 40);
+        // Part of the outline: proportional to its length; closed ones go round.
+        const double whole = set([](Shape &s) { s.fill = ShapeFill::None; s.stroke = .02; s.strokeColour = Qt::white; }), third = set([](Shape &s) { s.to = 1 / 3.0; }); QVERIFY2(std::abs(third / whole - 1 / 3.0) < .03, qPrintable(QString::number(third / whole)));
+        const double moved = set([](Shape &s) { s.shift = .85; }); QVERIFY(std::abs(moved - third) < third * .04); QVERIFY(set([](Shape &s) { s.from = .5; s.to = .5; s.shift = 0; }) < 1);
+        // Every shape stays in its picture, also with an arrow head and an outline.
+        for (int k = 0; k <= int(ShapeKind::Free); ++k) {
+            Clip q = *c; q.shape.edit([&](Shape &s) { s = {}; s.kind = ShapeKind(k); s.stroke = .03; s.head = s.shadow = true; s.closed = false; s.round = .5; s.points = {{-1, 0}, {0, 1}, {1, -1}, {.2, .3}}; });
+            const QImage im = renderShape(q, S); QVERIFY(!im.isNull()); int edge = 0; for (int x = 0; x < im.width(); ++x) edge = std::max({edge, qAlpha(im.pixel(x, 0)), qAlpha(im.pixel(x, im.height() - 1))}); for (int y = 0; y < im.height(); ++y) edge = std::max({edge, qAlpha(im.pixel(0, y)), qAlpha(im.pixel(im.width() - 1, y))}); QVERIFY2(edge < 40, qPrintable(QString("%1 %2").arg(k).arg(edge)));
+        }
+        // Enormous or damaged values do not bring the program down.
+        { Clip q = *c; q.scale = 20; q.shape.edit([](Shape &s) { s = {}; s.w = s.h = 20; }); QVERIFY(renderShape(q, {1920, 1080}).width() < 8000); }
+        const Shape bad = shapeFromJson({{"kind", 99}, {"w", -4}, {"sides", 1e9}, {"points", QJsonArray{1, 2, 3}}}); QCOMPARE(bad.kind, ShapeKind::Rectangle); QVERIFY(bad.w > 0 && bad.sides <= 60);
+        c->curves["sW"] = {{0, .2}, {50, 1}}; QVERIFY(clipAt(*c, 50).shape->w > clipAt(*c, 0).shape->w + .7); QVERIFY(paramApplies(p, *c, *findParam("sW"))); QVERIFY(!paramApplies(p, *c, *findParam("tracking")));
+    }
+
+    void animatedTexts()
+    {
+        const QSize S(640, 360); Clip c; c.kind = ClipKind::Title; c.length = 100; c.text = QString::fromUtf8("Été, l'eau\nvive"); c.textSize = .12; c.shadow = false;
+        auto ink = [](const QImage &i) { double n = 0; for (int y = 0; y < i.height(); ++y) for (int x = 0; x < i.width(); ++x) n += qAlpha(i.pixel(x, y)); return n / 255; };
+        const double rest = ink(renderTitle(c, S)); QVERIFY(rest > 500);
+        for (auto &m : textMoves()) for (int by = 0; by < 4; ++by) {
+            Clip k = c; k.motion.by = by; k.motion.time = 1;
+            if (m.loop) { k.motion.loop = m.id; QVERIFY(!titleAtRest(k, 2, 2)); const double n = ink(renderTitle(k, S, 2, 2, 2)); QVERIFY2(n > rest * .55 && n < rest * 1.7, m.id); QVERIFY(renderTitle(k, S, 2, 2, 2) != renderTitle(k, S, 2, 2, 2.21)); continue; }
+            k.motion.in = k.motion.out = m.id;
+            QVERIFY(!titleAtRest(k, .5, 3)); QVERIFY(titleAtRest(k, 1.5, 1.5)); QVERIFY(!titleAtRest(k, 3, .5));
+            const double a = ink(renderTitle(k, S, 0, 4)), mid = ink(renderTitle(k, S, .5, 3.5)), done = ink(renderTitle(k, S, 1.5, 2.5)), z = ink(renderTitle(k, S, 3.97, .03));
+            QVERIFY2(a < rest * .12, qPrintable(QString("%1 %2 %3").arg(m.id).arg(by).arg(a / rest))); QVERIFY2(std::abs(done - rest) < rest * .02, qPrintable(QString("%1 %2 %3").arg(m.id).arg(by).arg(done / rest))); QVERIFY2(z < rest * .6, qPrintable(QString("%1 %2 %3").arg(m.id).arg(by).arg(z / rest))); QVERIFY(mid > a);
+            QCOMPARE(renderTitle(k, S, .5, 3.5).size(), renderTitle(k, S, 1.5, 2.5).size()); // nothing jumps
+        }
+        // Letter by letter or all at once, the text ends at the same place.
+        { Clip a = c, b = c; a.motion.in = b.motion.in = "fade"; a.motion.by = 0; b.motion.by = 2; a.style.tracking = b.style.tracking = .1; QVERIFY2(apart(renderTitle(a, S, 3, 1), renderTitle(b, S, 3, 1)) <= 90, "place"); const double n = ink(renderTitle(a, S, 3, 1)), m = ink(renderTitle(b, S, 3, 1)); QVERIFY(std::abs(n - m) < m * .02); }
+        for (auto &t : textPresets()) {
+            Project p = Project::createDefault(); p.width = 640; p.height = 360; const QString id = edit::addTitle(p, "Bonjour", 0, 100); applyText(*p.findClip(id), t.id); QCOMPARE(p.findClip(id)->text, QString("Bonjour")); QCOMPARE(again(p), p);
+            FrameRenderer r(Compositor::createCpu()); const QImage i = r.render(p, 50, S); double n = 0; for (int y = 0; y < 360; ++y) for (int x = 0; x < 640; ++x) n += qGray(i.pixel(x, y)); QVERIFY2(n > 60000, t.id);
+        }
+        // Cut in two, the letters neither leave nor come back in the middle.
+        Project p = Project::createDefault(); p.width = 640; p.height = 360; const QString id = edit::addTitle(p, "Bonjour", 0, 100); p.findClip(id)->motion.in = p.findClip(id)->motion.out = "rise"; FrameRenderer r(Compositor::createCpu()); const QImage was = r.render(p, 49, S);
+        QVERIFY(edit::split(p, {id}, 50)); QCOMPARE(r.render(p, 49, S), was); QCOMPARE(r.render(p, 50, S), was); QVERIFY(r.render(p, 99, S) != was);
     }
 
     void pictureSequenceExport()

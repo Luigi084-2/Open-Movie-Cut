@@ -8,7 +8,7 @@
 
 namespace omc {
 
-constexpr int kParams = 488;                     // see effects.glsl
+constexpr int kParams = 500;                     // see effects.glsl
 using Lut = std::vector<float>;                  // size^3 RGB triplets, red fastest
 
 struct SoftImage { int w = 0, h = 0; Lut px; };    // RGBA, see Soft.h
@@ -30,6 +30,10 @@ struct Item {
     int transition = -1;
     float progress = 0, dx = 0, dy = 0;
     bool adjust = false;                         // no picture of its own: a is applied to everything below
+    int blend = 0;                               // Blend
+    // Cut out by this picture; resolved by FrameRenderer::compose, a compositor never sees it.
+    int matte = 0;                               // Matte
+    std::shared_ptr<std::vector<Item>> by;
 };
 
 // What comes out: 8 or 16 bits per channel, and a last conversion of the colours.
@@ -45,6 +49,9 @@ public:
     static std::unique_ptr<Compositor> create(); // Vulkan if possible, CPU otherwise
     static std::unique_ptr<Compositor> createCpu();
     static std::unique_ptr<Compositor> createVulkan(); // null when unavailable
+protected:
+    static bool mixes(const std::vector<Item> &v) { for (auto &i : v) if (i.blend) return true; return false; }
+    static void opaque(QImage &); // the alpha was only needed by the blend modes
 };
 
 } // namespace omc

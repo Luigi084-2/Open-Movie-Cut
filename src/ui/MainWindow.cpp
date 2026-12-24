@@ -190,6 +190,7 @@ MainWindow::MainWindow() : m_play([this] { return m_doc.snapshot(); })
     connect(m_inspector, &Inspector::objectOnTrackerRequested, this, &MainWindow::objectOnTracker);
     connect(m_inspector, &Inspector::drawMaskRequested, this, [this] { m_play.pause(); m_preview->canvas()->drawMask(); });
     connect(m_preview->canvas(), &PreviewCanvas::regionDrawn, this, &MainWindow::startTracking);
+    connect(m_preview->canvas(), &PreviewCanvas::shapeDrawn, this, &MainWindow::addDrawnShape);
     connect(m_inspector, &Inspector::titleOnTrackerRequested, this, [this](const QString &clip, const QString &tracker) {
         QString id;
         m_doc.apply(tr("Add a title that follows it"), [&](Project &p) {
@@ -302,6 +303,10 @@ void MainWindow::buildActions()
     auto *title = add(tl, "title", tr("Add a title"), QKeySequence("T"), [this] { addTitle(); }, 1);
     Q_UNUSED(title);
     add(tl, "layer", tr("Add an effect layer"), QKeySequence("L"), [this] { addLayer("fx:", m_timeline->playhead(), -1); }, 2);
+    auto *shapes = tl->addMenu(theme::icon("shapes"), tr("Add a shape"));
+    add(shapes, "pen", tr("Draw it…"), QKeySequence("D"), [this] { m_play.pause(); m_preview->canvas()->drawShape(); });
+    shapes->addSeparator();
+    for (auto &k : shapePresets()) add(shapes, nullptr, styleText(k.name), {}, [this, id = QString("shape:") + k.id] { addLayer(id, m_timeline->playhead(), -1); });
     auto *dots = tl->addMenu(theme::icon("particles"), tr("Add particles"));
     for (auto &k : particlePresets()) add(dots, nullptr, effectText(k.name), {}, [this, id = QString("particles:") + k.id] { addLayer(id, m_timeline->playhead(), -1); });
     add(tl, nullptr, tr("Cross dissolve at the nearest cut"), QKeySequence("Ctrl+T"), [this] { applyEffect("transition:dissolve"); });
@@ -699,17 +704,45 @@ void MainWindow::addTitle()
     m_inspector->focusText();
 }
 
+void MainWindow::addDrawnShape(const QPolygonF &line, bool closed)
+{
+    // The timeline may be under the playhead or not: the shape is a clip of its own, above the rest.
+    QRectF b = line.boundingRect();
+    const double ratio = double(m_doc.project().width) / m_doc.project().height;
+    if (b.width() * ratio < .002) b.adjust(-.001, 0, .001, 0);
+    if (b.height() < .002) b.adjust(0, -.001, 0, .001);
+    QString id;
+    const int64_t at = m_timeline->playhead(), length = m_doc.project().toFrames(5);
+    m_doc.apply(tr("Draw a shape"), [&](Project &p) {
+        int nth = 1;
+        for (size_t i = 0; i < p.tracks.size(); ++i) if (p.tracks[i].video) for (auto &c : p.tracks[i].clips) if (c.start < at + length && c.end() > at) nth = std::max(nth, edit::nthOfTrack(p, int(i)) + 1);
+        id = edit::addShape(p, {}, at, length, nth);
+        Clip &c = *p.findClip(id);
+        c.x = b.center().x() - .5; c.y = b.center().y() - .5;
+        c.shape.edit([&](Shape &s) {
+            s.kind = ShapeKind::Free; s.closed = closed; s.w = b.width() * ratio; s.h = b.height();
+            if (!closed) { s.fill = ShapeFill::None; s.stroke = .012; s.strokeColour = QColor(0xff, 0x8a, 0x00); }
+            for (auto &q : line) s.points.push_back({(q.x() - b.center().x()) * 2 / b.width(), (q.y() - b.center().y()) * 2 / b.height()});
+        });
+    });
+    m_timeline->select({id});
+    m_inspector->setCurrentIndex(Inspector::Picture);
+}
+
 void MainWindow::addLayer(const QString &effect, qint64 at, int nth)
 {
     const QString kind = effect.section(':', 0, 0), id = effect.section(':', 1);
     QString made;
     const bool dots = kind == "particles";
-    m_doc.apply(dots ? tr("Add particles") : tr("Add an effect layer"), [&](Project &p) {
+    const bool text = kind == "text", shape = kind == "shape";
+    m_doc.apply(dots ? tr("Add particles") : text ? tr("Add a title") : shape ? tr("Add a shape") : tr("Add an effect layer"), [&](Project &p) {
         const int64_t length = p.toFrames(5);
         if (nth < 0) { // over everything that is there
             nth = 1;
             for (size_t i = 0; i < p.tracks.size(); ++i) if (p.tracks[i].video) for (auto &c : p.tracks[i].clips) if (c.start < at + length && c.end() > at) nth = std::max(nth, edit::nthOfTrack(p, int(i)) + 1);
         }
+        if (text) { made = edit::addTitle(p, tr("My title"), at, length, nth); applyText(*p.findClip(made), id); return; }
+        if (shape) { made = edit::addShape(p, id, at, length, nth); return; }
         if (dots) { made = edit::addParticles(p, id, at, length, nth); return; }
         // As long as what is under it, when that says something.
         int64_t end = at + length;
@@ -721,6 +754,7 @@ void MainWindow::addLayer(const QString &effect, qint64 at, int nth)
     m_timeline->select({made});
     m_inspector->setCurrentIndex(Inspector::Picture);
     if (const Clip *c = m_doc.project().findClip(made); c && !m_play.playing() && (m_play.position() < c->start || m_play.position() >= c->end())) m_play.seek(c->start);
+    if (text) m_inspector->focusText();
 }
 
 void MainWindow::jumpToKey(bool forward)
@@ -747,7 +781,14 @@ void MainWindow::applyEffect(const QString &effect, QString clip, bool right)
 {
     const QString kind = effect.section(':', 0, 0), id = effect.section(':', 1);
     const auto sel = m_timeline->selection();
-    if (kind == "particles") { addLayer(effect, m_timeline->playhead(), -1); return; }
+    if (kind == "particles" || kind == "shape") { addLayer(effect, m_timeline->playhead(), -1); return; }
+    if (kind == "text") { // the style of the chosen titles, or a new one
+        QStringList ids;
+        for (auto &i : clip.isEmpty() ? sel : sel.contains(clip) ? sel : QStringList{clip}) if (const Clip *c = m_doc.project().findClip(i); c && c->kind == ClipKind::Title) ids << i;
+        if (ids.isEmpty()) { addLayer(effect, m_timeline->playhead(), -1); return; }
+        m_doc.apply(tr("Text style"), [&](Project &p) { for (auto &i : ids) { Clip &c = *p.findClip(i); const double x = c.x, y = c.y; applyText(c, id); if (c.x != x || c.y != y) { c.curves.erase("x"); c.curves.erase("y"); } } });
+        return;
+    }
     if (kind == "fx") {
         const QStringList ids = clip.isEmpty() ? sel : sel.contains(clip) ? sel : QStringList{clip};
         const bool any = std::any_of(ids.begin(), ids.end(), [&](auto &i) { int t = -1; return m_doc.project().findClip(i, &t) && m_doc.project().tracks[size_t(t)].video; });

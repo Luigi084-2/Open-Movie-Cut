@@ -11,12 +11,17 @@
 namespace omc {
 namespace fx {
 
+#if defined(__GNUC__)
+#define OMC_INLINE inline __attribute__((always_inline))
+#else
+#define OMC_INLINE __forceinline
+#endif
 struct Source { const uchar *bits = nullptr; int w = 0, h = 0; qsizetype stride = 0; bool clampEdges = true, deep = false; };
 static thread_local Source t_a, t_b;
 static thread_local const float *t_params = nullptr, *t_lut = nullptr, *t_in = nullptr;
 static thread_local const SoftImage *t_soft[2] = {};
 
-static inline vec4 texel(const Source &s, int x, int y)
+static OMC_INLINE vec4 texel(const Source &s, int x, int y)
 {
     if (s.clampEdges) { x = std::clamp(x, 0, s.w - 1); y = std::clamp(y, 0, s.h - 1); }
     else if (x < 0 || y < 0 || x >= s.w || y >= s.h) return {};
@@ -30,7 +35,7 @@ static inline vec4 texel(const Source &s, int x, int y)
     vec4 v; v.x = float(p[0]) * k; v.y = float(p[1]) * k; v.z = float(p[2]) * k; v.w = float(p[3]) * k;
     return v;
 }
-static vec4 bilinear(const Source &s, float x, float y) // pixel centres at +0.5
+static OMC_INLINE vec4 bilinear(const Source &s, float x, float y) // pixel centres at +0.5
 {
     if (!s.bits) return {};
     x -= .5f; y -= .5f;
@@ -41,11 +46,11 @@ static vec4 bilinear(const Source &s, float x, float y) // pixel centres at +0.5
     if (!s.clampEdges && (i < -1 || j < -1 || i >= s.w || j >= s.h)) return {};
     return mix(mix(texel(s, i, j), texel(s, i + 1, j), x - fx), mix(texel(s, i, j + 1), texel(s, i + 1, j + 1), x - fx), y - fy);
 }
-static vec4 S(vec2 e) { return bilinear(t_a, e.x, e.y); }
+static OMC_INLINE vec4 S(vec2 e) { return bilinear(t_a, e.x, e.y); }
 static vec4 sA(vec2 u) { return bilinear(t_a, u.x * float(t_a.w), u.y * float(t_a.h)); }
 static vec4 sB(vec2 u) { return bilinear(t_b, u.x * float(t_b.w), u.y * float(t_b.h)); }
 static vec2 halfPixel() { return t_a.w ? vec2(.5f / float(t_a.w), .5f / float(t_a.h)) : vec2(); }
-static inline float P(int i) { return t_params[i]; }
+static OMC_INLINE float P(int i) { return t_params[i]; }
 static vec3 lutAt(int r, int g, int b) { const int n = int(P(23)); const float *p = t_lut + (r + n * (g + n * b)) * 3; return {p[0], p[1], p[2]}; }
 static vec4 softTexel(int k, int x, int y) { const float *p = &t_soft[k]->px[size_t(y * t_soft[k]->w + x) * 4]; return {p[0], p[1], p[2], p[3]}; }
 static vec3 inAt(int r, int g, int b) { const float *p = t_in + (r + 65 * (g + 65 * b)) * 3; return {p[0], p[1], p[2]}; }
@@ -57,26 +62,28 @@ static vec3 inAt(int r, int g, int b) { const float *p = t_in + (r + 65 * (g + 6
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-parameter"
 #endif
+namespace { // seen by this file only: the compiler may then inline what is used once
 #include "effects.glsl"
+}
 #if defined(_MSC_VER)
 #pragma warning(pop)
 #else
 #pragma GCC diagnostic pop
 #endif
 
-static void put(uchar *d, vec4 c)
+template <class T> static inline void put(T *d, vec4 c, int blend)
 {
+    constexpr float top = float(T(~T(0)));
     c = clamp(c, 0, 1);
+    if (blend) [[unlikely]] {
+        constexpr float k = 1.f / top;
+        c = clamp(blended(blend, c, vec4(float(d[0]) * k, float(d[1]) * k, float(d[2]) * k, float(d[3]) * k)), 0, 1);
+        d[0] = T(c.x * top + .5f); d[1] = T(c.y * top + .5f); d[2] = T(c.z * top + .5f); d[3] = T(c.w * top + .5f);
+        return;
+    }
     const float k = 1.f - c.w;
-    const float v[4] = {c.x * 255.f + float(d[0]) * k, c.y * 255.f + float(d[1]) * k, c.z * 255.f + float(d[2]) * k, c.w * 255.f + float(d[3]) * k};
-    for (int i = 0; i < 4; ++i) d[i] = uchar(std::min(255.f, v[i] + .5f));
-}
-static void put(quint16 *d, vec4 c)
-{
-    c = clamp(c, 0, 1);
-    const float k = 1.f - c.w;
-    const float v[4] = {c.x * 65535.f + float(d[0]) * k, c.y * 65535.f + float(d[1]) * k, c.z * 65535.f + float(d[2]) * k, c.w * 65535.f + float(d[3]) * k};
-    for (int i = 0; i < 4; ++i) d[i] = quint16(std::min(65535.f, v[i] + .5f));
+    const float v[4] = {c.x * top + float(d[0]) * k, c.y * top + float(d[1]) * k, c.z * top + float(d[2]) * k, c.w * top + float(d[3]) * k};
+    for (int i = 0; i < 4; ++i) d[i] = T(std::min(top, v[i] + .5f));
 }
 static Source source(const QImage &i, bool clampEdges) { return {i.constBits(), i.width(), i.height(), i.bytesPerLine(), clampEdges, i.depth() == 64}; }
 } // namespace fx
@@ -104,13 +111,14 @@ public:
         const auto format = deep ? QImage::Format_RGBA64_Premultiplied : QImage::Format_RGBA8888_Premultiplied;
         QImage out(size, format);
         if (out.isNull()) return out;
-        out.fill(deep ? Qt::transparent : Qt::black);
+        const bool mix = mixes(items);
+        out.fill(deep || mix ? Qt::transparent : Qt::black);
         for (auto &i : items) {
-            if (i.transition < 0) { draw(out, i.a); continue; }
+            if (i.transition < 0) { draw(out, i.a, i.blend); continue; }
             QImage a(size, format), b(size, format);
             if (a.isNull() || b.isNull()) return {};
             a.fill(Qt::transparent); b.fill(Qt::transparent);
-            draw(a, i.a); draw(b, i.b);
+            draw(a, i.a, 0); draw(b, i.b, 0);
             const fx::Source sa = fx::source(a, false), sb = fx::source(b, false);
             uchar *bits = out.bits();
             const auto stride = out.bytesPerLine();
@@ -120,10 +128,11 @@ public:
                 uchar *d = bits + y * stride;
                 for (int x = 0; x < size.width(); ++x, d += deep ? 8 : 4) {
                     const fx::vec4 c = fx::transition(i.transition, i.progress, fx::vec2((float(x) + .5f) / float(size.width()), (float(y) + .5f) / float(size.height())), fx::vec2(i.dx, i.dy), asp);
-                    if (deep) fx::put(reinterpret_cast<quint16 *>(d), c); else fx::put(d, c);
+                    if (deep) fx::put(reinterpret_cast<quint16 *>(d), c, i.blend); else fx::put(d, c, i.blend);
                 }
             });
         }
+        if (mix && !deep) opaque(out);
         if (o.view) out = applyLut(out, *o.view, true);
         return o.deep || !deep ? out : out.convertToFormat(QImage::Format_RGBA8888_Premultiplied);
     }
@@ -155,10 +164,10 @@ private:
         return t;
     }
 
-    void draw(QImage &out, const Layer &l)
+    void draw(QImage &out, const Layer &l, int blend)
     {
         if (l.image.isNull()) return;
-        if (l.params.empty()) {
+        if (l.params.empty() && !blend) {
             QPainter p(&out);
             p.setRenderHint(QPainter::SmoothPixmapTransform);
             p.setTransform(l.toOutput);
@@ -167,6 +176,7 @@ private:
             return;
         }
         std::vector<float> params = l.params;
+        if (params.empty()) params.assign(kParams, 0.f);
         std::shared_ptr<const Lut> lut;
         if (params[0] > .5f) {
             lut = baked(l);
@@ -193,11 +203,16 @@ private:
                 const float cover = std::clamp(std::min(ex, w - ex) / sx + .5f, 0.f, 1.f) * std::clamp(std::min(ey, h - ey) / sy + .5f, 0.f, 1.f);
                 if (cover <= 0) continue;
                 const fx::vec4 c = fx::shadeLayer(fx::vec2(ex, ey), fx::vec2(w, h)) * (l.opacity * cover);
-                if (deep) fx::put(reinterpret_cast<quint16 *>(d), c); else fx::put(d, c);
+                if (deep) fx::put(reinterpret_cast<quint16 *>(d), c, blend); else fx::put(d, c, blend);
             }
         });
     }
 };
+
+void Compositor::opaque(QImage &im)
+{
+    for (int y = 0; y < im.height(); ++y) { uchar *d = im.scanLine(y); for (int x = 0; x < im.width(); ++x) d[x * 4 + 3] = 255; }
+}
 
 std::unique_ptr<Compositor> Compositor::createCpu() { return std::make_unique<CpuCompositor>(); }
 

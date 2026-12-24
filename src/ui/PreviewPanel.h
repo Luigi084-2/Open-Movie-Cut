@@ -23,12 +23,14 @@ public:
     void setActor(int);          // object of the 3D scene the tools work on
     void setPlaying(bool on) { m_playing = on; update(); }
     void drawMask();             // the next clicks place the points of a mask
+    void drawShape();            // the next clicks place the points of a new shape
     bool drawing() const { return m_drawing; }
     // The next drag draws the outline of an object, in this shape. None: stop asking.
     void askRegion(MaskShape);
 signals:
     // Fractions of the picture; points of a free shape in half sizes of the rectangle, from its centre.
     void regionDrawn(const QRectF &output, const std::vector<QPointF> &points);
+    void shapeDrawn(const QPolygonF &fractions, bool closed); // of the picture
     void surfaceClicked(int surface, int part);
     void actorClicked(int actor);          // another object of the 3D scene
     void toolChanged(omc::Tool3D);
@@ -55,7 +57,11 @@ private:
     Grip m_grip = Grip::None;
     int pointUnder(QPointF) const;           // point of a drawn mask, or -1
     QTransform maskToView(const Clip &, const Mask &) const; // half sizes of the box -> widget
-    void finishMask(bool keep);
+    void finishMask(bool keep, bool closed = true);
+    QTransform shapeToView(const Clip &) const;              // half sizes of the shape -> widget
+    void dragShape(QPointF);
+    void drawHandles(QPainter &, const Clip &);
+    bool m_newShape = false;                                 // the points are those of a new shape
     int m_point = -1;
     bool m_drawing = false; std::vector<QPointF> m_drawn; QPointF m_mouse; // widget coordinates
     void resizeEvent(QResizeEvent *) override { placeTools(); }

@@ -633,6 +633,9 @@ void StudioWindow::buildProperties()
         slider(f, tr("Strength"), 0, 100, 18, 0, " %", PC(key.tolerance));
         slider(f, tr("Soft edge"), 0, 100, 8, 0, " %", PC(key.softness));
         slider(f, tr("Colour cast"), 0, 100, 70, 0, " %", PC(key.spill));
+        slider(f, tr("Tighten"), -100, 100, 0, 0, "", PC(key.choke));
+        slider(f, tr("Soften"), 0, 100, 0, 0, " %", PC(key.edge));
+        slider(f, tr("Clean the background"), 0, 95, 0, 0, " %", PC(key.black));
         f = group(tr("Colours"));
         slider(f, tr("Exposure"), -3, 3, 0, 2, "", [](const LiveSource &q) { return q.grade.exposure; }, [](LiveSource &q, double v) { q.grade.exposure = v; });
         slider(f, tr("Contrast"), -100, 100, 0, 0, "", PC(grade.contrast));

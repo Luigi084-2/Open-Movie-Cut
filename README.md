@@ -10,6 +10,10 @@
 <br><a href="../../releases">Toutes les versions / All versions</a>
 </p>
 
+![Une vidéo dans les lettres d'un titre / A video inside the letters of a title](docs/texts.png)
+
+![Formes et textes animés, dessinés sur la vidéo / Animated shapes and texts, drawn on the video](docs/shapes.png)
+
 ![Un personnage animé et un objet dans la même scène / An animated character and an object in one scene](docs/scene.png)
 
 ![La caméra virtuelle / The virtual camera](docs/camera.png)
@@ -50,11 +54,15 @@
 
 ![Les transitions / All the transitions](docs/transitions-all.png)
 
-> **Bêta 0.7.0** : utilisable, mais encore jeune. / **Beta 0.7.0**: usable, still young.
+> **Bêta 0.8.0** : utilisable, mais encore jeune. / **Beta 0.8.0**: usable, still young.
 
 ## Français
 
-**Ce que fait la 0.7.0**
+**Ce que fait la 0.8.0**
+- **Modes de fusion** (22) et **découpe par le clip du dessus** : une vidéo dans les lettres d'un titre, un effet limité à une forme
+- **Textes animés** par lettre, mot ou ligne, avec 13 styles tout prêts ; contour, dégradé, bandeau, espacements
+- **Formes** toutes prêtes ou tracées à la main, qui peuvent se dessiner à l'écran ; flèches, cadres, bulles, soulignements
+- **Fond vert précis** : nettoyage du fond et du sujet, contour resserré ou adouci, vue du détourage
 - **Personnages et scènes animés** glTF, GLB et FBX, avec leur squelette et leurs textures ; mouvements enchaînés en douceur, y compris ceux d'autres fichiers du même squelette
 - **Scènes 3D** à plusieurs objets, **caméra virtuelle** animée avec flou de profondeur, 9 mouvements tout prêts, décor et sol au choix
 - **Images clés** sur presque tous les réglages (image, couleurs, masque, effets, son), avec un panneau **Courbes** pour les déplacer et choisir leur mouvement
@@ -90,16 +98,16 @@
 - Ubuntu 24.04+, Debian 13+ : `sudo apt install ./open-movie-cut_*.deb`
 - Fedora : `sudo dnf install ./open-movie-cut-*.rpm`
 
-**Raccourcis** : Espace lecture · S couper · C ciseaux · V sélection · T titre · L calque d'effets · Alt+← / Alt+→ image clé précédente / suivante · Suppr / Maj+Suppr supprimer / refermer le trou · K suivre un objet · Ctrl+T fondu enchaîné · Ctrl+Maj+R moitié de la vitesse · Ctrl+R vitesse normale · N aimant · Ctrl+molette zoom · Alt+molette hauteur des pistes · Alt+clic un seul clip d'une paire image + son
+**Raccourcis** : Espace lecture · S couper · C ciseaux · V sélection · T titre · D dessiner une forme · L calque d'effets · Alt+← / Alt+→ image clé précédente / suivante · Suppr / Maj+Suppr supprimer / refermer le trou · K suivre un objet · Ctrl+T fondu enchaîné · Ctrl+Maj+R moitié de la vitesse · Ctrl+R vitesse normale · N aimant · Ctrl+molette zoom · Alt+molette hauteur des pistes · Alt+clic un seul clip d'une paire image + son
 
 **Prévu**
-- 0.8, compositing : incrustation avancée, formes et textes animés, modes de fusion
+- 0.9 : montages imbriqués, vitesse variable dans un clip, lecture à l'envers
 
 ## English
 
-**What 0.7.0 does**: **animated characters and scenes** (glTF, GLB, FBX, with skeletons, textures and movements blended into each other, also taken from other files), several objects in one scene, a **virtual camera** with depth of field and ready-made moves; **keyframes** on nearly every setting with a curve editor, **effect layers** (blur, glow, colour fringes, glitch, pixels, waves, old tape), **particles** (16 presets, all adjustable, able to follow an object); **generated pictures** (30 to 60 or 120 fps, smooth slow motion, with the RIFE network on Vulkan, on your own computer); clip speed from 5 to 2000 % with the pitch kept; **multicam** lined up by sound, cut live with keys 1 to 9; **cinema picture** (10 and 12 bit throughout, SDR or HDR projects, LOG cameras, EXR, DPX and image sequences, HLG, HDR10, ProRes and DNxHR export); masks, hand-drawn ones included, noise reduction, subtitles; **live studio** (scenes, screen, window and camera capture, green screen, sound mixer, streaming to several RTMP, RTMPS or SRT servers while recording); **3D objects** (STEP, IGES, BREP, STL, OBJ, PLY) ray traced into the video with 28 realistic materials, painting by click, handles on every axis, keyframes, ready-made animations and paths drawn in the picture; drag and drop import, multi-track editing (razor, trim, magnet, fades, unlimited undo), **91 transitions**, **colour grading** (wheels, LUTs, 20 styles, scopes), **object tracking** (areas of any shape; hide a number plate, attach a title or a 3D object, stabilise), **sound tools** (equaliser, compressor, gate, reverb, loudness), titles, direct manipulation in the preview, **Vulkan** rendering with CPU fallback, H.264 / H.265 / AV1 export through **NVENC, AMF, Quick Sync, VAAPI** or the CPU, projects up to **8K** and **120 fps** with automatic proxies, **compressed or lossless sound** (AAC, MP3, Opus, FLAC, ALAC, WAV, up to 32 bit / 384 kHz, bit-perfect 64-bit mixing), sound-only export, autosave and crash recovery.
+**What 0.8.0 does**: 22 **blending modes** and **mattes** (a video inside a title, an effect limited to a shape); **animated texts** by letter, word or line with 13 ready-made styles; **shapes**, ready-made or drawn by hand, that can draw themselves on screen; **precise keying** (clean plate and subject, tighter or softer edge, matte view); **animated characters and scenes** (glTF, GLB, FBX, with skeletons, textures and movements blended into each other, also taken from other files), several objects in one scene, a **virtual camera** with depth of field and ready-made moves; **keyframes** on nearly every setting with a curve editor, **effect layers** (blur, glow, colour fringes, glitch, pixels, waves, old tape), **particles** (16 presets, all adjustable, able to follow an object); **generated pictures** (30 to 60 or 120 fps, smooth slow motion, with the RIFE network on Vulkan, on your own computer); clip speed from 5 to 2000 % with the pitch kept; **multicam** lined up by sound, cut live with keys 1 to 9; **cinema picture** (10 and 12 bit throughout, SDR or HDR projects, LOG cameras, EXR, DPX and image sequences, HLG, HDR10, ProRes and DNxHR export); masks, hand-drawn ones included, noise reduction, subtitles; **live studio** (scenes, screen, window and camera capture, green screen, sound mixer, streaming to several RTMP, RTMPS or SRT servers while recording); **3D objects** (STEP, IGES, BREP, STL, OBJ, PLY) ray traced into the video with 28 realistic materials, painting by click, handles on every axis, keyframes, ready-made animations and paths drawn in the picture; drag and drop import, multi-track editing (razor, trim, magnet, fades, unlimited undo), **91 transitions**, **colour grading** (wheels, LUTs, 20 styles, scopes), **object tracking** (areas of any shape; hide a number plate, attach a title or a 3D object, stabilise), **sound tools** (equaliser, compressor, gate, reverb, loudness), titles, direct manipulation in the preview, **Vulkan** rendering with CPU fallback, H.264 / H.265 / AV1 export through **NVENC, AMF, Quick Sync, VAAPI** or the CPU, projects up to **8K** and **120 fps** with automatic proxies, **compressed or lossless sound** (AAC, MP3, Opus, FLAC, ALAC, WAV, up to 32 bit / 384 kHz, bit-perfect 64-bit mixing), sound-only export, autosave and crash recovery.
 
-**Planned**: compositing: advanced keying, animated shapes and text, blending modes (0.8).
+**Planned**: nested edits, variable speed inside a clip, reverse playback (0.9).
 
 ## Compiler / Build
 
@@ -123,7 +131,7 @@ Command line export: `open-movie-cut film.omc --export film.mp4 --encoder h264_n
 |---|---|
 | `src/core` | Project model (plain values), editing operations, undo |
 | `src/media` | FFmpeg decoding, 3D files, audio mixing, thumbnails and waveforms |
-| `src/render` | Vulkan compute compositor and CPU fallback, both built from `effects.glsl`; titles; 3D ray tracer (`trace.glsl`, on the GPU or the CPU) |
+| `src/render` | Vulkan compute compositor and CPU fallback, both built from `effects.glsl`; titles and shapes (`Drawing.cpp`); 3D ray tracer (`trace.glsl`, on the GPU or the CPU) |
 | `src/track` | Object tracking (optical flow) |
 | `src/engine` | Playback (sound card is the clock), four-stage export pipeline |
 | `src/ui` | Qt interface |

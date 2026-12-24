@@ -268,6 +268,16 @@ QString addParticles(Project &p, const QString &preset, int64_t at, int64_t leng
     return {};
 }
 
+QString addShape(Project &p, const QString &preset, int64_t at, int64_t length, int nth)
+{
+    Clip c;
+    c.id = newId(); c.kind = ClipKind::Shape; c.start = at; c.length = std::max<int64_t>(1, length);
+    c.shape.set({});
+    for (auto &k : shapePresets()) if (preset == QLatin1String(k.id)) k.apply(c, p.fps.value());
+    place(p, freeRoom(p, nth, c.start, c.length), c);
+    return c.id;
+}
+
 QString addTitle(Project &p, const QString &text, int64_t at, int64_t length, int nth)
 {
     Clip c;
@@ -382,6 +392,7 @@ bool split(Project &p, const QStringList &idsIn, int64_t f)
                 r.linkId = l;
             }
             cutHead(c, f);
+            c.motion.out.clear(); r.motion.in.clear(); // the letters do not leave at a cut
             t.clips.insert(t.clips.begin() + long(i) + 1, r);
             any = true;
             break;
@@ -602,7 +613,7 @@ bool angleAvailable(const Project &p, const Clip &c, const Angle &a, int64_t f)
 
 static void copyLook(Clip &to, const Clip &from)
 {
-    to.grade = from.grade; to.fx = from.fx; to.key = from.key; to.mask = from.mask; to.trackers = from.trackers; to.lockId = from.lockId;
+    to.grade = from.grade; to.fx = from.fx; to.key = from.key; to.mask = from.mask; to.trackers = from.trackers; to.lockId = from.lockId; to.blend = from.blend; to.matte = from.matte;
     to.x = from.x; to.y = from.y; to.scale = from.scale; to.rotation = from.rotation; to.opacity = from.opacity;
 }
 

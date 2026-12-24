@@ -46,6 +46,22 @@ const std::vector<Param> &params()
         {"pixels", QT_TRANSLATE_NOOP("Param", "Pixels"), QT_TRANSLATE_NOOP("Param", "Effects"), 0, 1, 100, " %", false, [](const Clip &c) -> double { return c.fx.pixels; }, [](Clip &c, double v) { c.fx.pixels = v; }},
         {"glitch", QT_TRANSLATE_NOOP("Param", "Glitch"), QT_TRANSLATE_NOOP("Param", "Effects"), 0, 1, 100, " %", false, [](const Clip &c) -> double { return c.fx.glitch; }, [](Clip &c, double v) { c.fx.glitch = v; }},
         {"wave", QT_TRANSLATE_NOOP("Param", "Waves"), QT_TRANSLATE_NOOP("Param", "Effects"), 0, 1, 100, " %", false, [](const Clip &c) -> double { return c.fx.wave; }, [](Clip &c, double v) { c.fx.wave = v; }},
+        {"tracking", QT_TRANSLATE_NOOP("Param", "Letter spacing"), QT_TRANSLATE_NOOP("Param", "Text"), -1, 10, 100, " %", false, [](const Clip &c) -> double { return c.style.tracking; }, [](Clip &c, double v) { c.style.tracking = v; }},
+        {"leading", QT_TRANSLATE_NOOP("Param", "Line spacing"), QT_TRANSLATE_NOOP("Param", "Text"), 0.2, 10, 100, " %", false, [](const Clip &c) -> double { return c.style.leading; }, [](Clip &c, double v) { c.style.leading = v; }},
+        {"outline", QT_TRANSLATE_NOOP("Param", "Outline"), QT_TRANSLATE_NOOP("Param", "Text"), 0, 1, 100, " %", false, [](const Clip &c) -> double { return c.style.outline; }, [](Clip &c, double v) { c.style.outline = v; }},
+        {"sW", QT_TRANSLATE_NOOP("Param", "Width"), QT_TRANSLATE_NOOP("Param", "Shape"), 0.001, 20, 100, " %", false, [](const Clip &c) -> double { return c.shape ? c.shape->w : 0; }, [](Clip &c, double v) { if (c.shape) c.shape.edit([&](Shape &s) { s.w = v; }); }},
+        {"sH", QT_TRANSLATE_NOOP("Param", "Height"), QT_TRANSLATE_NOOP("Param", "Shape"), 0.001, 20, 100, " %", false, [](const Clip &c) -> double { return c.shape ? c.shape->h : 0; }, [](Clip &c, double v) { if (c.shape) c.shape.edit([&](Shape &s) { s.h = v; }); }},
+        {"sRound", QT_TRANSLATE_NOOP("Param", "Rounded corners"), QT_TRANSLATE_NOOP("Param", "Shape"), 0, 1, 100, " %", false, [](const Clip &c) -> double { return c.shape ? c.shape->round : 0; }, [](Clip &c, double v) { if (c.shape) c.shape.edit([&](Shape &s) { s.round = v; }); }},
+        {"sInner", QT_TRANSLATE_NOOP("Param", "Points of the star"), QT_TRANSLATE_NOOP("Param", "Shape"), 0.02, 1, 100, " %", false, [](const Clip &c) -> double { return c.shape ? c.shape->inner : 0; }, [](Clip &c, double v) { if (c.shape) c.shape.edit([&](Shape &s) { s.inner = v; }); }},
+        {"sAngle", QT_TRANSLATE_NOOP("Param", "Angle of the gradient"), QT_TRANSLATE_NOOP("Param", "Shape"), -3600, 3600, 1, " °", false, [](const Clip &c) -> double { return c.shape ? c.shape->angle : 0; }, [](Clip &c, double v) { if (c.shape) c.shape.edit([&](Shape &s) { s.angle = v; }); }},
+        {"sStroke", QT_TRANSLATE_NOOP("Param", "Outline"), QT_TRANSLATE_NOOP("Param", "Shape"), 0, 1, 100, " %", false, [](const Clip &c) -> double { return c.shape ? c.shape->stroke : 0; }, [](Clip &c, double v) { if (c.shape) c.shape.edit([&](Shape &s) { s.stroke = v; }); }},
+        {"sFrom", QT_TRANSLATE_NOOP("Param", "Drawn from"), QT_TRANSLATE_NOOP("Param", "Shape"), 0, 1, 100, " %", false, [](const Clip &c) -> double { return c.shape ? c.shape->from : 0; }, [](Clip &c, double v) { if (c.shape) c.shape.edit([&](Shape &s) { s.from = v; }); }},
+        {"sTo", QT_TRANSLATE_NOOP("Param", "Drawn up to"), QT_TRANSLATE_NOOP("Param", "Shape"), 0, 1, 100, " %", false, [](const Clip &c) -> double { return c.shape ? c.shape->to : 0; }, [](Clip &c, double v) { if (c.shape) c.shape.edit([&](Shape &s) { s.to = v; }); }},
+        {"sShift", QT_TRANSLATE_NOOP("Param", "Shift along the outline"), QT_TRANSLATE_NOOP("Param", "Shape"), -100, 100, 100, " %", false, [](const Clip &c) -> double { return c.shape ? c.shape->shift : 0; }, [](Clip &c, double v) { if (c.shape) c.shape.edit([&](Shape &s) { s.shift = v; }); }},
+        {"keyChoke", QT_TRANSLATE_NOOP("Param", "Tighter outline"), QT_TRANSLATE_NOOP("Param", "Green screen"), -1, 1, 100, "", false, [](const Clip &c) -> double { return c.key.choke; }, [](Clip &c, double v) { c.key.choke = v; }},
+        {"keyEdge", QT_TRANSLATE_NOOP("Param", "Softer outline"), QT_TRANSLATE_NOOP("Param", "Green screen"), 0, 1, 100, " %", false, [](const Clip &c) -> double { return c.key.edge; }, [](Clip &c, double v) { c.key.edge = v; }},
+        {"keyBlack", QT_TRANSLATE_NOOP("Param", "Clean the background"), QT_TRANSLATE_NOOP("Param", "Green screen"), 0, 0.95, 100, " %", false, [](const Clip &c) -> double { return c.key.black; }, [](Clip &c, double v) { c.key.black = v; }},
+        {"keyWhite", QT_TRANSLATE_NOOP("Param", "Fill the subject"), QT_TRANSLATE_NOOP("Param", "Green screen"), 0.02, 1, 100, " %", false, [](const Clip &c) -> double { return c.key.white; }, [](Clip &c, double v) { c.key.white = v; }},
         {"maskX", QT_TRANSLATE_NOOP("Param", "Mask X"), QT_TRANSLATE_NOOP("Param", "Mask"), -10, 10, 100, " %", false, [](const Clip &c) -> double { return c.mask.x; }, [](Clip &c, double v) { c.mask.x = v; }},
         {"maskY", QT_TRANSLATE_NOOP("Param", "Mask Y"), QT_TRANSLATE_NOOP("Param", "Mask"), -10, 10, 100, " %", false, [](const Clip &c) -> double { return c.mask.y; }, [](Clip &c, double v) { c.mask.y = v; }},
         {"maskW", QT_TRANSLATE_NOOP("Param", "Mask width"), QT_TRANSLATE_NOOP("Param", "Mask"), 0.004, 10, 100, " %", false, [](const Clip &c) -> double { return c.mask.w; }, [](Clip &c, double v) { c.mask.w = v; }},
@@ -102,7 +118,8 @@ bool paramApplies(const Project &p, const Clip &c, const Param &k)
     if (k.audio != sound) return false;
     const QLatin1String g(k.group), id(k.id);
     if (g == QLatin1String("Particles")) return bool(c.particles);
-    if (id == QLatin1String("textSize")) return c.kind == ClipKind::Title;
+    if (g == QLatin1String("Shape")) return bool(c.shape);
+    if (id == QLatin1String("textSize") || g == QLatin1String("Text")) return c.kind == ClipKind::Title;
     if (g == QLatin1String("Green screen")) return m && c.key.on;
     if (g == QLatin1String("Mask")) return c.mask.shape != MaskShape::None;
     if (c.object && g == QLatin1String("Picture")) return id == QLatin1String("opacity"); // placed by its own keys

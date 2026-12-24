@@ -2,14 +2,13 @@
 #pragma once
 #include "ColourSpace.h"
 #include "Compositor.h"
+#include "Drawing.h"
 #include "Renderer3D.h"
 #include "media/Media.h"
 #include <QHash>
 #include <QThreadPool>
 
 namespace omc {
-
-QImage renderTitle(const Clip &, QSize frame);
 
 // Turns (project, frame number) into a picture. gather() decodes every visible
 // layer in parallel; compose() blends them. The two halves may run on two
@@ -31,6 +30,7 @@ public:
     QString backend() const { return m_comp->name(); }
 private:
     struct Dec { QString path; std::unique_ptr<VideoDecoder> dec; bool busy = false; uint64_t used = 0; };
+    Layer flat(QSize out, const std::vector<Item> &);
     Dec *acquire(const QString &path, double t);
     std::unique_ptr<Compositor> m_comp;
     std::vector<std::unique_ptr<Dec>> m_decoders;

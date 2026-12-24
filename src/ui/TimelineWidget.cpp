@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "TimelineWidget.h"
+#include "render/Drawing.h"
 #include "core/Curves.h"
 #include <set>
 #include "EffectsPanel.h"
@@ -419,7 +420,7 @@ void TimelineWidget::dragMoveEvent(QDragMoveEvent *e)
         const bool audioFx = m_dropEffect.startsWith("sound:");
         const Clip *c = h.clip;
         // Particles are a clip of their own; an effect dropped beside the clips becomes a layer.
-        const bool particles = m_dropEffect.startsWith("particles:");
+        const bool particles = m_dropEffect.startsWith("particles:") || m_dropEffect.startsWith("shape:") || (m_dropEffect.startsWith("text:") && !(c && c->kind == ClipKind::Title)); // a text gives its style to a title
         if (particles || (!c && m_dropEffect.startsWith("fx:"))) {
             const int t = trackAt(pt.y());
             const bool video = t < 0 ? pt.y() < trackTop(0) : m_doc->project().tracks[size_t(t)].video;
@@ -530,7 +531,7 @@ void TimelineWidget::drawClip(QPainter &p, const Clip &c, const Track &t, const 
 {
     const auto &pr = m_doc->project();
     const MediaItem *m = c.kind == ClipKind::Media ? pr.findMedia(c.mediaId) : nullptr;
-    const QColor base = !t.video ? audio : c.kind == ClipKind::Title ? title : c.kind == ClipKind::Adjust ? QColor(0x3b, 0x6b, 0x8f) : c.kind == ClipKind::Particles ? QColor(0x8a, 0x6a, 0x14) : c.object ? QColor(0xb0, 0x5a, 0x1e) : m && m->kind == MediaKind::Image ? image : video;
+    const QColor base = !t.video ? audio : c.kind == ClipKind::Title ? title : c.kind == ClipKind::Adjust ? QColor(0x3b, 0x6b, 0x8f) : c.kind == ClipKind::Particles ? QColor(0x8a, 0x6a, 0x14) : c.shape ? QColor(0x4a, 0x55, 0xb0) : c.object ? QColor(0xb0, 0x5a, 0x1e) : m && m->kind == MediaKind::Image ? image : video;
     const bool sel = m_selection.contains(c.id);
     p.save();
     QPainterPath shape;
@@ -575,6 +576,14 @@ void TimelineWidget::drawClip(QPainter &p, const Clip &c, const Track &t, const 
             QColor k(QRgb(c.particles->colours[size_t(i % 3)])); k.setAlpha(120 + (i * 41) % 120); p.setBrush(k); p.drawEllipse(QPointF(x, y), 1.2 + (i * 7) % 3 * .8, 1.2 + (i * 7) % 3 * .8);
         }
         p.setRenderHint(QPainter::Antialiasing, false);
+    } else if (c.shape && body.height() > 14) {
+        const omc::Shape &s = *c.shape;
+        const double k = std::min((body.height() - 14) / std::max(s.h, .05), 120 / std::max(s.w, .05));
+        omc::Shape small = s; small.stroke = 0;
+        const double x = std::max(r.left(), double(vis.left())) + 12;
+        p.setRenderHint(QPainter::Antialiasing); p.save(); p.translate(x + s.w * k / 2, body.center().y());
+        p.setPen(s.stroke > 0 ? QPen(s.strokeColour, 1.6) : QPen(Qt::NoPen)); p.setBrush(s.fill == ShapeFill::None || s.open() ? QBrush(Qt::NoBrush) : QBrush(s.colour)); p.drawPath(shapePath(small, k));
+        p.restore(); p.setRenderHint(QPainter::Antialiasing, false);
     } else if (c.kind == ClipKind::Title && body.height() > 14) {
         p.setPen(text);
         QFont f = font(); f.setBold(true); p.setFont(f);
@@ -586,14 +595,14 @@ void TimelineWidget::drawClip(QPainter &p, const Clip &c, const Track &t, const 
         const bool missing = c.kind == ClipKind::Media && !m;
         p.setPen(missing ? pink.lighter() : text);
         const double nx = std::max(r.left(), double(vis.left())) + 7;
-        QString n = c.kind == ClipKind::Title ? tr("Title") : c.kind == ClipKind::Adjust ? tr("Effect layer") : c.particles ? particleName(*c.particles) : missing ? tr("Missing media") : m->name();
+        QString n = c.kind == ClipKind::Title ? tr("Title") : c.kind == ClipKind::Adjust ? tr("Effect layer") : c.particles ? particleName(*c.particles) : c.shape ? shapeName(c.shape->kind) : missing ? tr("Missing media") : m->name();
         if (const Multicam *cam = t.video && m ? m_doc->project().findMulticam(c.camId) : nullptr) { // number of the angle
             int k = 0;
             for (auto &a : cam->angles) { const auto *f = m_doc->project().findMedia(a.mediaId); if (f && f->kind != MediaKind::Audio) ++k; if (a.mediaId == c.mediaId) break; }
             n = QString("%1 · %2").arg(k).arg(n);
         }
         if (c.speed != 1) n = QString("%1 % · %2").arg(std::round(c.speed * 1000) / 10).arg(n);
-        if (t.video ? !c.grade.neutral() || !c.fx.neutral() || !c.trackers.empty() || !c.followId.isEmpty() : !c.sound.neutral()) n.prepend(QString::fromUtf8("★ ")); // carries effects
+        if (t.video ? !c.grade.neutral() || !c.fx.neutral() || !c.trackers.empty() || !c.followId.isEmpty() || c.blend != Blend::Normal || c.matte != Matte::None || c.motion.any() : !c.sound.neutral()) n.prepend(QString::fromUtf8("★ ")); // carries effects
         p.drawText(QRectF(nx, r.top(), r.right() - nx - 4, nameH), Qt::AlignVCenter, p.fontMetrics().elidedText(n, Qt::ElideRight, int(r.right() - nx - 6)));
     }
     p.setRenderHint(QPainter::Antialiasing);

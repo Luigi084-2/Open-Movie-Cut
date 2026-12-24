@@ -94,6 +94,7 @@ private:
     QImage run(QSize size, const std::vector<Item> &items, const Finish &o)
     {
         const bool deep = o.deep || o.view; // while blending; the final conversion comes last
+        const bool mix = mixes(items);
         const VkDeviceSize pixels = VkDeviceSize(size.width()) * size.height(), outBytes = pixels * (deep ? 8 : 4), lastBytes = pixels * (o.deep ? 8 : 4), limit = g->props.limits.maxStorageBufferRange;
         // Flat list of pictures to upload, with their parameters and tables.
         std::vector<const Layer *> layers;
@@ -152,12 +153,12 @@ private:
             g->vkCmdCopyBuffer(m_cmd, m_staging.b, m_layers[i].b, 1, &cp);
             off += n;
         }
-        g->vkCmdFillBuffer(m_cmd, m_out.b, 0, outBytes, deep ? 0u : 0xff000000u); // black; in 16 bits the alpha is kept for the formats that have one
+        g->vkCmdFillBuffer(m_cmd, m_out.b, 0, outBytes, deep || mix ? 0u : 0xff000000u); // black; in 16 bits the alpha is kept for the formats that have one
         constexpr VkAccessFlags rw = VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
         barrier(VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, rw);
 
         size_t n = 0;
-        auto draw = [&](Buf &target) { // draws the next picture of the list
+        auto draw = [&](Buf &target, int blend) { // draws the next picture of the list
             const size_t i = n++;
             const Layer &l = *layers[i];
             bool inv = false;
@@ -165,17 +166,17 @@ private:
             if (!inv || l.image.isNull()) return true;
             if (!bind(g->pipeline, m_layers[i], target, m_params, m_lut)) return false;
             const Push pc{{float(t.m11()), float(t.m21()), float(t.m12()), float(t.m22())}, {float(t.dx()), float(t.dy())},
-                          {l.image.width(), l.image.height()}, {size.width(), size.height()}, l.opacity, base[i], lutBase[i], inBase[i], (l.image.depth() == 64 ? 1 : 0) | (deep ? 2 : 0)};
+                          {l.image.width(), l.image.height()}, {size.width(), size.height()}, l.opacity, base[i], lutBase[i], inBase[i], (l.image.depth() == 64 ? 1 : 0) | (deep ? 2 : 0) | blend << 8};
             dispatch(size, &pc, sizeof pc);
             return true;
         };
         for (auto &item : items) {
-            if (item.transition < 0) { if (!draw(m_out)) return {}; continue; }
+            if (item.transition < 0) { if (!draw(m_out, item.blend)) return {}; continue; }
             g->vkCmdFillBuffer(m_cmd, m_sideA.b, 0, outBytes, 0);
             g->vkCmdFillBuffer(m_cmd, m_sideB.b, 0, outBytes, 0);
             barrier(VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, rw);
-            if (!draw(m_sideA) || !draw(m_sideB) || !bind(g->transition, m_sideA, m_out, m_sideB, m_lut)) return {};
-            const PushTransition pt{{size.width(), size.height()}, {item.dx, item.dy}, item.transition, item.progress, deep};
+            if (!draw(m_sideA, 0) || !draw(m_sideB, 0) || !bind(g->transition, m_sideA, m_out, m_sideB, m_lut)) return {};
+            const PushTransition pt{{size.width(), size.height()}, {item.dx, item.dy}, item.transition, item.progress, int32_t(deep) | item.blend << 8};
             dispatch(size, &pt, sizeof pt);
         }
         if (o.view) {
@@ -206,6 +207,7 @@ private:
         }
         QImage out(size, o.deep ? QImage::Format_RGBA64_Premultiplied : QImage::Format_RGBA8888_Premultiplied);
         if (!out.isNull()) std::memcpy(out.bits(), m_read.map, lastBytes);
+        if (mix && !deep && !out.isNull()) opaque(out);
         return out;
     }
 

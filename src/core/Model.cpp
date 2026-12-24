@@ -11,7 +11,7 @@
 
 namespace omc {
 
-static constexpr int kFormatVersion = 8;
+static constexpr int kFormatVersion = 9;
 
 QString newId() { return QUuid::createUuid().toString(QUuid::Id128); }
 
@@ -120,11 +120,16 @@ static QJsonObject clipToJson(const Clip &c)
     if (!c.followId.isEmpty()) { o["follow"] = c.followId; o["followScale"] = c.followScale; o["followRotation"] = c.followRotation; }
     if (!c.lockId.isEmpty()) o["lock"] = c.lockId;
     if (c.object) o["object"] = toJson(*c.object);
-    if (c.kind == ClipKind::Adjust) o["type"] = "effects";
+    if (c.blend != Blend::Normal) o["blend"] = blendDefs()[size_t(c.blend)].id;
+    if (c.matte != Matte::None) o["matte"] = int(c.matte);
+    if (c.shape) { o["type"] = "shape"; o["shape"] = toJson(*c.shape); }
+    else if (c.kind == ClipKind::Adjust) o["type"] = "effects";
     else if (c.kind == ClipKind::Particles) { o["type"] = "particles"; if (c.particles) o["particles"] = toJson(*c.particles); }
     else if (c.kind == ClipKind::Title) {
         o["type"] = "title"; o["text"] = c.text; o["font"] = c.font; o["textSize"] = c.textSize;
         o["color"] = c.color.name(QColor::HexArgb); o["bold"] = c.bold; o["shadow"] = c.shadow;
+        if (!(c.style == TextStyle())) o["style"] = toJson(c.style);
+        if (!(c.motion == TextMotion())) o["motion"] = toJson(c.motion);
     } else { o["type"] = "media"; o["media"] = c.mediaId; }
     return o;
 }
@@ -136,8 +141,13 @@ static Clip clipFromJson(const QJsonObject &o)
     c.id = o["id"].toString(); if (c.id.isEmpty()) c.id = newId();
     c.linkId = o["link"].toString();
     const QString type = o["type"].toString();
-    c.kind = type == "title" ? ClipKind::Title : type == "effects" ? ClipKind::Adjust : type == "particles" ? ClipKind::Particles : ClipKind::Media;
+    c.kind = type == "title" ? ClipKind::Title : type == "effects" ? ClipKind::Adjust : type == "particles" ? ClipKind::Particles : type == "shape" ? ClipKind::Shape : ClipKind::Media;
     if (c.kind == ClipKind::Particles) c.particles.set(particlesFromJson(o["particles"].toObject()));
+    if (c.kind == ClipKind::Shape) c.shape.set(shapeFromJson(o["shape"].toObject()));
+    if (o.contains("style")) c.style = textStyleFromJson(o["style"].toObject());
+    if (o.contains("motion")) c.motion = textMotionFromJson(o["motion"].toObject());
+    for (auto &b : blendDefs()) if (o["blend"].toString() == QLatin1String(b.id)) c.blend = b.mode;
+    c.matte = Matte(std::clamp(o["matte"].toInt(), 0, 4));
     if (o.contains("fx")) c.fx = fxFromJson(o["fx"].toObject());
     const auto curves = o["curves"].toObject();
     for (auto i = curves.begin(); i != curves.end(); ++i) {

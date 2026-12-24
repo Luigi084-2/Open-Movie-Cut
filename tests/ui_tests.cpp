@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Drives the real main window with simulated mouse, keyboard and drops.
 // OMC_SHOTS=folder also saves screenshots (used for the README).
+#include "core/Edit.h"
 #include "media/Media.h"
 #include "render/Layout.h"
 #include "ui/EffectsPanel.h"
@@ -27,7 +28,9 @@
 #include <QMouseEvent>
 #include <QProcess>
 #include <QPushButton>
+#include <QScrollArea>
 #include <QScrollBar>
+#include <QStackedWidget>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTemporaryDir>
@@ -413,6 +416,82 @@ private slots:
         QTest::qWait(3500);
         shot("particles");
         while (doc->undoStack()->index() > steps) doc->undoStack()->undo();
+    }
+
+    void compositing()
+    {
+        auto *in = w->findChild<Inspector *>(); auto *fx = w->findChild<EffectsPanel *>(); auto *canvas = w->findChild<PreviewCanvas *>();
+        const int steps = doc->undoStack()->index();
+        auto at = [&](double px, double py) {
+            const QSizeF s = QSizeF(1280, 720).scaled(QSizeF(canvas->size()) - QSizeF(16, 16), Qt::KeepAspectRatio);
+            return QPoint(int(std::lround((canvas->width() - s.width()) / 2 + px / 1280 * s.width())), int(std::lround((canvas->height() - s.height()) / 2 + py / 720 * s.height())));
+        };
+        auto pull = [&](QPoint a, QPoint b) { QTest::mousePress(canvas, Qt::LeftButton, {}, a); for (int i = 1; i <= 4; ++i) { const QPoint q = a + (b - a) * i / 4; QMouseEvent m(QEvent::MouseMove, q, canvas->mapToGlobal(q), Qt::NoButton, Qt::LeftButton, {}); QApplication::sendEvent(canvas, &m); } QTest::mouseRelease(canvas, Qt::LeftButton, {}, b); };
+        auto go = [&](int64_t f) { QTest::mouseClick(vp, Qt::LeftButton, {}, {x(f), 10}); QCOMPARE(tl->playhead(), f); };
+        auto chosen = [&] { return doc->project().findClip(tl->selection().value(0)); };
+        auto combo = [&](const QString &with, int data) { for (auto *b : in->findChildren<QComboBox *>()) if (const int i = b->findText(with); i >= 0 && b->isVisibleTo(in)) { b->setCurrentIndex(data < 0 ? i : data); emit b->activated(b->currentIndex()); return true; } return false; };
+        for (auto *d : w->findChildren<QDockWidget *>()) if (d->objectName() == "effects") d->raise();
+        // A shape: pulled by its handles, turned.
+        go(30); tl->select({}); fx->setCurrentIndex(EffectsPanel::Shapes);
+        emit fx->applyRequested("shape:rect");
+        QVERIFY(chosen() && chosen()->shape); QCOMPARE(chosen()->start, 30);
+        const double was = chosen()->shape->w, half = was * 360; // .6 of the height: 432 pixels wide
+        QTest::qWait(300);
+        pull(at(640 + half, 360), at(640 + half + 100, 360)); QVERIFY2(std::abs(chosen()->shape->w - (half + 100) / 360) < .02, qPrintable(QString::number(chosen()->shape->w))); QCOMPARE(chosen()->x, 0.0);
+        pull(at(640, 360 + .17 * 720), at(640, 360 + .25 * 720)); QVERIFY(std::abs(chosen()->shape->h - .5) < .02);
+        pull(at(640, 300), at(740, 330)); QVERIFY(std::abs(chosen()->x - 100 / 1280.) < .01); // the shape itself moves
+        doc->undoStack()->undo();
+        { const QSizeF s = QSizeF(1280, 720).scaled(QSizeF(canvas->size()) - QSizeF(16, 16), Qt::KeepAspectRatio); const QPoint top = at(640, 180) - QPoint(0, 26); pull(top, at(640, 360) + QPoint(int(s.height() / 3), 0)); QVERIFY2(std::abs(chosen()->rotation - 90) < 1, qPrintable(QString::number(chosen()->rotation))); }
+        QVERIFY(combo(styleText("Multiply"), -1)); QCOMPARE(int(chosen()->blend), int(Blend::Multiply));
+        // Drawn by hand: closed by its first point, then one point pulled.
+        go(30); tl->select({}); canvas->drawShape(); QVERIFY(canvas->drawing());
+        for (QPoint q : {at(300, 200), at(500, 180), at(520, 400), at(280, 420), at(300, 200)}) QTest::mouseClick(canvas, Qt::LeftButton, {}, q);
+        QVERIFY(!canvas->drawing()); QVERIFY(chosen() && chosen()->shape && chosen()->shape->kind == ShapeKind::Free); QCOMPARE(int(chosen()->shape->points.size()), 4); QVERIFY(chosen()->shape->closed);
+        const QPointF p2 = chosen()->shape->points[2]; pull(at(520, 400), at(600, 450)); QVERIFY(chosen()->shape->points[2].x() > p2.x() + .5); QTest::mouseClick(canvas, Qt::RightButton, {}, at(600, 450)); QCOMPARE(int(chosen()->shape->points.size()), 3);
+        // An open line, ended by a double-click.
+        go(30); tl->select({}); canvas->drawShape(); QTest::mouseClick(canvas, Qt::LeftButton, {}, at(200, 600)); QTest::mouseClick(canvas, Qt::LeftButton, {}, at(600, 500)); QTest::mouseClick(canvas, Qt::LeftButton, {}, at(1000, 600)); QTest::mouseDClick(canvas, Qt::LeftButton, {}, at(1000, 600));
+        QVERIFY(chosen() && chosen()->shape && !chosen()->shape->closed); QCOMPARE(int(chosen()->shape->points.size()), 3); QVERIFY(chosen()->shape->stroke > 0);
+        while (doc->undoStack()->index() > steps) doc->undoStack()->undo();
+        // The film inside the letters of a title, which itself comes from the panel.
+        const Clip film = track("V1").clips[0];
+        go(film.start + 40); tl->select({}); fx->setCurrentIndex(EffectsPanel::Texts);
+        emit fx->applyRequested("text:pop"); const QString title = tl->selection().value(0); QCOMPARE(chosen()->motion.in, QString("pop"));
+        emit fx->applyRequested("text:gold"); QCOMPARE(tl->selection().value(0), title); QCOMPARE(chosen()->motion.in, QString("zoom")); QVERIFY(chosen()->style.gradient); // same title, another style
+        doc->apply("test", [&](Project &p) { Clip *c = p.findClip(title); c->text = "OPEN MOVIE\nCUT"; c->textSize = .27; });
+        for (auto *s : in->findChildren<QScrollArea *>()) s->verticalScrollBar()->setValue(0);
+        QCOMPARE(int(edit::nthOfTrack(doc->project(), [&] { int t; doc->project().findClip(title, &t); return t; }())), 2); // above the title that is already there
+        // Every kind of page exists in the panel, each with its tiles.
+        for (int i = 0; i < 7; ++i) { fx->setCurrentIndex(i); QVERIFY(fx->findChild<QStackedWidget *>()->currentWidget()->findChild<QListWidget *>()->count() > 5); }
+        // Dropped from the panel onto an empty place, and onto a title.
+        { fx->setCurrentIndex(EffectsPanel::Shapes); auto *m = new QMimeData; m->setData(kEffectMime, "shape:star"); drop(vp, m, {x(film.start + 10), y("V1") - 62 * 3}); QVERIFY(chosen()->shape); QCOMPARE(int(chosen()->shape->kind), int(ShapeKind::Star)); doc->undoStack()->undo(); }
+        while (doc->undoStack()->index() > steps) doc->undoStack()->undo();
+        // A film of its own, with everything: the video seen through the letters, over a gradient.
+        QString cut, ring;
+        doc->apply("demo", [&](Project &p) {
+            const Clip seen = film;
+            for (auto &t : p.tracks) t.clips.clear();
+            const int64_t n = 150;
+            edit::addShape(p, "back", 0, n, 0);
+            Clip v = seen; v.id = cut = newId(); v.linkId.clear(); v.start = 0; v.in = 0; v.length = std::min(n, v.length); v.in_ = v.out_ = {}; v.fadeIn = v.fadeOut = 0; v.trackers.clear(); v.curves.clear(); v.matte = Matte::Alpha; v.scale = 1.05;
+            while (edit::nthOfTrack(p, 0) < 4) edit::addTrack(p, true);
+            for (size_t t = 0; t < p.tracks.size(); ++t) if (p.tracks[t].video && edit::nthOfTrack(p, int(t)) == 1) p.tracks[t].clips = {v};
+            Clip &c = *p.findClip(edit::addTitle(p, "OPEN MOVIE\nCUT", 0, v.length, 2)); c.textSize = .27; c.shadow = false; c.style.leading = .82; c.y = -.06; c.motion.in = "rise";
+            Clip &u = *p.findClip(edit::addShape(p, "underline", 12, n - 12, 3)); u.y = .3;
+            Clip &k = *p.findClip(edit::addTitle(p, QString::fromUtf8("La vidéo dans les lettres"), 12, n - 12, 4)); applyText(k, "cinema"); k.y = .4; k.motion.time = .7;
+        });
+        tl->select({cut}); go(40); fx->setCurrentIndex(EffectsPanel::Texts); QTest::qWait(2500); shot("texts");
+        doc->undoStack()->undo();
+        doc->apply("demo", [&](Project &p) {
+            for (auto &t : p.tracks) if (t.video) std::erase_if(t.clips, [&](auto &c) { return c.kind == ClipKind::Title; });
+            const int64_t n = 90, s = film.start;
+            { Clip &c = *p.findClip(edit::addShape(p, "circle", s, n, 1)); ring = c.id; c.x = -.188; c.y = -.058; c.shape.edit([](Shape &k) { k.w = .42; k.h = .3; }); }
+            { Clip &c = *p.findClip(edit::addShape(p, "arrow", s + 8, n, 2)); c.x = .16; c.y = -.2; c.rotation = 160; c.shape.edit([](Shape &k) { k.w = .5; }); }
+            { Clip &c = *p.findClip(edit::addTitle(p, QString::fromUtf8("Regardez ici !"), s + 12, n, 3)); applyText(c, "viral"); c.textSize = .085; c.x = .3; c.y = -.34; }
+            { Clip &c = *p.findClip(edit::addTitle(p, QString::fromUtf8("Luigi Laplace\nOpen-Movie-Cut"), s, n, 4)); applyText(c, "lower"); }
+        });
+        tl->select({ring}); go(film.start + 24); fx->setCurrentIndex(EffectsPanel::Shapes); QTest::qWait(2500); shot("shapes");
+        while (doc->undoStack()->index() > steps) doc->undoStack()->undo();
+        QTest::qWait(200);
     }
 
     void slowMotion()

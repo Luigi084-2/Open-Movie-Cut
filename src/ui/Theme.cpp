@@ -82,6 +82,8 @@ QIcon icon(const char *name)
     static const QHash<QString, const char *> paths = {
         {"import", "<path d='M4 7V5a1 1 0 0 1 1-1h5l2 3h7a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z'/><path d='M12 10v6M9 13l3 3 3-3'/>"},
         {"title", "<path d='M5 7V5h14v2M12 5v14M9 19h6'/>"},
+        {"shapes", "<path d='M3 13h8v8H3z'/><circle cx='16.5' cy='16.5' r='4.5'/><path d='M12 2.500l4.500 7.500h-9z'/>"},
+        {"pen", "<path d='M4 20l1.500-6L16 3.500l4.500 4.500L10 18.500zM13.500 6l4.500 4.500'/>"},
         {"undo", "<path d='M8 5L4 9l4 4M4 9h10a5 5 0 0 1 0 10h-4'/>"},
         {"redo", "<path d='M16 5l4 4-4 4M20 9H10a5 5 0 0 0 0 10h4'/>"},
         {"select", "<path d='M6 3l12 9-5.5 1L10 19z'/>"},

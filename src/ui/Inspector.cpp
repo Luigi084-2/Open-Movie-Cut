@@ -148,6 +148,131 @@ ValueSlider *Inspector::slider(QFormLayout *f, bool audio, const QString &name, 
     return s;
 }
 
+QCheckBox *Inspector::check(QFormLayout *f, const QString &name, std::function<bool(const Clip &)> get, std::function<void(Clip &, bool)> set)
+{
+    auto *b = new QCheckBox(name);
+    f->addRow(b);
+    connect(b, &QCheckBox::toggled, this, [this, name, set](bool on) { change(name, false, true, [&](Clip &c, auto &) { set(c, on); }); });
+    m_loaders.push_back([b, get](const Clip &c) { b->setChecked(get(c)); });
+    return b;
+}
+
+QPushButton *Inspector::colour(QFormLayout *f, const QString &name, std::function<QColor(const Clip &)> get, std::function<void(Clip &, QColor)> set)
+{
+    auto *b = new QPushButton;
+    f->addRow(name, b);
+    connect(b, &QPushButton::clicked, this, [this, name, get, set] {
+        const Clip *c = m_doc->project().findClip(m_video);
+        if (!c) return;
+        const QColor x = QColorDialog::getColor(get(*c), this, name, QColorDialog::ShowAlphaChannel);
+        if (x.isValid()) change(name, false, true, [&](Clip &k, auto &) { set(k, x); });
+    });
+    m_loaders.push_back([b, get](const Clip &c) { QPixmap px(40, 16); px.fill(get(c)); b->setIcon(px); b->setIconSize(px.size()); });
+    return b;
+}
+
+QComboBox *Inspector::choice(QFormLayout *f, const QString &name, const QStringList &items, std::function<int(const Clip &)> get, std::function<void(Clip &, int)> set)
+{
+    auto *b = new QComboBox;
+    b->addItems(items); b->setMinimumContentsLength(8); b->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    f->addRow(name, b);
+    connect(b, &QComboBox::activated, this, [this, name, set](int i) { change(name, false, true, [&](Clip &c, auto &) { set(c, i); }); });
+    m_loaders.push_back([b, get](const Clip &c) { b->setCurrentIndex(get(c)); });
+    return b;
+}
+
+void Inspector::only(QFormLayout *f, std::function<bool(const Clip &)> shown) { m_rows.push_back({f, f->rowCount() - 1, std::move(shown)}); }
+
+void Inspector::buildText()
+{
+    auto *v = m_picturePage;
+    QFormLayout *f;
+    const auto text = [](const Clip &c) { return c.kind == ClipKind::Title; };
+    m_lookGroup = group(v, tr("Look of the text"), f); m_lookForm = f;
+    m_textPreset = new QComboBox;
+    m_textPreset->addItem(tr("Ready-made style…"));
+    for (auto &t : textPresets()) m_textPreset->addItem(styleText(t.name), t.id);
+    f->addRow(m_textPreset);
+    connect(m_textPreset, &QComboBox::activated, this, [this, text](int i) { if (i > 0) change(tr("Text style"), false, true, [&](Clip &c, auto &) { if (text(c)) applyText(c, m_textPreset->itemData(i).toString()); }); load(); });
+#define S(field, k) [](const Clip &c) { return c.style.field * k; }, [](Clip &c, double x) { c.style.field = x / k; }
+#define V(field) [](const Clip &c) { return c.style.field; }, [](Clip &c, auto x) { c.style.field = x; }
+    choice(f, tr("Alignment"), {tr("Left"), tr("Centre"), tr("Right")}, V(align));
+    check(f, tr("Italic"), V(italic));
+    slider(f, false, tr("Letter spacing"), -20, 200, 0, 0, " %", S(tracking, 100.0), "tracking");
+    slider(f, false, tr("Line spacing"), 50, 250, 100, 0, " %", S(leading, 100.0), "leading");
+    slider(f, false, tr("Outline"), 0, 30, 0, 1, " %", S(outline, 100.0), "outline");
+    colour(f, tr("Outline colour"), V(outlineColour)); only(f, [](const Clip &c) { return c.style.outline > 0 || c.curves.count("outline"); });
+    check(f, tr("Gradient"), V(gradient));
+    const auto gradient = [](const Clip &c) { return c.style.gradient; };
+    colour(f, tr("Second colour"), V(colour2)); only(f, gradient);
+    slider(f, false, tr("Angle"), 0, 360, 90, 0, " °", S(angle, 1.0)); only(f, gradient);
+    check(f, tr("Banner behind the text"), V(box));
+    const auto box = [](const Clip &c) { return c.style.box; };
+    colour(f, tr("Banner colour"), V(boxColour)); only(f, box);
+    slider(f, false, tr("Margin"), 0, 200, 35, 0, " %", S(boxPad, 100.0)); only(f, box);
+    slider(f, false, tr("Rounded corners"), 0, 100, 20, 0, " %", S(boxRound, 100.0)); only(f, box);
+#undef S
+#undef V
+    m_motionGroup = group(v, tr("Movement of the text"), f);
+    auto moves = [&](const QString &name, bool loop, QString TextMotion::*field) {
+        QStringList names{tr("None")}, ids{""};
+        for (auto &m : textMoves()) if (m.loop == loop) { names << styleText(m.name); ids << m.id; }
+        choice(f, name, names, [=](const Clip &c) { return int(std::max<qsizetype>(0, ids.indexOf(c.motion.*field))); }, [=](Clip &c, int i) { c.motion.*field = ids[i]; });
+    };
+    moves(tr("Coming in"), false, &TextMotion::in); moves(tr("Going out"), false, &TextMotion::out); moves(tr("All along"), true, &TextMotion::loop);
+    const auto any = [](const Clip &c) { return c.motion.any(); };
+    choice(f, tr("Piece by piece"), {tr("Letter by letter"), tr("Word by word"), tr("Line by line"), tr("All together")}, [](const Clip &c) { return c.motion.by; }, [](Clip &c, int i) { c.motion.by = i; }); only(f, any);
+    slider(f, false, tr("Duration"), .1, 10, 1, 1, " s", [](const Clip &c) { return c.motion.time; }, [](Clip &c, double x) { c.motion.time = x; }); only(f, [](const Clip &c) { return !c.motion.in.isEmpty() || !c.motion.out.isEmpty(); });
+    slider(f, false, tr("Strength"), 0, 100, 50, 0, " %", [](const Clip &c) { return c.motion.strength * 100; }, [](Clip &c, double x) { c.motion.strength = x / 100; }); only(f, [](const Clip &c) { return !c.motion.loop.isEmpty(); });
+}
+
+void Inspector::buildShape()
+{
+    auto *v = m_picturePage;
+    QFormLayout *f;
+    m_shapeGroup = group(v, tr("Shape"), f); m_shapeForm = f;
+#define S(field, k) [](const Clip &c) { return (c.shape ? c.shape->field : Shape().field) * k; }, [](Clip &c, double x) { if (c.shape) c.shape.edit([&](Shape &s) { s.field = x / k; }); }
+#define V(field) [](const Clip &c) { return c.shape ? c.shape->field : Shape().field; }, [](Clip &c, auto x) { if (c.shape) c.shape.edit([&](Shape &s) { s.field = x; }); }
+#define ONLY(test) only(f, [](const Clip &c) { if (!c.shape) return false; const Shape &s = *c.shape; return test; })
+    QStringList kinds;
+    for (int i = 0; i <= int(ShapeKind::Free); ++i) kinds << shapeName(ShapeKind(i));
+    auto *kind = choice(f, tr("Kind"), kinds, [](const Clip &c) { return c.shape ? int(c.shape->kind) : 0; }, [](Clip &c, int i) {
+        if (!c.shape) return;
+        c.shape.edit([&](Shape &s) {
+            s.kind = ShapeKind(i);
+            if (s.kind == ShapeKind::Free && s.points.size() < 2) s.points = {{-1, 1}, {-1, -1}, {1, -1}, {1, 1}};
+            if (s.open() && s.stroke <= 0) s.stroke = .012;
+            if (!s.open() && s.fill == ShapeFill::None && s.stroke <= 0) s.fill = ShapeFill::Plain;
+            if (s.kind != ShapeKind::Line && s.h < .01) s.h = s.w * .6;
+        });
+    });
+    Q_UNUSED(kind);
+    slider(f, false, tr("Width"), .5, 250, 40, 1, " %", S(w, 100.0), "sW");
+    slider(f, false, tr("Height"), .5, 250, 40, 1, " %", S(h, 100.0), "sH"); ONLY(s.kind != ShapeKind::Line);
+    slider(f, false, tr("Rounded corners"), 0, 100, 0, 0, " %", S(round, 100.0), "sRound"); ONLY(s.kind == ShapeKind::Rectangle || s.kind == ShapeKind::Polygon || s.kind == ShapeKind::Star || s.kind == ShapeKind::Bubble);
+    slider(f, false, tr("Number of sides"), 3, 24, 5, 0, "", [](const Clip &c) { return double(c.shape ? c.shape->sides : 5); }, [](Clip &c, double x) { if (c.shape) c.shape.edit([&](Shape &s) { s.sides = int(std::lround(x)); }); }); ONLY(s.kind == ShapeKind::Polygon || s.kind == ShapeKind::Star);
+    slider(f, false, tr("Points of the star"), 5, 100, 45, 0, " %", S(inner, 100.0), "sInner"); ONLY(s.kind == ShapeKind::Star);
+    check(f, tr("Curved line"), V(curved)); ONLY(s.kind == ShapeKind::Free);
+    check(f, tr("Closed line"), V(closed)); ONLY(s.kind == ShapeKind::Free);
+    choice(f, tr("Filling"), {tr("None"), tr("One colour"), tr("Gradient"), tr("Round gradient")}, [](const Clip &c) { return c.shape ? int(c.shape->fill) : 0; }, [](Clip &c, int i) { if (c.shape) c.shape.edit([&](Shape &s) { s.fill = ShapeFill(i); if (!i && s.stroke <= 0) s.stroke = .012; }); }); ONLY(!s.open());
+    colour(f, tr("Colour"), V(colour)); ONLY(!s.open() && s.fill != ShapeFill::None);
+    colour(f, tr("Second colour"), V(colour2)); ONLY(!s.open() && int(s.fill) > 1);
+    slider(f, false, tr("Angle"), 0, 360, 90, 0, " °", S(angle, 1.0), "sAngle"); ONLY(!s.open() && s.fill == ShapeFill::Linear);
+    slider(f, false, tr("Outline"), 0, 20, 0, 1, " %", S(stroke, 100.0), "sStroke");
+    const char *line = "sStroke";
+    auto lined = [line](const Clip &c) { return c.shape && (c.shape->stroke > 0 || c.curves.count(line)); };
+    colour(f, tr("Outline colour"), V(strokeColour)); only(f, lined);
+    slider(f, false, tr("Dashes"), 0, 20, 0, 1, "", S(dash, 1.0)); only(f, lined);
+    slider(f, false, tr("Drawn from"), 0, 100, 0, 0, " %", S(from, 100.0), "sFrom"); only(f, lined);
+    slider(f, false, tr("Drawn up to"), 0, 100, 100, 0, " %", S(to, 100.0), "sTo"); only(f, lined);
+    slider(f, false, tr("Shift along the outline"), -100, 100, 0, 0, " %", S(shift, 100.0), "sShift"); only(f, lined);
+    check(f, tr("Arrow head"), V(head)); ONLY(s.open());
+    check(f, tr("Shadow"), V(shadow));
+#undef S
+#undef V
+#undef ONLY
+}
+
 Inspector::Inspector(Document *d, QWidget *parent) : QTabWidget(parent), m_doc(d)
 {
     setDocumentMode(true);
@@ -192,6 +317,8 @@ void Inspector::buildPicture()
         if (x.isValid()) change(tr("Colour"), false, false, [&](Clip &k, auto &) { k.color = x; });
     });
 
+    buildText(); buildShape();
+
     m_pictureGroup = group(v, tr("Picture"), f);
     m_pictureForm = f;
     f->addRow(tr("Opacity"), keyed(spin(false, 0, 100, 5, 0, " %", tr("Opacity"), [](auto &c, auto &) { return c.opacity * 100; }, [](Clip &c, auto &, double x) { c.opacity = x / 100; }), "opacity"));
@@ -199,9 +326,22 @@ void Inspector::buildPicture()
     f->addRow(tr("Position X"), keyed(spin(false, -20000, 20000, 10, 0, " px", tr("Position X"), [](auto &c, auto &p) { return c.x * p.width; }, [](Clip &c, auto &p, double x) { c.x = x / p.width; }), "x"));
     f->addRow(tr("Position Y"), keyed(spin(false, -20000, 20000, 10, 0, " px", tr("Position Y"), [](auto &c, auto &p) { return c.y * p.height; }, [](Clip &c, auto &p, double x) { c.y = x / p.height; }), "y"));
     f->addRow(tr("Rotation"), keyed(spin(false, -3600, 3600, 1, 1, " °", tr("Rotation"), [](auto &c, auto &) { return c.rotation; }, [](Clip &c, auto &, double x) { c.rotation = x; }), "rotation"));
+    m_blend = new QComboBox;
+    const char *kind = nullptr;
+    for (auto &b : blendDefs()) { if (kind && qstrcmp(kind, b.group)) m_blend->insertSeparator(m_blend->count()); kind = b.group; m_blend->addItem(styleText(b.name), int(b.mode)); }
+    m_blend->setMaxVisibleItems(30);
+    m_blend->setToolTip(tr("How the picture mixes with what is below. Screen and Add: fire, smoke, light on black. Multiply: paper, shadows."));
+    f->addRow(tr("Blending"), m_blend);
+    connect(m_blend, &QComboBox::activated, this, [this] { change(tr("Blending"), false, true, [&](Clip &c, auto &) { c.blend = Blend(m_blend->currentData().toInt()); }); });
+    m_matte = new QComboBox;
+    m_matte->addItems({tr("Nothing"), tr("Shape of the clip above"), tr("Outside the clip above"), tr("Light of the clip above"), tr("Dark of the clip above")});
+    m_matte->setMinimumContentsLength(8); m_matte->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    m_matte->setToolTip(tr("The clip on the track just above becomes a stencil and is not shown itself: a video inside a title, for example."));
+    f->addRow(tr("Cut out by"), m_matte);
+    connect(m_matte, &QComboBox::activated, this, [this](int i) { change(tr("Cut out by"), false, true, [&](Clip &c, auto &) { c.matte = Matte(i); }); });
     auto *reset = new QPushButton(tr("Reset picture"));
     f->addRow(reset);
-    connect(reset, &QPushButton::clicked, this, [this] { change(tr("Reset picture"), false, true, [](Clip &c, auto &) { for (auto *k : {"x", "y", "rotation", "scale", "opacity"}) c.curves.erase(k); c.x = c.y = c.rotation = 0; c.scale = c.opacity = 1; }); });
+    connect(reset, &QPushButton::clicked, this, [this] { change(tr("Reset picture"), false, true, [](Clip &c, auto &) { for (auto *k : {"x", "y", "rotation", "scale", "opacity"}) c.curves.erase(k); c.x = c.y = c.rotation = 0; c.scale = c.opacity = 1; c.blend = Blend::Normal; c.matte = Matte::None; }); });
 
     m_particleGroup = group(v, tr("Particles"), f);
     m_particleKind = new QComboBox;
@@ -401,10 +541,17 @@ void Inspector::buildColour()
     connect(m_maskFollow, &QComboBox::activated, this, [this] { change(tr("Mask"), false, false, [&](Clip &c, auto &) { c.mask.followId = m_maskFollow->currentData().toString(); }); });
     group(v, tr("Green screen"), f);
     m_key = new QCheckBox(tr("Remove the background")); m_keyColour = new QPushButton;
-    f->addRow(m_key); f->addRow(tr("Background colour"), m_keyColour);
+    f->addRow(m_key);
+    choice(f, tr("Remove"), {tr("A colour (green, blue…)"), tr("What is dark"), tr("What is light")}, [](const Clip &c) { return c.key.mode; }, [](Clip &c, int i) { c.key.mode = i; });
+    f->addRow(tr("Background colour"), m_keyColour); only(f, [](const Clip &c) { return !c.key.mode; });
     slider(f, false, tr("Strength"), 0, 100, 18, 0, " %", [](const Clip &c) { return c.key.tolerance * 100; }, [](Clip &c, double x) { c.key.tolerance = x / 100; }, "keyTolerance");
     slider(f, false, tr("Soft edge"), 0, 100, 8, 0, " %", [](const Clip &c) { return c.key.softness * 100; }, [](Clip &c, double x) { c.key.softness = x / 100; }, "keySoftness");
-    slider(f, false, tr("Colour cast"), 0, 100, 70, 0, " %", [](const Clip &c) { return c.key.spill * 100; }, [](Clip &c, double x) { c.key.spill = x / 100; }, "keySpill");
+    slider(f, false, tr("Colour cast"), 0, 100, 70, 0, " %", [](const Clip &c) { return c.key.spill * 100; }, [](Clip &c, double x) { c.key.spill = x / 100; }, "keySpill"); only(f, [](const Clip &c) { return !c.key.mode; });
+    slider(f, false, tr("Clean the background"), 0, 95, 0, 0, " %", [](const Clip &c) { return c.key.black * 100; }, [](Clip &c, double x) { c.key.black = x / 100; c.key.white = std::max(c.key.white, c.key.black + .02); }, "keyBlack");
+    slider(f, false, tr("Fill the subject"), 0, 95, 0, 0, " %", [](const Clip &c) { return 100 - c.key.white * 100; }, [](Clip &c, double x) { c.key.white = std::max(1 - x / 100, c.key.black + .02); }, "keyWhite");
+    slider(f, false, tr("Tighten"), -100, 100, 0, 0, "", [](const Clip &c) { return c.key.choke * 100; }, [](Clip &c, double x) { c.key.choke = x / 100; }, "keyChoke");
+    slider(f, false, tr("Soften"), 0, 100, 0, 0, " %", [](const Clip &c) { return c.key.edge * 100; }, [](Clip &c, double x) { c.key.edge = x / 100; }, "keyEdge");
+    check(f, tr("Show the outline in black and white"), [](const Clip &c) { return c.key.show; }, [](Clip &c, bool b) { c.key.show = b; })->setToolTip(tr("White is kept, black is removed. Only here: never in the exported film."));
     connect(m_key, &QCheckBox::toggled, this, [this](bool b) { change(tr("Green screen"), false, false, [&](Clip &c, auto &) { c.key.on = b; }); });
     connect(m_keyColour, &QPushButton::clicked, this, [this] {
         const Clip *c = m_doc->project().findClip(m_video);
@@ -598,7 +745,13 @@ void Inspector::load()
     }
     const bool title = vc && vc->kind == ClipKind::Title;
     m_empty->setVisible(!any); m_name->setVisible(any);
-    m_titleGroup->setVisible(title);
+    m_titleGroup->setVisible(title); m_lookGroup->setVisible(title); m_motionGroup->setVisible(title); m_shapeGroup->setVisible(vc && vc->shape);
+    m_textPreset->setCurrentIndex(0);
+    if (vc) {
+        for (auto &l : m_loaders) l(*vc);
+        for (auto &r : m_rows) r.form->setRowVisible(r.row, r.shown(*vc));
+        m_blend->setCurrentIndex(std::max(0, m_blend->findData(int(vc->blend)))); m_matte->setCurrentIndex(int(vc->matte));
+    }
     m_pictureGroup->setVisible(vc); m_fadeGroup->setVisible(vc); m_transitionGroup->setVisible(vc);
     const bool model = vc && vc->object;
     for (int r = 2; r <= 5; ++r) m_pictureForm->setRowVisible(r, !model); // an object is placed in its own page
@@ -610,7 +763,7 @@ void Inspector::load()
     m_trackContent->setEnabled(vm && vm->kind == MediaKind::Video);
     if (any) {
         const auto *m = p.findMedia(any->mediaId);
-        const QString n = title ? tr("Title") : layer ? tr("Effect layer: applies to everything below") : dots ? tr("Particles") : m ? m->name() : tr("Missing media");
+        const QString n = title ? tr("Title") : layer ? tr("Effect layer: applies to everything below") : dots ? tr("Particles") : vc && vc->shape ? shapeName(vc->shape->kind) : m ? m->name() : tr("Missing media");
         m_name->setText(m_name->fontMetrics().elidedText(n, Qt::ElideMiddle, 240));
         m_name->setToolTip(m ? m->path + (m->width ? QString("\n%1 × %2 · %3 bit").arg(m->width).arg(m->height).arg(m->depth) : QString()) + (m->hasAudio ? "\n" + m->soundInfo() : QString()) : QString());
     }

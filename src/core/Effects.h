@@ -64,6 +64,10 @@ struct Key {
     bool on = false;
     int colour = 0x00b140;                     // 0xRRGGBB
     double tolerance = 0.18, softness = 0.08, spill = 0.7; // spill: green cast removed from the subject
+    int mode = 0;                              // 0 a colour, 1 what is dark, 2 what is light
+    double choke = 0, edge = 0;                // -1..1: wider or tighter outline; 0..1: softer
+    double black = 0, white = 1;               // cleaning: under and over these, entirely gone or kept
+    bool show = false;                         // preview only: the outline itself, in black and white
     bool operator==(const Key &) const = default;
 };
 

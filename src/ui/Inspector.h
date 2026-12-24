@@ -55,6 +55,11 @@ private:
                         std::function<double(const Clip &)> get, std::function<void(Clip &, double)> set, const char *param = nullptr);
     QWidget *keyed(QWidget *, const QString &params, bool audio = false); // with its diamond
     void bind(KeyButton *);
+    // Plain settings of the picture clips, refreshed by load().
+    QCheckBox *check(QFormLayout *, const QString &name, std::function<bool(const Clip &)> get, std::function<void(Clip &, bool)> set);
+    QPushButton *colour(QFormLayout *, const QString &name, std::function<QColor(const Clip &)> get, std::function<void(Clip &, QColor)> set);
+    QComboBox *choice(QFormLayout *, const QString &name, const QStringList &items, std::function<int(const Clip &)> get, std::function<void(Clip &, int)> set);
+    void buildText(); void buildShape();
     void buildPicture(); void buildColour(); void buildSound(); void buildTracking();
     const Tracker *currentTracker() const;
     void changeTracker(const QString &name, const std::function<void(Clip &, Tracker &)> &);
@@ -87,6 +92,11 @@ private:
     std::vector<KeyButton *> m_keys;
     int64_t m_frame = 0; bool m_animated = false; QTimer m_refresh;
     QWidget *m_particleGroup, *m_fxGroup; QComboBox *m_particleKind; QPushButton *m_particleColour[3]; QCheckBox *m_particleWarm;
+    std::vector<std::function<void(const Clip &)>> m_loaders;
+    QWidget *m_motionGroup, *m_shapeGroup, *m_lookGroup; QFormLayout *m_shapeForm, *m_lookForm; QComboBox *m_textPreset, *m_blend, *m_matte;
+    struct Row { QFormLayout *form; int row; std::function<bool(const Clip &)> shown; };
+    std::vector<Row> m_rows;             // settings that only make sense with others
+    void only(QFormLayout *f, std::function<bool(const Clip &)> shown); // the last row added
     std::vector<Bound> m_bound;
     std::vector<BoundSlider> m_sliders;
 };

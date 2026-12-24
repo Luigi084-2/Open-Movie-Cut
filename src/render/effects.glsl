@@ -133,6 +133,73 @@ vec4 blurred(vec2 e, vec2 size) { // the layer, with its blur
     return s / 26.0;
 }
 
+// ------------------------------------------------------------------ mixing
+
+float mixed(int m, float b, float s) { // b: what is below, s: the layer
+    if (m == 1) return min(b, s);
+    if (m == 2) return b * s;
+    if (m == 3) return b >= 1.0 ? 1.0 : s <= 0.0 ? 0.0 : 1.0 - min(1.0, (1.0 - b) / s);
+    if (m == 4) return max(0.0, b + s - 1.0);
+    if (m == 5) return max(b, s);
+    if (m == 6) return b + s - b * s;
+    if (m == 7) return b <= 0.0 ? 0.0 : s >= 1.0 ? 1.0 : min(1.0, b / (1.0 - s));
+    if (m == 8) return min(1.0, b + s);
+    if (m == 9) return b <= 0.5 ? 2.0 * b * s : 1.0 - 2.0 * (1.0 - b) * (1.0 - s);
+    if (m == 10) {
+        if (s <= 0.5) return b - (1.0 - 2.0 * s) * b * (1.0 - b);
+        float d = b <= 0.25 ? ((16.0 * b - 12.0) * b + 4.0) * b : sqrt(b);
+        return b + (2.0 * s - 1.0) * (d - b);
+    }
+    if (m == 11) return s <= 0.5 ? 2.0 * b * s : 1.0 - 2.0 * (1.0 - b) * (1.0 - s);
+    if (m == 12) return s < 0.5 ? (s <= 0.0 ? 0.0 : 1.0 - min(1.0, (1.0 - b) / (2.0 * s))) : (s >= 1.0 ? 1.0 : min(1.0, b / (2.0 - 2.0 * s)));
+    if (m == 13) return clamp(b + 2.0 * s - 1.0, 0.0, 1.0);
+    if (m == 14) return abs(b - s);
+    if (m == 15) return b + s - 2.0 * b * s;
+    if (m == 16) return max(0.0, b - s);
+    if (m == 17) return s <= 0.0 ? (b <= 0.0 ? 0.0 : 1.0) : min(1.0, b / s);
+    return s;
+}
+float lumOf(vec3 c) { return c.x * 0.3 + c.y * 0.59 + c.z * 0.11; }
+vec3 withLum(vec3 c, float l) {
+    c = c + (l - lumOf(c));
+    float n = min(c.x, min(c.y, c.z)); float x = max(c.x, max(c.y, c.z));
+    if (n < 0.0) c = (c - l) * (l / max(l - n, 0.00001)) + l;
+    if (x > 1.0) c = (c - l) * ((1.0 - l) / max(x - l, 0.00001)) + l;
+    return c;
+}
+float satOf(vec3 c) { return max(c.x, max(c.y, c.z)) - min(c.x, min(c.y, c.z)); }
+vec3 withSat(vec3 c, float s) { float n = min(c.x, min(c.y, c.z)); float r = satOf(c); return r > 0.00001 ? (c - n) * (s / r) : vec3(0.0, 0.0, 0.0); }
+
+// Puts a premultiplied colour over another one, with a blend mode.
+vec4 blended(int m, vec4 c, vec4 u) {
+    if (m == 0 || c.w <= 0.0 || u.w <= 0.0) return c + u * (1.0 - c.w);
+    vec3 s = clamp(vec3(c.x, c.y, c.z) / c.w, 0.0, 1.0); vec3 b = clamp(vec3(u.x, u.y, u.z) / u.w, 0.0, 1.0);
+    vec3 r = b;
+    if (m == 18) r = withLum(withSat(s, satOf(b)), lumOf(b));
+    else if (m == 19) r = withLum(withSat(b, satOf(s)), lumOf(b));
+    else if (m == 20) r = withLum(s, lumOf(b));
+    else if (m == 21) r = withLum(b, lumOf(s));
+    else r = vec3(mixed(m, b.x, s.x), mixed(m, b.y, s.y), mixed(m, b.z, s.z));
+    r = r * (c.w * u.w);
+    return vec4(c.x * (1.0 - u.w) + u.x * (1.0 - c.w) + r.x, c.y * (1.0 - u.w) + u.y * (1.0 - c.w) + r.y, c.z * (1.0 - u.w) + u.z * (1.0 - c.w) + r.z, c.w + u.w - c.w * u.w);
+}
+
+// ------------------------------------------------------------------ background removal
+
+float keyKeep(vec4 c) { // 0 background, 1 subject; c in the colours of the project
+    if (c.w <= 0.0) return 0.0;
+    vec3 u = vec3(c.x, c.y, c.z) / c.w;
+    float ly = luma(u); float soft = P(498); float k = 1.0;
+    if (P(488) > 1.5) k = 1.0 - smoothstep(1.0 - P(62) - soft, 1.0 - P(62), ly);
+    else if (P(488) > 0.5) k = smoothstep(P(62), P(62) + soft, ly);
+    else { // distance to the key in chroma, whatever the light
+        float back = max(ly + 0.12, 0.2);
+        vec2 a = vec2(u.z - ly, u.x - ly) / back; vec2 q = vec2(P(495), P(496));
+        k = smoothstep(P(62), P(62) + soft, length(a - q) * 0.5);
+    }
+    return clamp((k - P(492)) * P(493), 0.0, 1.0);
+}
+
 vec2 bent(vec2 e, vec2 size) { // waves and glitches move the place that is read
     if (P(477) > 0.0) e = e + vec2(sin(e.y / size.y * 17.0 + P(487) * 3.0), 0.6 * cos(e.x / size.y * 13.0 + P(487) * 2.0)) * P(477);
     if (P(476) > 0.0) {
@@ -183,23 +250,24 @@ vec4 shadeLayer(vec2 e, vec2 size) {
         c = vec4(min(c.x, c.w), min(c.y, c.w), min(c.z, c.w), c.w);
     }
     c = toProject(c);
-    if (P(62) > 0.0 && c.w > 0.0) { // green screen: distance to the key in chroma, whatever the light
-        int k = int(P(61));
-        vec3 key = vec3(float(k / 65536), float((k / 256) % 256), float(k % 256)) / 255.0;
-        vec3 u = vec3(c.x, c.y, c.z) / c.w;
-        float ly = u.x * 0.2126 + u.y * 0.7152 + u.z * 0.0722; float lk = key.x * 0.2126 + key.y * 0.7152 + key.z * 0.0722;
-        vec2 a = vec2(u.z - ly, u.x - ly) / max(ly + 0.12, 0.2); vec2 q = vec2(key.z - lk, key.x - lk) / max(lk + 0.12, 0.2);
-        float soft = floor(P(63)) * 0.006 + 0.004;
-        float d = length(a - q) * 0.5;
-        float keep = smoothstep(P(62), P(62) + soft, d);
-        // Colour of the background reflected on the subject: turned to grey.
-        float n = max(length(q), 0.001);
-        float tinge = clamp(dot(a, q) / n, 0.0, 4.0) * fract(P(63)) * (1.0 - smoothstep(P(62) + soft, P(62) + soft + 0.35, d));
-        float back = max(ly + 0.12, 0.2);
-        float db = q.x / n * tinge * back; float dr = q.y / n * tinge * back;
-        u = vec3(u.x - dr, u.y + (0.2126 * dr + 0.0722 * db) / 0.7152, u.z - db);
-        u = clamp(u, 0.0, 1.0);
-        c = vec4(u * (c.w * keep), c.w * keep);
+    if (P(62) > 0.0 && c.w > 0.0) { // green screen
+        float keep = keyKeep(c);
+        if (P(489) > 0.0) { // softer, tighter or wider outline
+            float sum = keep;
+            for (int i = 0; i < 20; ++i) { float t = float(i) * 2.39996; sum = sum + keyKeep(toProject(S(e + vec2(cos(t), sin(t)) * (sqrt((float(i) + 0.5) / 20.0) * P(489))))); }
+            keep = smoothstep(P(490) - P(491), P(490) + P(491), sum / 21.0);
+        }
+        if (P(494) > 0.5) return vec4(keep, keep, keep, 1.0) * c.w;
+        if (P(488) < 0.5 && P(499) > 0.0 && keep > 0.0) { // colour of the background reflected on the subject: turned to grey
+            vec3 u = vec3(c.x, c.y, c.z) / c.w;
+            float ly = luma(u); float back = max(ly + 0.12, 0.2);
+            vec2 a = vec2(u.z - ly, u.x - ly) / back; vec2 q = vec2(P(495), P(496));
+            float tinge = clamp(dot(a, q) / P(497), 0.0, 4.0) * P(499) * (1.0 - smoothstep(P(62) + P(498), P(62) + P(498) + 0.35, length(a - q) * 0.5)) * back / P(497);
+            float db = q.x * tinge; float dr = q.y * tinge;
+            u = clamp(vec3(u.x - dr, u.y + (0.2126 * dr + 0.0722 * db) / 0.7152, u.z - db), 0.0, 1.0);
+            c = vec4(u * c.w, c.w);
+        }
+        c = c * keep;
     }
     int masks = int(P(28));
     for (int m = 0; m < masks; ++m) { // tracked areas to hide
@@ -273,6 +341,10 @@ vec4 transition(int type, float p, vec2 uv, vec2 dir, float asp) {
     float mid = 1.0 - abs(2.0 * p - 1.0);              // 0 at both ends, 1 half way
     vec4 none = vec4(0.0, 0.0, 0.0, 0.0);
 
+    if (type >= 90) { // not a transition: B cuts A out, by its alpha (90, 91) or its light (92, 93)
+        vec4 m = sB(uv); float k = type < 92 ? m.w : luma(vec3(m.x, m.y, m.z));
+        return sA(uv) * clamp(type == 91 || type == 93 ? 1.0 - k : k, 0.0, 1.0);
+    }
     if (type == 0) return mix(sA(uv), sB(uv), p);
     if (type == 1) { vec4 k = vec4(dir.x, dir.x, dir.x, 1.0); return p < 0.5 ? mix(sA(uv), k, p * 2.0) : mix(k, sB(uv), p * 2.0 - 1.0); }
     if (type == 2) return clamp(sA(uv) * min(1.0, 2.0 - 2.0 * p) + sB(uv) * min(1.0, 2.0 * p), 0.0, 1.0);
