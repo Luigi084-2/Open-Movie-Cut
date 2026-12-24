@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "Mesh.h"
+#include "Rig.h"
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
@@ -21,7 +22,7 @@ static QString say(const char *s) { return QCoreApplication::translate("Mesh", s
 
 QStringList modelExtensions()
 {
-    QStringList l{"stl", "obj", "ply"};
+    QStringList l{"stl", "obj", "ply", "glb", "gltf", "fbx"};
 #ifdef OMC_STEP
     l << "step" << "stp" << "iges" << "igs" << "brep";
 #endif
@@ -287,6 +288,17 @@ struct Builder {
 
 } // namespace
 
+std::vector<float> buildTree(const std::vector<std::array<float, 6>> &in, std::vector<uint32_t> &order)
+{
+    std::vector<Box> boxes(in.size());
+    for (size_t i = 0; i < in.size(); ++i) for (size_t a = 0; a < 3; ++a) { boxes[i].lo[a] = in[i][a]; boxes[i].hi[a] = in[i][3 + a]; }
+    std::vector<float> nodes(in.size() * 2 * Mesh::kNode);
+    Builder b{boxes, order, nodes};
+    b.node(0, 0, int(in.size()), 0);
+    nodes.resize(size_t(b.used) * Mesh::kNode);
+    return nodes;
+}
+
 std::shared_ptr<const Mesh> buildMesh(RawMesh &&raw)
 {
     if (raw.index.empty()) { raw.index.resize(raw.v.size()); std::iota(raw.index.begin(), raw.index.end(), 0u); }
@@ -375,7 +387,7 @@ std::shared_ptr<const Mesh> buildMesh(RawMesh &&raw)
         mesh->surfaces.resize(size_t(surfaces));
         for (size_t i = 0; i < size_t(n); ++i) mesh->surfaces[size_t(face[i])].part = part[i];
     } else {
-        for (auto &f : raw.faces) { mesh->surfaces.push_back({f.part, f.colour}); mesh->parts = std::max(mesh->parts, f.part + 1); }
+        for (auto &f : raw.faces) { mesh->surfaces.push_back({f.part, f.colour, -1}); mesh->parts = std::max(mesh->parts, f.part + 1); }
         for (auto &f : face) f = std::clamp(f, 0, int(raw.faces.size()) - 1);
     }
 
@@ -421,7 +433,22 @@ bool readModel(const QString &path, RawMesh &m, QString *error)
     return ok || fail(say(QT_TRANSLATE_NOOP("Mesh", "This 3D file is empty or damaged.")));
 }
 
+QStringList actionsOf(const Mesh &m)
+{
+    QStringList l;
+    if (m.rig) for (auto &a : m.rig->actions) l << a.name;
+    return l;
+}
+
 std::shared_ptr<const Mesh> loadMesh(const QString &path, QString *error)
+{
+    auto m = loadMotion(path, error);
+    if (!m || m->triangles) return m;
+    if (error) *error = say(QT_TRANSLATE_NOOP("Mesh", "This file only holds movements. Select a character in the timeline, then add them in its 3D page."));
+    return {};
+}
+
+std::shared_ptr<const Mesh> loadMotion(const QString &path, QString *error)
 {
     struct Entry { std::shared_ptr<const Mesh> mesh; QString error; uint64_t used = 0; };
     static std::mutex m;
@@ -450,7 +477,8 @@ std::shared_ptr<const Mesh> loadMesh(const QString &path, QString *error)
         Entry e;
         RawMesh raw;
         try { // the CAD library throws, and a huge file may not fit in memory
-            if (readModel(path, raw, &e.error) && !(e.mesh = buildMesh(std::move(raw)))) e.error = say(QT_TRANSLATE_NOOP("Mesh", "This 3D file is empty or damaged."));
+            if (isRigFile(path)) { RigFile f; if (readRig(path, f, &e.error) && !(e.mesh = buildRig(std::move(f)))) e.error = say(QT_TRANSLATE_NOOP("Mesh", "This 3D file is empty or damaged.")); }
+            else if (readModel(path, raw, &e.error) && !(e.mesh = buildMesh(std::move(raw)))) e.error = say(QT_TRANSLATE_NOOP("Mesh", "This 3D file is empty or damaged."));
         } catch (const std::exception &x) { e.error = QString::fromLocal8Bit(x.what()); }
         mine.set_value(std::move(e));
     }

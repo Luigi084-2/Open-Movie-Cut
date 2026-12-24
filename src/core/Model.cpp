@@ -11,7 +11,7 @@
 
 namespace omc {
 
-static constexpr int kFormatVersion = 7;
+static constexpr int kFormatVersion = 8;
 
 QString newId() { return QUuid::createUuid().toString(QUuid::Id128); }
 
@@ -199,7 +199,11 @@ QJsonObject Project::toJson(const QString &dir) const
         for (auto &k : m.angles) a.append(QJsonObject{{"media", k.mediaId}, {"offset", k.offset}});
         cams.append(QJsonObject{{"id", m.id}, {"name", m.name}, {"angles", a}});
     }
-    return {{"multicams", cams}, {"format", "open-movie-cut"}, {"version", kFormatVersion}, {"width", width}, {"height", height},
+    // Files of movements, also as seen from the project: it may be opened on another computer.
+    QJsonObject motions;
+    if (!dir.isEmpty()) for (auto &t : tracks) for (auto &c : t.clips) if (c.object) for (int i = 0; i < c.object->actors(); ++i)
+        for (auto &a : c.object->actor(i).acts) if (!a.file.isEmpty()) motions[a.file] = QDir(dir).relativeFilePath(a.file);
+    return {{"motions", motions}, {"multicams", cams}, {"format", "open-movie-cut"}, {"version", kFormatVersion}, {"width", width}, {"height", height},
             {"fpsNum", fps.num}, {"fpsDen", fps.den}, {"sampleRate", sampleRate}, {"hdr", hdr}, {"media", ms}, {"tracks", ts}};
 }
 
@@ -257,6 +261,12 @@ bool Project::fromJson(const QJsonObject &o, Project &out, QString *error, const
         p.tracks.push_back(std::move(t));
     }
     if (p.tracks.empty()) p.tracks = createDefault().tracks;
+    for (const auto motions = o["motions"].toObject(); auto &t : p.tracks) for (auto &c : t.clips) if (c.object) {
+        auto moved = [&](const QString &f) { const QString alt = QDir::cleanPath(QDir(dir).absoluteFilePath(motions[f].toString())); return !dir.isEmpty() && motions.contains(f) && !QFileInfo::exists(f) && QFileInfo::exists(alt) ? alt : f; };
+        bool any = false;
+        for (int i = 0; i < c.object->actors(); ++i) for (auto &a : c.object->actor(i).acts) any |= moved(a.file) != a.file;
+        if (any) c.object.edit([&](Object3D &x) { for (int i = 0; i < x.actors(); ++i) for (auto &a : x.actor(i).acts) a.file = moved(a.file); });
+    }
     out = std::move(p);
     return true;
 }

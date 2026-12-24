@@ -17,9 +17,10 @@ class PreviewCanvas : public QWidget {
 public:
     PreviewCanvas(Document *, QWidget *parent = nullptr);
     void setImage(const QImage &i) { m_image = i; update(); }
-    void setClip(const QString &id) { if (id != m_clip) m_drawing = false; m_clip = id; placeTools(); update(); }
+    void setClip(const QString &id) { if (id != m_clip) { m_drawing = false; m_actor = 0; } m_clip = id; placeTools(); update(); }
     void setFrame(int64_t f) { m_frame = f; if (m_tools->isVisible() != bool(object())) placeTools(); if (const Clip *c = active(); object() || (c && (c->particles || !c->curves.empty()))) update(); }
     void setTool(omc::Tool3D);
+    void setActor(int);          // object of the 3D scene the tools work on
     void setPlaying(bool on) { m_playing = on; update(); }
     void drawMask();             // the next clicks place the points of a mask
     bool drawing() const { return m_drawing; }
@@ -29,6 +30,7 @@ signals:
     // Fractions of the picture; points of a free shape in half sizes of the rectangle, from its centre.
     void regionDrawn(const QRectF &output, const std::vector<QPointF> &points);
     void surfaceClicked(int surface, int part);
+    void actorClicked(int actor);          // another object of the 3D scene
     void toolChanged(omc::Tool3D);
 public:
 protected:
@@ -59,7 +61,10 @@ private:
     void resizeEvent(QResizeEvent *) override { placeTools(); }
     ObjectHandles m_handles;
     QWidget *m_tools;
-    QToolButton *m_toolButtons[4];
+    QToolButton *m_toolButtons[5];
+    int m_actor = 0;
+    bool m_pan = false;          // the camera moves aside instead of turning
+    int actorAt(const Clip &, QPointF, Touch *) const;
     bool m_playing = false;
     Document *m_doc;
     QImage m_image;

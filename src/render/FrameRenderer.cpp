@@ -85,23 +85,19 @@ FrameRenderer::Dec *FrameRenderer::acquire(const QString &path, double t)
     return best;
 }
 
-QImage FrameRenderer::object(const Project &p, const Clip &c, const std::shared_ptr<const Mesh> &mesh, int64_t frame, QSize out)
+QImage FrameRenderer::object(const Project &p, const Clip &c, int64_t frame, QSize out)
 {
     if (!c.object) return {};
     // Everything the picture depends on.
     const Object3D &o = *c.object;
     const View3D v = View3D::make(p, c, out, double(frame));
-    Object3D fixed = o; // materials, light, camera
-    fixed.keys.clear(); fixed.path = {}; fixed.pose = {};
-    QByteArray b = QJsonDocument(toJson(fixed)).toJson(QJsonDocument::Compact);
+    const Meshes all = sceneMeshes(p, c, double(frame)); // the files are in memory, a pose already used too
+    QByteArray b = QJsonDocument(toJson(o)).toJson(QJsonDocument::Compact);
     auto add = [&](const void *d, size_t n) { b.append(static_cast<const char *>(d), qsizetype(n)); };
-    const double t = double(c.in + frame - c.start);
-    if (o.animated()) for (double s : {-0.25, 0.25}) add(o.matrixAt(t + s).constData(), 64);
-    else add(v.object.constData(), 64);
+    if (sceneMoves(c, all)) { const double t = double(c.in + frame - c.start); add(&t, sizeof t); }
     const double m[8] = {v.toFrame.m11(), v.toFrame.m12(), v.toFrame.m21(), v.toFrame.m22(), v.toFrame.dx(), v.toFrame.dy(), double(out.width()), double(out.height())};
     add(m, sizeof m);
-    const void *id = mesh.get();
-    add(&id, sizeof id);
+    for (auto &x : all) { const void *id = x.get(); add(&id, sizeof id); }
     const QString key = QString::fromLatin1(QCryptographicHash::hash(b, QCryptographicHash::Sha1).toHex());
     Quality q = m_quality;
     if (q == Quality::Draft && m_draftMs < 6) q = Quality::Preview; // a fast card: fine right away
@@ -109,7 +105,7 @@ QImage FrameRenderer::object(const Project &p, const Clip &c, const std::shared_
     if (!m_3d) m_3d = std::make_unique<Renderer3D>(m_comp->name().startsWith("Vulkan"));
     QElapsedTimer clock;
     clock.start();
-    const QImage im = m_3d->render(p, c, mesh, frame, out, q, m_cancel);
+    const QImage im = m_3d->render(p, c, all, frame, out, q, m_cancel);
     if (im.isNull()) return im;
     const double ms = double(clock.nsecsElapsed()) / 1e6;
     m_draftMs = q == Quality::Draft ? m_draftMs * 0.6 + ms * 0.4 : q == Quality::Preview && ms > 30 ? 1000 : m_draftMs;
@@ -208,6 +204,10 @@ std::vector<Item> FrameRenderer::gather(const Project &p, int64_t frame, QSize o
         if (j.media && j.media->kind == MediaKind::Model) {
             m_sawObjects = true;
             m_pool.start([&j] { j.mesh = loadMesh(j.media->path); });
+            if (c.object) {
+                for (auto &x : c.object->extras) if (const auto *f = p.findMedia(x.mediaId); f && f->kind == MediaKind::Model) m_pool.start([path = f->path] { loadMesh(path); });
+                for (int i = 0; i < c.object->actors(); ++i) for (auto &a : c.object->actor(i).acts) if (!a.file.isEmpty()) m_pool.start([path = a.file] { loadMotion(path); });
+            }
             continue;
         }
         if (c.kind == ClipKind::Particles) continue;
@@ -253,7 +253,7 @@ std::vector<Item> FrameRenderer::gather(const Project &p, int64_t frame, QSize o
             addSoft(*j.target);
             continue;
         }
-        if (j.mesh) j.image = object(p, *j.clip, j.mesh, frame, out);
+        if (j.media && j.media->kind == MediaKind::Model) j.image = object(p, *j.clip, frame, out);
         if (!j.after.isNull()) j.image = between(j.image, j.after, j.part, j.clip->fill);
         if (j.dec) j.dec->busy = false;
         else if (j.media && j.media->kind == MediaKind::Model) { if (j.mesh) m_meshes[j.media->path] = j.mesh; }

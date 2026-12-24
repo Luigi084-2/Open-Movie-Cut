@@ -126,6 +126,7 @@ QIcon icon(const char *name)
         {"move3d", "<path d='M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3'/>"},
         {"rotate3d", "<path d='M20 12a8 8 0 1 1-3-6.2M17 2v4h-4'/><ellipse cx='12' cy='12' rx='3.5' ry='8'/>"},
         {"path3d", "<path d='M5 18c6 0 1-9 7-9s3 5 7-4'/><circle cx='5' cy='18' r='2'/><circle cx='19' cy='5' r='2'/>"},
+        {"camera3d", "<path d='M3 8h11v9H3zM14 11l6-3v9l-6-3M6 8a2.5 2.5 0 1 1 4 0M20.5 4.5a5 5 0 0 0-6-1l.4-2M14.500 3.500l2 .8'/>"},
         {"paint3d", "<path d='M4 5h13v5H4zM17 7h3v6h-8v3M10.5 16h3v5h-3z'/>"},
         {"lock", "<path d='M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3'/>"},
         {"unlock", "<path d='M6 11h12v9H6zM8 11V8a4 4 0 0 1 7.5-2'/>"},

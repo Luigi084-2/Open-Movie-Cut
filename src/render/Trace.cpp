@@ -17,10 +17,11 @@ thread_local const float *t_geo = nullptr, *t_par = nullptr;
 inline float G(int i) { return t_geo[i]; }
 inline int GI(int i) { int v; std::memcpy(&v, t_geo + i, 4); return v; }
 inline float P(int i) { return t_par[i]; }
+inline int PI(int i) { int v; std::memcpy(&v, t_par + i, 4); return v; }
 #define INOUT(T) T &
 #if defined(_MSC_VER)
 #pragma warning(push)
-#pragma warning(disable : 4244 4305 4100)
+#pragma warning(disable : 4244 4305 4100 4190)
 #endif
 #include "trace.glsl"
 #if defined(_MSC_VER)
@@ -47,7 +48,7 @@ int traceRayHere(const float *geo, const float *par, const float o[3], const flo
     const Hit h = trace(vec3(o[0], o[1], o[2]), vec3(d[0], d[1], d[2]), 0, 1e6f, false);
     if (h.tri < 0) return -1;
     t = h.t;
-    return GI(int(P(30)) + h.tri * 20 + 18);
+    return GI(PI(kInst + 1) + h.tri * 20 + 18);
 }
 
 #ifndef OMC_AVX2

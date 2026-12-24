@@ -39,7 +39,7 @@ private:
     uint64_t m_tick = 0;
     std::unique_ptr<Renderer3D> m_3d; // made when the first object shows up
     struct Shot { QString key; Quality quality; QImage image; };
-    QImage object(const Project &, const Clip &, const std::shared_ptr<const Mesh> &, int64_t frame, QSize out);
+    QImage object(const Project &, const Clip &, int64_t frame, QSize out);
     std::vector<Shot> m_shots;        // last pictures of the objects: a still one is drawn once
     QHash<QString, std::shared_ptr<const Mesh>> m_meshes;
     Quality m_quality = Quality::Final;

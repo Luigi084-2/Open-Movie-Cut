@@ -9,6 +9,7 @@ work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 tree=$work/tree; app=$tree/opt/open-movie-cut
 mkdir -p "$app"/{bin,lib,plugins,translations,doc,models}
 cp "$root"/third_party/rife/* "$app/models/"; cp "$root/third_party/ncnn/LICENSE.txt" "$app/doc/ncnn-LICENSE.txt"
+cp "$root/third_party/ufbx/LICENSE" "$app/doc/ufbx-LICENSE.txt"; cp "$root/third_party/cgltf/LICENSE" "$app/doc/cgltf-LICENSE.txt"
 
 install -m755 "$build/open-movie-cut" "$app/bin/"
 strip "$app/bin/open-movie-cut"

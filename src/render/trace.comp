@@ -5,12 +5,13 @@
 layout(local_size_x = 8, local_size_y = 8) in;
 layout(std430, binding = 0) readonly buffer Geometry { uint geo[]; };
 layout(std430, binding = 1) writeonly buffer Dst { uint dst[]; };
-layout(std430, binding = 2) readonly buffer Params { float params[]; };
+layout(std430, binding = 2) readonly buffer Params { uint params[]; };
 layout(push_constant) uniform Pc { ivec2 size; int row, rows; } pc;
 #define INOUT(T) inout T
 float G(int i) { return uintBitsToFloat(geo[i]); }
 int GI(int i) { return int(geo[i]); }
-float P(int i) { return params[i]; }
+float P(int i) { return uintBitsToFloat(params[i]); }
+int PI(int i) { return int(params[i]); }
 #include "trace.glsl"
 
 void main() {

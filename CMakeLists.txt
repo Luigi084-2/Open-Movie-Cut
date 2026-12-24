@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(open-movie-cut VERSION 0.6.0 LANGUAGES C CXX)
+project(open-movie-cut VERSION 0.7.0 LANGUAGES C CXX)
 set(OMC_CHANNEL "beta" CACHE STRING "Shown after the version number")
 set(OMC_REPO "Luigi084-2/Open-Movie-Cut" CACHE STRING "GitHub repository used for updates")
 set(FFMPEG_ROOT "" CACHE PATH "Folder holding FFmpeg's include/ and lib/")
@@ -24,8 +24,9 @@ foreach(l avdevice avfilter avformat avcodec swscale swresample avutil)
 endforeach()
 find_path(VULKAN_INC vulkan/vulkan.h HINTS $ENV{VULKAN_SDK}/Include ${VULKAN_HEADERS_ROOT}/include REQUIRED)
 
-add_library(thirdparty STATIC src/engine/miniaudio.c third_party/monocypher/monocypher.c third_party/monocypher/monocypher-ed25519.c)
-target_include_directories(thirdparty SYSTEM PUBLIC third_party/miniaudio third_party/monocypher)
+add_library(thirdparty STATIC src/engine/miniaudio.c third_party/monocypher/monocypher.c third_party/monocypher/monocypher-ed25519.c
+  third_party/ufbx/ufbx.c third_party/cgltf/cgltf.c)
+target_include_directories(thirdparty SYSTEM PUBLIC third_party/miniaudio third_party/monocypher third_party/ufbx third_party/cgltf)
 target_link_libraries(thirdparty PUBLIC Threads::Threads ${CMAKE_DL_LIBS})
 if(UNIX)
   target_link_libraries(thirdparty PUBLIC m)
@@ -53,7 +54,7 @@ add_library(omccore STATIC
   src/core/Curves.cpp
   src/render/ParticleRenderer.cpp
   src/render/Soft.cpp
-  src/core/Object3D.cpp src/media/Mesh.cpp src/render/Renderer3D.cpp src/render/Trace.cpp
+  src/core/Object3D.cpp src/media/Mesh.cpp src/media/Rig.cpp src/media/RigReader.cpp src/render/Renderer3D.cpp src/render/Trace.cpp
   src/core/Model.cpp src/core/Effects.cpp src/core/Edit.cpp src/core/Document.cpp src/core/Document.h
   src/media/Media.cpp src/media/AudioMixer.cpp src/media/AssetCache.cpp src/media/AssetCache.h src/media/Proxies.cpp src/media/Proxies.h
   src/render/CpuCompositor.cpp src/render/VulkanCompositor.cpp src/render/FrameRenderer.cpp src/render/Layout.cpp src/render/ColourSpace.cpp src/core/Subtitles.cpp

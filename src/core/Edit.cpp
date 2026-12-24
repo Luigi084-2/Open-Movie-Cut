@@ -138,6 +138,8 @@ static int freeTrack(Project &p, bool video, int nth) // skips locked tracks
 
 static QStringList placeMulticam(Project &, const Multicam &, int64_t at, int nth);
 
+static bool pointsUpAlongZ(const QString &path) { return !QStringList{"obj", "glb", "gltf", "fbx"}.contains(QFileInfo(path).suffix().toLower()); }
+
 QStringList addMedia(Project &p, const QString &mediaId, int64_t at, int nth)
 {
     if (const Multicam *m = p.findMulticam(mediaId)) return placeMulticam(p, Multicam(*m), at, nth);
@@ -152,7 +154,7 @@ QStringList addMedia(Project &p, const QString &mediaId, int64_t at, int nth)
     if (m.kind == MediaKind::Video && m.hasAudio) c.linkId = newId();
     if (model) {
         Object3D o;
-        o.zUp = QFileInfo(m.path).suffix().toLower() != "obj";
+        o.zUp = pointsUpAlongZ(m.path);
         o.pose.ry = -30;
         o.ground = -m.unitHeight * o.pose.scale; // standing on the floor
         c.object.set(o);
@@ -172,6 +174,41 @@ QStringList addMedia(Project &p, const QString &mediaId, int64_t at, int nth)
         place(p, freeTrack(p, false, nth), c);
     }
     return ids;
+}
+
+int addActor(Project &p, const QString &clip, const QString &mediaId)
+{
+    Clip *c = p.findClip(clip);
+    const MediaItem *m = p.findMedia(mediaId);
+    if (!c || !c->object || !m || m->kind != MediaKind::Model || c->object->actors() >= 64) return -1;
+    int n = 0;
+    c->object.edit([&](Object3D &o) {
+        Extra x;
+        x.mediaId = mediaId; x.zUp = pointsUpAlongZ(m->path);
+        const Pose main = o.poseAt(double(c->in));
+        x.pose.scale = main.scale * 0.7; x.pose.ry = main.ry;
+        // To the right, then to the left, a little further each time.
+        n = o.actors();
+        const double side = (n % 2 ? 1 : -1) * ((n + 1) / 2) * 0.45;
+        x.pose.x = main.x + side; x.pose.z = main.z; x.pose.y = o.ground + m->unitHeight * x.pose.scale;
+        o.extras.push_back(std::move(x));
+    });
+    return n;
+}
+
+void removeActor(Project &p, const QString &clip, int actor)
+{
+    Clip *c = p.findClip(clip);
+    if (!c || !c->object || actor < 0 || actor >= c->object->actors() || c->object->extras.empty()) return;
+    QString first = c->mediaId;
+    c->object.edit([&](Object3D &o) {
+        if (actor) { o.extras.erase(o.extras.begin() + (actor - 1)); return; }
+        const Extra x = o.extras.front(); // the next one takes the place of the main one
+        o.extras.erase(o.extras.begin());
+        static_cast<Actor &>(o) = x;
+        first = x.mediaId;
+    });
+    c->mediaId = first;
 }
 
 QString addObjectOn(Project &p, const QString &clip, const QString &tracker, const QString &mediaId)
@@ -725,6 +762,8 @@ const Clip *multicamAt(const Project &p, int64_t f)
 
 void removeMedia(Project &p, const QStringList &ids)
 {
+    for (auto &t : p.tracks) for (auto &c : t.clips) if (c.object && std::any_of(c.object->extras.begin(), c.object->extras.end(), [&](auto &x) { return ids.contains(x.mediaId); }))
+        c.object.edit([&](Object3D &o) { std::erase_if(o.extras, [&](auto &x) { return ids.contains(x.mediaId); }); });
     for (auto &t : p.tracks) std::erase_if(t.clips, [&](auto &c) { return c.kind == ClipKind::Media && (ids.contains(c.mediaId) || (!c.camId.isEmpty() && ids.contains(c.camId))); });
     std::erase_if(p.media, [&](auto &m) { return ids.contains(m.id); });
     for (auto &m : p.multicams) std::erase_if(m.angles, [&](auto &a) { return ids.contains(a.mediaId); });

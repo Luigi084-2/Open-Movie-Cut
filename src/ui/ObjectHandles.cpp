@@ -22,7 +22,7 @@ static double toSegment(QPointF p, QPointF a, QPointF b)
     return std::hypot(q.x(), q.y());
 }
 // The object turns around Y, then X, then Z: each ring follows the turns before it.
-static QVector3D ringAxis(const Object3D &o, double t, int a)
+static QVector3D ringAxis(const Actor &o, double t, int a)
 {
     const Pose p = o.poseAt(t);
     QMatrix4x4 m;
@@ -46,7 +46,7 @@ static void strokeRing(QPainter &p, const QPolygonF &l)
 {
     for (int i = 1; i < l.size(); ++i) if (!qIsNaN(l[i].x()) && !qIsNaN(l[i - 1].x())) p.drawLine(l[i - 1], l[i]);
 }
-static QVector3D pathOrigin(const Object3D &o, const HandleContext &)
+static QVector3D pathOrigin(const Actor &o, const HandleContext &)
 {
     const Pose p = o.poseAt(double(o.path.from));
     return {float(p.x), float(p.y), float(p.z)};
@@ -64,8 +64,9 @@ static QVector3D onPlane(const HandleContext &x, const QPointF &px, const QVecto
     return x.view.eye + d * t;
 }
 
-void ObjectHandles::draw(QPainter &p, const Object3D &o, const HandleContext &x) const
+void ObjectHandles::draw(QPainter &p, const Actor &o, const HandleContext &x) const
 {
+    if (tool == Tool3D::Camera) return;
     const QVector3D c = centre(x);
     const auto s = x.view.project(c);
     // The path is always shown: it explains where the object goes.
@@ -123,7 +124,7 @@ void ObjectHandles::draw(QPainter &p, const Object3D &o, const HandleContext &x)
     }
 }
 
-int ObjectHandles::pickPoint(const Object3D &o, const HandleContext &x, const QPointF &m) const
+int ObjectHandles::pickPoint(const Actor &o, const HandleContext &x, const QPointF &m) const
 {
     const QVector3D at = pathOrigin(o, x);
     int best = -1;
@@ -133,10 +134,10 @@ int ObjectHandles::pickPoint(const Object3D &o, const HandleContext &x, const QP
     return best;
 }
 
-int ObjectHandles::pick(const Object3D &o, const HandleContext &x, const QPointF &m) const
+int ObjectHandles::pick(const Actor &o, const HandleContext &x, const QPointF &m) const
 {
     if (tool == Tool3D::Path) return pickPoint(o, x, m);
-    if (tool == Tool3D::Paint) return -1;
+    if (tool == Tool3D::Paint || tool == Tool3D::Camera) return -1;
     const QVector3D c = centre(x);
     const auto s = x.view.project(c);
     if (!s) return -1;
@@ -156,7 +157,7 @@ int ObjectHandles::pick(const Object3D &o, const HandleContext &x, const QPointF
     return best;
 }
 
-bool ObjectHandles::hover(const Object3D &o, const HandleContext &x, const QPointF &m)
+bool ObjectHandles::hover(const Actor &o, const HandleContext &x, const QPointF &m)
 {
     const int h = pick(o, x, m);
     if (h == m_hot) return false;
@@ -169,11 +170,12 @@ Qt::CursorShape ObjectHandles::cursor() const
     switch (tool) {
     case Tool3D::Path: return m_hot >= 0 ? Qt::SizeAllCursor : Qt::CrossCursor;
     case Tool3D::Paint: return Qt::PointingHandCursor;
+    case Tool3D::Camera: return Qt::OpenHandCursor;
     default: return m_hot >= 0 ? Qt::PointingHandCursor : Qt::OpenHandCursor;
     }
 }
 
-bool ObjectHandles::press(Object3D &o, const HandleContext &x, const QPointF &m, Qt::MouseButton b, Qt::KeyboardModifiers)
+bool ObjectHandles::press(Actor &o, const HandleContext &x, const QPointF &m, Qt::MouseButton b, Qt::KeyboardModifiers)
 {
     m_press = m;
     m_grab = m_point = -1;
@@ -199,7 +201,7 @@ bool ObjectHandles::press(Object3D &o, const HandleContext &x, const QPointF &m,
     return true;
 }
 
-void ObjectHandles::drag(Object3D &o, const HandleContext &x, const QPointF &m, Qt::KeyboardModifiers mod) const
+void ObjectHandles::drag(Actor &o, const HandleContext &x, const QPointF &m, Qt::KeyboardModifiers mod) const
 {
     const QPointF d = m - m_press;
     if (tool == Tool3D::Path) {

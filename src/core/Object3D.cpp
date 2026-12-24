@@ -72,7 +72,7 @@ QVector3D Path3D::direction(double u) const
     return (at(b) - at(a)).normalized();
 }
 
-double Object3D::pathProgress(double f) const
+double Actor::pathProgress(double f) const
 {
     if (path.to <= path.from) return f < double(path.from) ? 0 : 1;
     const double t = std::clamp((f - double(path.from)) / double(path.to - path.from), 0.0, 1.0);
@@ -93,7 +93,7 @@ static Pose mix(const Pose &a, const Pose &b, double t)
     return {m(a.x, b.x), m(a.y, b.y), m(a.z, b.z), m(a.rx, b.rx), m(a.ry, b.ry), m(a.rz, b.rz), m(a.scale, b.scale)};
 }
 
-Pose Object3D::poseAt(double f) const
+Pose Actor::poseAt(double f) const
 {
     if (keys.empty()) return pose;
     if (f <= double(keys.front().frame)) return keys.front().pose;
@@ -104,7 +104,7 @@ Pose Object3D::poseAt(double f) const
     return keys.back().pose;
 }
 
-void Object3D::setPose(double f, const Pose &p)
+void Actor::setPose(double f, const Pose &p)
 {
     if (keys.empty()) { pose = p; return; }
     const int64_t at = std::llround(f);
@@ -113,7 +113,7 @@ void Object3D::setPose(double f, const Pose &p)
     keys.insert(it, {at, p, it == keys.begin() ? Ease::Smooth : std::prev(it)->ease});
 }
 
-QMatrix4x4 Object3D::matrixAt(double f) const
+QMatrix4x4 Actor::matrixAt(double f) const
 {
     const Pose p = poseAt(f);
     QMatrix4x4 m;
@@ -138,20 +138,110 @@ QMatrix4x4 Object3D::matrixAt(double f) const
     return m;
 }
 
-void Object3D::shiftTime(int64_t d)
+void Actor::shiftTime(int64_t d)
 {
     for (auto &k : keys) k.frame += d;
+    for (auto &a : acts) a.frame += d;
     path.from += d; path.to += d;
+}
+
+void Actor::stretchTime(double k)
+{
+    for (auto &x : keys) x.frame = std::llround(double(x.frame) * k);
+    keys.erase(std::unique(keys.begin(), keys.end(), [](auto &a, auto &b) { return a.frame == b.frame; }), keys.end());
+    for (auto &a : acts) { a.frame = std::llround(double(a.frame) * k); a.speed = std::clamp(a.speed / k, 0.01, 100.0); }
+    path.from = std::llround(double(path.from) * k); path.to = std::llround(double(path.to) * k);
+}
+
+void Actor::setAct(int64_t f, Act a)
+{
+    a.frame = f;
+    auto it = std::lower_bound(acts.begin(), acts.end(), f, [](const Act &x, int64_t v) { return x.frame < v; });
+    if (it != acts.end() && it->frame == f) *it = std::move(a); else acts.insert(it, std::move(a));
+}
+
+void Object3D::shiftTime(int64_t d)
+{
+    Actor::shiftTime(d);
+    for (auto &x : extras) x.shiftTime(d);
+    for (auto &k : cameraKeys) k.frame += d;
 }
 
 void Object3D::stretchTime(double k)
 {
-    for (auto &x : keys) x.frame = std::llround(double(x.frame) * k);
-    keys.erase(std::unique(keys.begin(), keys.end(), [](auto &a, auto &b) { return a.frame == b.frame; }), keys.end());
-    path.from = std::llround(double(path.from) * k); path.to = std::llround(double(path.to) * k);
+    Actor::stretchTime(k);
+    for (auto &x : extras) x.stretchTime(k);
+    for (auto &x : cameraKeys) x.frame = std::llround(double(x.frame) * k);
+    cameraKeys.erase(std::unique(cameraKeys.begin(), cameraKeys.end(), [](auto &a, auto &b) { return a.frame == b.frame; }), cameraKeys.end());
 }
 
-void Object3D::paint(Scope s, int target, const Material &m)
+// ---- camera
+
+static Camera3D mix(const Camera3D &a, const Camera3D &b, double t)
+{
+    auto m = [t](double p, double q) { return p + (q - p) * t; };
+    // Distance and angle in proportion: the movement looks even.
+    auto g = [t](double p, double q) { return p * std::pow(q / p, t); };
+    return {m(a.turn, b.turn), m(a.tilt, b.tilt), m(a.roll, b.roll), m(a.x, b.x), m(a.y, b.y), m(a.z, b.z), g(a.distance, b.distance), g(a.fov, b.fov), m(a.blur, b.blur), m(a.focus, b.focus)};
+}
+
+Camera3D Object3D::cameraAt(double f, double fps) const
+{
+    Camera3D c = camera;
+    if (!cameraKeys.empty()) {
+        c = f <= double(cameraKeys.front().frame) ? cameraKeys.front().camera : cameraKeys.back().camera;
+        for (size_t i = 1; i < cameraKeys.size(); ++i) {
+            const auto &a = cameraKeys[i - 1], &b = cameraKeys[i];
+            if (f >= double(a.frame) && f < double(b.frame)) { c = mix(a.camera, b.camera, eased((f - double(a.frame)) / double(b.frame - a.frame), a.ease)); break; }
+        }
+    }
+    if (shake > 0 && fps > 0) { // slow drift and small tremor, the same at every playing
+        const double t = f / fps, k = shake * c.fov / 30;
+        auto w = [t](double a, double b, double p) { return std::sin(t * a + p) * 0.6 + std::sin(t * b + p * 2.3) * 0.3 + std::sin(t * b * 2.7 + p * 4.1) * 0.1; };
+        c.turn += 2.2 * k * w(1.3, 3.7, 0.4); c.tilt += 1.6 * k * w(1.7, 4.3, 2.1); c.roll += 1.2 * k * w(0.9, 3.1, 4.4);
+        c.x += 0.012 * k * w(2.1, 5.3, 1.2); c.y += 0.012 * k * w(1.9, 4.9, 3.3);
+    }
+    return c;
+}
+
+void Object3D::setCamera(double f, const Camera3D &c)
+{
+    if (cameraKeys.empty()) { camera = c; return; }
+    const int64_t at = std::llround(f);
+    auto it = std::lower_bound(cameraKeys.begin(), cameraKeys.end(), at, [](const CameraKey &k, int64_t v) { return k.frame < v; });
+    if (it != cameraKeys.end() && it->frame == at) { it->camera = c; return; }
+    cameraKeys.insert(it, {at, c, it == cameraKeys.begin() ? Ease::Smooth : std::prev(it)->ease});
+}
+
+const std::vector<AnimationPreset> &cameraPresets()
+{
+    static const std::vector<AnimationPreset> v = {
+        {"orbit", QT_TRANSLATE_NOOP("Object3D", "Full turn around")}, {"arc", QT_TRANSLATE_NOOP("Object3D", "Quarter turn around")}, {"in", QT_TRANSLATE_NOOP("Object3D", "Move closer")}, {"out", QT_TRANSLATE_NOOP("Object3D", "Move away")},
+        {"rise", QT_TRANSLATE_NOOP("Object3D", "Crane, going up")}, {"travel", QT_TRANSLATE_NOOP("Object3D", "Sideways travelling")}, {"fly", QT_TRANSLATE_NOOP("Object3D", "Arrival from the sky")}, {"vertigo", QT_TRANSLATE_NOOP("Object3D", "Vertigo effect")},
+        {"rack", QT_TRANSLATE_NOOP("Object3D", "Focus from front to back")}};
+    return v;
+}
+
+void applyCamera(Object3D &o, const QString &id, int64_t a, int64_t b)
+{
+    const Camera3D c = o.cameraAt(double(a));
+    b = std::max(a + 2, b);
+    Camera3D p = c, q = c;
+    Ease e = Ease::Smooth;
+    if (id == "orbit") { q.turn += 360; e = Ease::Linear; }
+    else if (id == "arc") { p.turn -= 45; q.turn += 45; }
+    else if (id == "in") p.distance *= 2.4;
+    else if (id == "out") q.distance *= 2.4;
+    else if (id == "rise") { p.tilt = 2; q.tilt = std::min(80.0, std::max(c.tilt, 0.0) + 40); q.distance *= 1.25; }
+    else if (id == "travel") { p.x -= 0.6; q.x += 0.6; e = Ease::Linear; }
+    else if (id == "fly") { p.turn -= 150; p.tilt = 62; p.distance *= 4; }
+    else if (id == "vertigo") { p.fov = 18; q.fov = 75; }
+    else if (id == "rack") { p.blur = q.blur = std::max(c.blur, 0.5); p.focus = c.focus + 0.6; q.focus = c.focus - 0.6; }
+    else return;
+    o.cameraKeys = {{a, p, e}, {b, q, e}};
+}
+
+void Actor::paint(Scope s, int target, const Material &m)
 {
     if (s == Scope::Object) paints.clear(); // a coat over everything
     else std::erase_if(paints, [&](const Paint &p) { return p.scope == s && p.target == target; });
@@ -167,7 +257,7 @@ const std::vector<AnimationPreset> &animationPresets()
     return v;
 }
 
-void applyAnimation(Object3D &o, const QString &id, int64_t a, int64_t b, double fps)
+void applyAnimation(Actor &o, const QString &id, int64_t a, int64_t b, double fps)
 {
     const Pose p = o.poseAt(double(a));
     b = std::max(a + 2, b);
@@ -243,11 +333,14 @@ static Pose poseFrom(const QJsonArray &a)
     return {num(a[0], -1e4, 1e4), num(a[1], -1e4, 1e4), num(a[2], -1e4, 1e4), num(a[3], -1e6, 1e6), num(a[4], -1e6, 1e6), num(a[5], -1e6, 1e6), num(a[6], 1e-4, 1e3, 0.6)};
 }
 
-QJsonObject toJson(const Object3D &o)
+static QJsonObject actorToJson(const Actor &o)
 {
-    QJsonObject j{{"pose", poseArray(o.pose)}, {"zUp", o.zUp}, {"light", o.light}, {"lightAngle", o.lightAngle}, {"lightHeight", o.lightHeight},
-        {"lightPower", o.lightPower}, {"softness", o.softness}, {"shadow", o.shadow}, {"shadowPower", o.shadowPower}, {"reflection", o.reflection},
-        {"ground", o.ground}, {"tilt", o.tilt}, {"fov", o.fov}, {"motionBlur", o.motionBlur}};
+    QJsonObject j{{"pose", poseArray(o.pose)}, {"zUp", o.zUp}};
+    if (o.blend != 0.3) j["blend"] = o.blend;
+    if (o.inPlace) j["inPlace"] = true;
+    QJsonArray acts;
+    for (auto &a : o.acts) { QJsonObject x{{"frame", double(a.frame)}, {"name", a.name}, {"speed", a.speed}, {"loop", a.loop}}; if (!a.file.isEmpty()) x["file"] = a.file; acts.append(x); }
+    if (!acts.isEmpty()) j["acts"] = acts;
     QJsonArray keys, paints;
     for (auto &k : o.keys) keys.append(QJsonObject{{"frame", double(k.frame)}, {"pose", poseArray(k.pose)}, {"ease", int(k.ease)}});
     for (auto &p : o.paints) {
@@ -266,17 +359,39 @@ QJsonObject toJson(const Object3D &o)
     return j;
 }
 
-Object3D objectFromJson(const QJsonObject &j)
+static QJsonArray cameraArray(const Camera3D &c) { return {c.turn, c.tilt, c.roll, c.x, c.y, c.z, c.distance, c.fov, c.blur, c.focus}; }
+static Camera3D cameraFrom(const QJsonArray &a)
 {
-    Object3D o;
-    auto ease = [](const QJsonValue &v) { return Ease(std::clamp(v.toInt(1), 0, 3)); };
+    return {num(a[0], -1e6, 1e6), num(a[1], -90, 90, 12), num(a[2], -1e6, 1e6), num(a[3], -1e4, 1e4), num(a[4], -1e4, 1e4), num(a[5], -1e4, 1e4), num(a[6], 0.01, 1e4, 1), num(a[7], 3, 100, 30), num(a[8], 0, 1), num(a[9], -1e4, 1e4)};
+}
+
+QJsonObject toJson(const Object3D &o)
+{
+    QJsonObject j = actorToJson(o);
+    for (auto &[k, v] : std::initializer_list<std::pair<QString, QJsonValue>>{{"light", o.light}, {"lightAngle", o.lightAngle}, {"lightHeight", o.lightHeight},
+        {"lightPower", o.lightPower}, {"softness", o.softness}, {"shadow", o.shadow}, {"shadowPower", o.shadowPower}, {"reflection", o.reflection},
+        {"ground", o.ground}, {"camera", cameraArray(o.camera)}, {"motionBlur", o.motionBlur}}) j[k] = v;
+    if (o.shake > 0) j["shake"] = o.shake;
+    if (o.backdrop) j["backdrop"] = true;
+    j["floor"] = o.floor.name();
+    QJsonArray keys, extras;
+    for (auto &k : o.cameraKeys) keys.append(QJsonObject{{"frame", double(k.frame)}, {"camera", cameraArray(k.camera)}, {"ease", int(k.ease)}});
+    if (!keys.isEmpty()) j["cameraKeys"] = keys;
+    for (auto &x : o.extras) { QJsonObject e = actorToJson(x); e["media"] = x.mediaId; extras.append(e); }
+    if (!extras.isEmpty()) j["extras"] = extras;
+    return j;
+}
+
+static Ease easeFrom(const QJsonValue &v) { return Ease(std::clamp(v.toInt(1), 0, 3)); }
+
+static void readActor(Actor &o, const QJsonObject &j)
+{
+    const auto ease = easeFrom;
     if (j.contains("pose")) o.pose = poseFrom(j["pose"].toArray());
     o.zUp = j["zUp"].toBool(true);
-    o.light = std::clamp(j["light"].toInt(), 0, int(std::size(kLights)) - 1);
-    o.lightAngle = num(j["lightAngle"], -360, 360, -40); o.lightHeight = num(j["lightHeight"], 0, 90, 50); o.lightPower = num(j["lightPower"], 0, 10, 1);
-    o.softness = num(j["softness"], 0, 1, 0.4); o.shadow = j["shadow"].toBool(true); o.shadowPower = num(j["shadowPower"], 0, 1, 0.6);
-    o.reflection = num(j["reflection"], 0, 1); o.ground = num(j["ground"], -100, 100, -0.3); o.tilt = num(j["tilt"], -90, 90, 12); o.fov = num(j["fov"], 3, 100, 30);
-    o.motionBlur = j["motionBlur"].toBool(true);
+    o.blend = num(j["blend"], 0, 5, 0.3); o.inPlace = j["inPlace"].toBool();
+    for (auto v : j["acts"].toArray()) { const auto a = v.toObject(); o.acts.push_back({int64_t(num(a["frame"], -1e12, 1e12)), a["file"].toString(), a["name"].toString(), num(a["speed"], 0.01, 100, 1), a["loop"].toBool(true)}); }
+    std::stable_sort(o.acts.begin(), o.acts.end(), [](auto &a, auto &b) { return a.frame < b.frame; });
     for (auto v : j["keys"].toArray()) { const auto k = v.toObject(); o.keys.push_back({int64_t(num(k["frame"], -1e12, 1e12)), poseFrom(k["pose"].toArray()), ease(k["ease"])}); }
     std::stable_sort(o.keys.begin(), o.keys.end(), [](auto &a, auto &b) { return a.frame < b.frame; });
     o.keys.erase(std::unique(o.keys.begin(), o.keys.end(), [](auto &a, auto &b) { return a.frame == b.frame; }), o.keys.end());
@@ -293,6 +408,25 @@ Object3D objectFromJson(const QJsonObject &j)
     o.path.closed = p["closed"].toBool(); o.path.orient = p["orient"].toBool(true);
     o.path.from = int64_t(num(p["from"], -1e12, 1e12)); o.path.to = int64_t(num(p["to"], -1e12, 1e12));
     o.path.loops = std::clamp(p["loops"].toInt(1), 1, 100); o.path.ease = ease(p["ease"]);
+}
+
+Object3D objectFromJson(const QJsonObject &j)
+{
+    Object3D o;
+    readActor(o, j);
+    o.light = std::clamp(j["light"].toInt(), 0, int(std::size(kLights)) - 1);
+    o.lightAngle = num(j["lightAngle"], -360, 360, -40); o.lightHeight = num(j["lightHeight"], 0, 90, 50); o.lightPower = num(j["lightPower"], 0, 10, 1);
+    o.softness = num(j["softness"], 0, 1, 0.4); o.shadow = j["shadow"].toBool(true); o.shadowPower = num(j["shadowPower"], 0, 1, 0.6);
+    o.reflection = num(j["reflection"], 0, 1); o.ground = num(j["ground"], -100, 100, -0.3);
+    if (j.contains("camera")) o.camera = cameraFrom(j["camera"].toArray());
+    else { o.camera.tilt = num(j["tilt"], -90, 90, 12); o.camera.fov = num(j["fov"], 3, 100, 30); } // before 0.7
+    o.shake = num(j["shake"], 0, 1); o.backdrop = j["backdrop"].toBool();
+    if (const QColor c(j["floor"].toString()); c.isValid()) o.floor = c;
+    o.motionBlur = j["motionBlur"].toBool(true);
+    for (auto v : j["cameraKeys"].toArray()) { const auto k = v.toObject(); o.cameraKeys.push_back({int64_t(num(k["frame"], -1e12, 1e12)), cameraFrom(k["camera"].toArray()), easeFrom(k["ease"])}); }
+    std::stable_sort(o.cameraKeys.begin(), o.cameraKeys.end(), [](auto &a, auto &b) { return a.frame < b.frame; });
+    o.cameraKeys.erase(std::unique(o.cameraKeys.begin(), o.cameraKeys.end(), [](auto &a, auto &b) { return a.frame == b.frame; }), o.cameraKeys.end());
+    for (auto v : j["extras"].toArray()) { const auto e = v.toObject(); Extra x; x.mediaId = e["media"].toString(); readActor(x, e); if (o.extras.size() < 63) o.extras.push_back(std::move(x)); }
     return o;
 }
 

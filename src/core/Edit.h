@@ -30,6 +30,9 @@ QStringList addMedia(Project &, const QString &mediaId, int64_t at, int nthTrack
 // covered and no hole appears; otherwise a slowed clip stops where the next one starts.
 void setSpeed(Project &, const QStringList &ids, double speed, bool ripple = true);
 // 3D object attached to a tracker of a clip, for as long as the clip lasts. Returns the new clip.
+// One more object in the scene of a 3D clip, standing beside the others. Its number, or -1.
+int addActor(Project &, const QString &clip, const QString &mediaId);
+void removeActor(Project &, const QString &clip, int actor); // never the last one
 QString addObjectOn(Project &, const QString &clip, const QString &tracker, const QString &mediaId);
 // Effect layer, or particles (id of a preset), above what is there. Returns the new clip.
 QString addAdjust(Project &, int64_t at, int64_t length, int nthTrack = 1);

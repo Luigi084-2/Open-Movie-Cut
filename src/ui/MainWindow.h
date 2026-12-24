@@ -65,6 +65,7 @@ private:
     void autoColour(const QString &clip);
     void matchLoudness(const QStringList &clips, double lufs);
     void startTracking(const QRectF &output, const std::vector<QPointF> &points);
+    void addToScene(const QString &clip, const QString &media); // media empty: asks for a file
     void objectOnTracker(const QString &clip, const QString &tracker, const QString &media);
     void deleteSelection(bool ripple);
     void onUpdate(const QString &version, const QString &notes, const QUrl &);

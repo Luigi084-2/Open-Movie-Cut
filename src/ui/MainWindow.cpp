@@ -164,6 +164,9 @@ MainWindow::MainWindow() : m_play([this] { return m_doc.snapshot(); })
     connect(object, &ObjectPanel::toolRequested, m_preview->canvas(), &PreviewCanvas::setTool);
     connect(m_preview->canvas(), &PreviewCanvas::toolChanged, object, &ObjectPanel::setTool);
     connect(m_preview->canvas(), &PreviewCanvas::surfaceClicked, object, &ObjectPanel::surfaceClicked);
+    connect(m_preview->canvas(), &PreviewCanvas::actorClicked, object, &ObjectPanel::setActor);
+    connect(object, &ObjectPanel::actorChanged, m_preview->canvas(), &PreviewCanvas::setActor);
+    connect(object, &ObjectPanel::addRequested, this, &MainWindow::addToScene);
     connect(m_inspector, &Inspector::autoColourRequested, this, &MainWindow::autoColour);
     connect(m_inspector, &Inspector::loudnessRequested, this, &MainWindow::matchLoudness);
     connect(m_inspector, &Inspector::trackRequested, this, [this](const QString &id, MaskShape shape) {
@@ -882,10 +885,24 @@ void MainWindow::matchLoudness(const QStringList &ids, double target)
     });
 }
 
+void MainWindow::addToScene(const QString &clip, const QString &media)
+{
+    if (media.isEmpty()) {
+        const QStringList f = QFileDialog::getOpenFileNames(this, tr("Add an object to the scene"), QSettings().value("importDir").toString(), tr("3D objects") + " (*." + modelExtensions().join(" *.") + ")");
+        if (f.isEmpty()) return;
+        QSettings().setValue("importDir", QFileInfo(f[0]).absolutePath());
+        for (auto &x : f) importFiles({x}, {}, [this, clip](const QString &id) { addToScene(clip, id); });
+        return;
+    }
+    int n = -1;
+    m_doc.apply(tr("Add an object to the scene"), [&](Project &p) { n = edit::addActor(p, clip, media); });
+    if (n >= 0) m_inspector->objectPanel()->setActor(n);
+}
+
 void MainWindow::objectOnTracker(const QString &clip, const QString &tracker, const QString &media)
 {
     if (media.isEmpty()) {
-        const QString f = QFileDialog::getOpenFileName(this, tr("Add a 3D object that follows it"), QSettings().value("importDir").toString(), tr("3D objects") + " (*.step *.stp *.iges *.igs *.brep *.stl *.obj *.ply)");
+        const QString f = QFileDialog::getOpenFileName(this, tr("Add a 3D object that follows it"), QSettings().value("importDir").toString(), tr("3D objects") + " (*." + modelExtensions().join(" *.") + ")");
         if (f.isEmpty()) return;
         QSettings().setValue("importDir", QFileInfo(f).absolutePath());
         importFiles({f}, {}, [this, clip, tracker](const QString &id) { objectOnTracker(clip, tracker, id); });
@@ -986,6 +1003,7 @@ void MainWindow::paste()
         for (auto &[c0, where] : m_clipboard) {
             Clip c = c0;
             if (c.kind == ClipKind::Media && !p.findMedia(c.mediaId)) continue; // copied from another project
+            if (c.object) c.object.edit([&](Object3D &o) { std::erase_if(o.extras, [&](auto &x) { return !p.findMedia(x.mediaId); }); });
             c.id = newId();
             if (!c.linkId.isEmpty()) { auto &l = links[c.linkId]; if (l.isEmpty()) l = newId(); c.linkId = l; }
             c.start += at - first;
@@ -1036,7 +1054,7 @@ void MainWindow::removeMedia()
     const auto ids = m_bin->selectedMedia();
     if (ids.isEmpty()) return;
     int used = 0;
-    for (auto &t : m_doc.project().tracks) for (auto &c : t.clips) used += ids.contains(c.mediaId) || (!c.camId.isEmpty() && ids.contains(c.camId));
+    for (auto &t : m_doc.project().tracks) for (auto &c : t.clips) used += ids.contains(c.mediaId) || (c.object && std::any_of(c.object->extras.begin(), c.object->extras.end(), [&](auto &x) { return ids.contains(x.mediaId); })) || (!c.camId.isEmpty() && ids.contains(c.camId));
     if (used && QMessageBox::question(this, tr("Remove from project"), tr("These media are used in the timeline. Remove their clips too?")) != QMessageBox::Yes) return;
     m_doc.apply(tr("Remove from project"), [&](Project &p) { edit::removeMedia(p, ids); });
 }

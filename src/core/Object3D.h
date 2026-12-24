@@ -10,6 +10,7 @@
 #include <QVector3D>
 #include <cstdint>
 #include <memory>
+#include <utility>
 #include <vector>
 
 namespace omc {
@@ -56,19 +57,27 @@ struct Paint { Scope scope = Scope::Object; int target = 0; Material material; b
 inline constexpr const char *kLights[] = {QT_TRANSLATE_NOOP("Object3D", "Photo studio"), QT_TRANSLATE_NOOP("Object3D", "Daylight"), QT_TRANSLATE_NOOP("Object3D", "Sunset"),
     QT_TRANSLATE_NOOP("Object3D", "Neon night"), QT_TRANSLATE_NOOP("Object3D", "Soft and even")};
 
-struct Object3D {
+// A movement of the file played from a given time: idle, walk, run…
+struct Act {
+    int64_t frame = 0;
+    QString file, name;                        // file: empty = the object's own. name: kNoMove = stands still
+    double speed = 1;
+    bool loop = true;
+    bool operator==(const Act &) const = default;
+};
+inline constexpr const char *kNoMove = "-";
+
+// One object of the scene.
+struct Actor {
     Pose pose;                                 // used while there is no key
     std::vector<PoseKey> keys;                 // sorted by frame
     Path3D path;
     std::vector<Paint> paints;                 // the last one wins
     bool zUp = true;                           // CAD files point up along Z
-    int light = 0;
-    double lightAngle = -40, lightHeight = 50, lightPower = 1, softness = 0.4;
-    bool shadow = true;
-    double shadowPower = 0.6, reflection = 0, ground = -0.3; // height of the invisible floor
-    double tilt = 12, fov = 30;                // camera: degrees above the horizon, vertical angle
-    bool motionBlur = true;
-    bool operator==(const Object3D &) const = default;
+    std::vector<Act> acts;                     // sorted by frame; none = the first movement of the file, again and again
+    double blend = 0.3;                        // seconds to go from one movement to the next
+    bool inPlace = false;                      // walks on the spot
+    bool operator==(const Actor &) const = default;
 
     Pose poseAt(double frame) const;           // keys only
     QMatrix4x4 matrixAt(double frame) const;   // unit object -> world, path included
@@ -76,6 +85,42 @@ struct Object3D {
     void setPose(double frame, const Pose &);  // on the key at this frame (created if needed), or on the object itself
     void paint(Scope, int target, const Material &);
     bool animated() const { return !keys.empty() || path.points.size() > 1; }
+    void shiftTime(int64_t frames);
+    void stretchTime(double factor);
+    void setAct(int64_t frame, Act);           // replaces the one at this frame, or the only one when it starts later
+};
+struct Extra : Actor { QString mediaId; bool operator==(const Extra &) const = default; };
+
+// The camera turns around a point. At distance 1 the frame is one unit high there,
+// whatever the angle of view: changing only the angle is the "vertigo" effect.
+struct Camera3D {
+    double turn = 0, tilt = 12, roll = 0;      // degrees; tilt: above the horizon
+    double x = 0, y = 0, z = 0;                // point looked at
+    double distance = 1, fov = 30;
+    double blur = 0, focus = 0;                // 0..1; what is sharp, from the point looked at, towards the camera
+    bool operator==(const Camera3D &) const = default;
+};
+struct CameraKey { int64_t frame = 0; Camera3D camera; Ease ease = Ease::Smooth; bool operator==(const CameraKey &) const = default; };
+
+struct Object3D : Actor {
+    std::vector<Extra> extras;                 // the other objects of the scene
+    int light = 0;
+    double lightAngle = -40, lightHeight = 50, lightPower = 1, softness = 0.4;
+    bool shadow = true;
+    double shadowPower = 0.6, reflection = 0, ground = -0.3; // height of the invisible floor
+    Camera3D camera;                           // used while there is no key
+    std::vector<CameraKey> cameraKeys;
+    double shake = 0;                          // held by hand, 0..1
+    bool motionBlur = true;
+    bool backdrop = false;                     // the surroundings and the floor are seen
+    QColor floor{120, 122, 128};
+    bool operator==(const Object3D &) const = default;
+
+    int actors() const { return 1 + int(extras.size()); }
+    const Actor &actor(int i) const { return i > 0 && i < actors() ? static_cast<const Actor &>(extras[size_t(i - 1)]) : *this; }
+    Actor &actor(int i) { return const_cast<Actor &>(std::as_const(*this).actor(i)); }
+    Camera3D cameraAt(double frame, double fps = 0) const; // fps: with the shaking
+    void setCamera(double frame, const Camera3D &);
     void shiftTime(int64_t frames);
     void stretchTime(double factor);
 };
@@ -97,7 +142,10 @@ using ObjectRef = Ref<Object3D>;
 struct AnimationPreset { const char *id, *name; };
 const std::vector<AnimationPreset> &animationPresets();
 // Replaces the keys by a ready-made animation over [from, to], around the current pose.
-void applyAnimation(Object3D &, const QString &id, int64_t from, int64_t to, double fps);
+void applyAnimation(Actor &, const QString &id, int64_t from, int64_t to, double fps);
+
+const std::vector<AnimationPreset> &cameraPresets();
+void applyCamera(Object3D &, const QString &id, int64_t from, int64_t to);
 
 QString objectText(const char *source);        // translates a name of these tables
 QJsonObject toJson(const Object3D &);

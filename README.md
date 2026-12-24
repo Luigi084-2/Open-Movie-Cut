@@ -10,6 +10,10 @@
 <br><a href="../../releases">Toutes les versions / All versions</a>
 </p>
 
+![Un personnage animé et un objet dans la même scène / An animated character and an object in one scene](docs/scene.png)
+
+![La caméra virtuelle / The virtual camera](docs/camera.png)
+
 ![Des particules posées dans la vidéo / Particles in the video](docs/particles.png)
 
 ![Le studio direct / The live studio](docs/studio.png)
@@ -46,11 +50,13 @@
 
 ![Les transitions / All the transitions](docs/transitions-all.png)
 
-> **Bêta 0.6.0** : utilisable, mais encore jeune. / **Beta 0.6.0**: usable, still young.
+> **Bêta 0.7.0** : utilisable, mais encore jeune. / **Beta 0.7.0**: usable, still young.
 
 ## Français
 
-**Ce que fait la 0.6.0**
+**Ce que fait la 0.7.0**
+- **Personnages et scènes animés** glTF, GLB et FBX, avec leur squelette et leurs textures ; mouvements enchaînés en douceur, y compris ceux d'autres fichiers du même squelette
+- **Scènes 3D** à plusieurs objets, **caméra virtuelle** animée avec flou de profondeur, 9 mouvements tout prêts, décor et sol au choix
 - **Images clés** sur presque tous les réglages (image, couleurs, masque, effets, son), avec un panneau **Courbes** pour les déplacer et choisir leur mouvement
 - **Calques d'effets** : un seul réglage pour tout ce qui est dessous ; flou, halo lumineux, franges de couleur, glitch, pixels, vagues, vieille cassette
 - **Particules** : 16 modèles (neige, pluie, feu, fumée, étincelles, feu d'artifice, confettis…), tous réglables, qui peuvent suivre un objet
@@ -87,13 +93,13 @@
 **Raccourcis** : Espace lecture · S couper · C ciseaux · V sélection · T titre · L calque d'effets · Alt+← / Alt+→ image clé précédente / suivante · Suppr / Maj+Suppr supprimer / refermer le trou · K suivre un objet · Ctrl+T fondu enchaîné · Ctrl+Maj+R moitié de la vitesse · Ctrl+R vitesse normale · N aimant · Ctrl+molette zoom · Alt+molette hauteur des pistes · Alt+clic un seul clip d'une paire image + son
 
 **Prévu**
-- 0.7, 3D animée : personnages et scènes glTF ou FBX, caméra virtuelle, plusieurs objets ensemble
+- 0.8, compositing : incrustation avancée, formes et textes animés, modes de fusion
 
 ## English
 
-**What 0.6.0 does**: **keyframes** on nearly every setting with a curve editor, **effect layers** (blur, glow, colour fringes, glitch, pixels, waves, old tape), **particles** (16 presets, all adjustable, able to follow an object); **generated pictures** (30 to 60 or 120 fps, smooth slow motion, with the RIFE network on Vulkan, on your own computer); clip speed from 5 to 2000 % with the pitch kept; **multicam** lined up by sound, cut live with keys 1 to 9; **cinema picture** (10 and 12 bit throughout, SDR or HDR projects, LOG cameras, EXR, DPX and image sequences, HLG, HDR10, ProRes and DNxHR export); masks, hand-drawn ones included, noise reduction, subtitles; **live studio** (scenes, screen, window and camera capture, green screen, sound mixer, streaming to several RTMP, RTMPS or SRT servers while recording); **3D objects** (STEP, IGES, BREP, STL, OBJ, PLY) ray traced into the video with 28 realistic materials, painting by click, handles on every axis, keyframes, ready-made animations and paths drawn in the picture; drag and drop import, multi-track editing (razor, trim, magnet, fades, unlimited undo), **91 transitions**, **colour grading** (wheels, LUTs, 20 styles, scopes), **object tracking** (areas of any shape; hide a number plate, attach a title or a 3D object, stabilise), **sound tools** (equaliser, compressor, gate, reverb, loudness), titles, direct manipulation in the preview, **Vulkan** rendering with CPU fallback, H.264 / H.265 / AV1 export through **NVENC, AMF, Quick Sync, VAAPI** or the CPU, projects up to **8K** and **120 fps** with automatic proxies, **compressed or lossless sound** (AAC, MP3, Opus, FLAC, ALAC, WAV, up to 32 bit / 384 kHz, bit-perfect 64-bit mixing), sound-only export, autosave and crash recovery.
+**What 0.7.0 does**: **animated characters and scenes** (glTF, GLB, FBX, with skeletons, textures and movements blended into each other, also taken from other files), several objects in one scene, a **virtual camera** with depth of field and ready-made moves; **keyframes** on nearly every setting with a curve editor, **effect layers** (blur, glow, colour fringes, glitch, pixels, waves, old tape), **particles** (16 presets, all adjustable, able to follow an object); **generated pictures** (30 to 60 or 120 fps, smooth slow motion, with the RIFE network on Vulkan, on your own computer); clip speed from 5 to 2000 % with the pitch kept; **multicam** lined up by sound, cut live with keys 1 to 9; **cinema picture** (10 and 12 bit throughout, SDR or HDR projects, LOG cameras, EXR, DPX and image sequences, HLG, HDR10, ProRes and DNxHR export); masks, hand-drawn ones included, noise reduction, subtitles; **live studio** (scenes, screen, window and camera capture, green screen, sound mixer, streaming to several RTMP, RTMPS or SRT servers while recording); **3D objects** (STEP, IGES, BREP, STL, OBJ, PLY) ray traced into the video with 28 realistic materials, painting by click, handles on every axis, keyframes, ready-made animations and paths drawn in the picture; drag and drop import, multi-track editing (razor, trim, magnet, fades, unlimited undo), **91 transitions**, **colour grading** (wheels, LUTs, 20 styles, scopes), **object tracking** (areas of any shape; hide a number plate, attach a title or a 3D object, stabilise), **sound tools** (equaliser, compressor, gate, reverb, loudness), titles, direct manipulation in the preview, **Vulkan** rendering with CPU fallback, H.264 / H.265 / AV1 export through **NVENC, AMF, Quick Sync, VAAPI** or the CPU, projects up to **8K** and **120 fps** with automatic proxies, **compressed or lossless sound** (AAC, MP3, Opus, FLAC, ALAC, WAV, up to 32 bit / 384 kHz, bit-perfect 64-bit mixing), sound-only export, autosave and crash recovery.
 
-**Planned**: animated 3D scenes and characters (0.7).
+**Planned**: compositing: advanced keying, animated shapes and text, blending modes (0.8).
 
 ## Compiler / Build
 
@@ -128,7 +134,9 @@ Each thread works on an immutable snapshot of the project, so nothing has to loc
 
 **Luigi Laplace** ([@Luigi084](https://github.com/Luigi084)) : auteur du projet / project author.
 
-Open-Movie-Cut s'appuie sur / is built on Qt, FFmpeg, Vulkan, OpenCASCADE, miniaudio, Monocypher ([détails / details](THIRD_PARTY.md)).
+Open-Movie-Cut s'appuie sur / is built on Qt, FFmpeg, Vulkan, OpenCASCADE, ufbx, cgltf, miniaudio, Monocypher ([détails / details](THIRD_PARTY.md)).
+
+Modèles 3D des captures / 3D models in the pictures: [Fox](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/Fox) (PixelMannen, CC0 ; animation tomkranis, CC BY 4.0 ; conversion glTF @AsoboStudio et @scurest, CC BY 4.0), [Toy Car](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/ToyCar) (CC0).
 
 ## Licence
 

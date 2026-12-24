@@ -1,3 +1,13 @@
+## 0.7.0 beta
+
+- Personnages et scènes 3D animés en glTF, GLB et FBX : squelette, animations, formes du visage, textures, relief, zones transparentes ou lumineuses
+- Mouvements enchaînés en douceur sur la durée du clip (attendre, marcher, courir…), en boucle ou une fois, à la vitesse voulue, sur place ou non ; ceux d'autres fichiers du même squelette s'ajoutent aussi
+- Plusieurs objets dans la même scène, avec les ombres et les reflets des uns sur les autres ; un clic dans l'image prend un objet
+- Caméra virtuelle : tourner autour, se décaler, s'approcher à la souris ; images clés, 9 mouvements tout prêts (tour complet, grue, travelling, vertigo…), caméra à l'épaule
+- Flou de profondeur, avec le point net au choix et animable
+- Décor et sol visibles au choix : la scène devient un film à part entière, sans vidéo dessous
+- Un projet enregistré avec la 0.7 ne s'ouvre pas dans les versions précédentes
+
 ## 0.6.0 beta
 
 - Images clés sur presque tous les réglages : image, couleurs, masque, effets, particules, volume et retouche du son ; un losange à côté du réglage pose une clé

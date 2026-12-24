@@ -610,6 +610,11 @@ void TimelineWidget::drawClip(QPainter &p, const Clip &c, const Track &t, const 
         const double yy = r.bottom() - 7;
         if (o.path.points.size() > 1) { p.setPen(QPen(cyan, 2)); p.drawLine(QPointF(at(o.path.from), r.bottom() - 2), QPointF(at(o.path.to), r.bottom() - 2)); }
         p.setPen(QPen(bg, 1)); p.setBrush(QColor(0xff, 0xd6, 0x00));
+        for (auto &k : o.cameraKeys) { const double xx = at(k.frame); p.setBrush(cyan); p.drawEllipse(QPointF(xx, yy), 4, 4); }
+        p.setBrush(QColor(0xff, 0xd6, 0x00));
+        for (int i = 1; i < o.actors(); ++i) for (auto &k : o.actor(i).keys) { const double xx = at(k.frame); p.drawPolygon(QPolygonF{{QPointF(xx, yy - 3.5), QPointF(xx + 3.5, yy), QPointF(xx, yy + 3.5), QPointF(xx - 3.5, yy)}}); }
+        for (int i = 0; i < o.actors(); ++i) for (auto &a : o.actor(i).acts) if (a.frame > c.in) { p.setPen(QPen(Qt::white, 1, Qt::DotLine)); p.drawLine(QPointF(at(a.frame), r.top() + 18), QPointF(at(a.frame), r.bottom())); } // another movement
+        p.setPen(QPen(bg, 1));
         for (auto &k : o.keys) { const double xx = at(k.frame); p.drawPolygon(QPolygonF{{QPointF(xx, yy - 5), QPointF(xx + 5, yy), QPointF(xx, yy + 5), QPointF(xx - 5, yy)}}); }
     }
     if (!c.curves.empty()) { // moments that hold a key, whatever the setting

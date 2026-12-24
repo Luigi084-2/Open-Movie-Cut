@@ -543,7 +543,7 @@ private slots:
         for (auto *c : panel->findChildren<QComboBox *>()) if (c->count() == 3) scope = c;
         QVERIFY(scope);
         scope->setCurrentIndex(1); emit scope->activated(1);
-        auto *materials = panel->findChild<QListWidget *>();
+        QListWidget *materials = nullptr; for (auto *l : panel->findChildren<QListWidget *>()) if (l->objectName() != "scene") materials = l;
         for (int i = 0; i < int(materialPresets().size()); ++i) if (QString(materialPresets()[size_t(i)].id) == "walnut") { materials->setCurrentRow(i); emit materials->itemClicked(materials->item(i)); }
         QVERIFY(obj().paints.empty());
         const auto mesh = loadMesh(model);
@@ -580,7 +580,7 @@ private slots:
         doc->apply("clean", [&](Project &p) { p.findClip(id)->object.edit([](Object3D &o) { o.path = {}; }); });
         while (tl->playhead() > doc->project().findClip(id)->start) QTest::keyClick(w.get(), Qt::Key_Left);
         QToolButton *key = nullptr;
-        for (auto *b : panel->findChildren<QToolButton *>()) if (!b->text().isEmpty()) key = b;
+        key = panel->findChild<QToolButton *>("key");
         QVERIFY(key); key->click();
         QCOMPARE(int(obj().keys.size()), 1);
         for (int i = 0; i < 20; ++i) QTest::keyClick(w.get(), Qt::Key_Right);
@@ -592,6 +592,73 @@ private slots:
         QVERIFY(mean > p1.x + 0.04 && mean < obj().keys[1].pose.x - 0.04);
         QTest::keyClick(w.get(), Qt::Key_Delete);
         QVERIFY(!doc->project().findClip(id));
+    }
+
+    // A character, a second object, a second movement, the camera.
+    void animatedScene()
+    {
+        const bool shots = qEnvironmentVariableIsSet("OMC_SHOTS");
+        const QStringList own = qEnvironmentVariable("OMC_DEMO").split(';', Qt::SkipEmptyParts); // finer models for the pictures of the documentation
+        const QString a = own.value(0, OMC_TEST_DATA "/post.glb"), b = own.value(1, OMC_TEST_DATA "/mover.fbx");
+        const int steps = doc->undoStack()->index();
+        MediaItem ma, mb; QString e; QVERIFY2(probeMedia(a, ma, &e), qPrintable(e)); QVERIFY2(probeMedia(b, mb, &e), qPrintable(e));
+        QString id;
+        doc->apply("models", [&](Project &p) { p.media.push_back(ma); p.media.push_back(mb); id = edit::addMedia(p, ma.id, 0, 6)[0]; });
+        auto obj = [&]() -> const Object3D & { return *doc->project().findClip(id)->object; };
+        emit tl->seekRequested(10); QTRY_COMPARE(tl->playhead(), int64_t(10));
+        tl->select({id});
+        auto *in = w->findChild<Inspector *>(); auto *panel = in->objectPanel(); auto *canvas = w->findChild<PreviewCanvas *>();
+        for (int i = 0; i < in->count(); ++i) if (in->widget(i)->isAncestorOf(panel)) in->setCurrentIndex(i);
+        auto *scene = panel->findChild<QListWidget *>("scene"); auto *act = panel->findChild<QComboBox *>("movement"); auto *here = panel->findChild<QPushButton *>("here"); auto *cam = panel->findChild<QComboBox *>("cameraMovement");
+        QVERIFY(scene && act && here && cam);
+        QCOMPARE(scene->count(), 1); QVERIFY(!act->isHidden()); QCOMPARE(act->currentIndex(), 0); QVERIFY(act->count() >= 4);
+        // Another movement from a later moment.
+        emit tl->seekRequested(50); QTRY_COMPARE(tl->playhead(), int64_t(50));
+        here->click();
+        QCOMPARE(obj().acts.size(), size_t(2)); QCOMPARE(obj().acts[1].frame, int64_t(50)); QCOMPARE(act->currentIndex(), 1);
+        emit tl->seekRequested(20); QTRY_COMPARE(tl->playhead(), int64_t(20)); QCOMPARE(act->currentIndex(), 0);
+        // One from another file.
+        panel->addMovements({OMC_TEST_DATA "/moves.glb"});
+        QCOMPARE(obj().acts[0].name, QString("mixamo.com")); QVERIFY(act->currentText().contains("moves"));
+        act->setCurrentIndex(0); emit act->activated(0); QCOMPARE(obj().acts[0].file, QString());
+        // A second object, taken by a click in the picture.
+        emit panel->addRequested(id, mb.id);
+        QCOMPARE(obj().actors(), 2); QCOMPARE(scene->count(), 2); QCOMPARE(panel->actor(), 1);
+        QCOMPARE(act->parentWidget()->isHidden(), actionsOf(*loadMesh(b)).isEmpty()); // nothing to play: nothing to choose
+        if (!own.isEmpty()) doc->apply("look", [&](Project &p) { p.findClip(id)->object.edit([](Object3D &o) {
+            o.pose.scale = .95; o.pose.ry = -50; o.pose.x = -.28; o.pose.y = o.ground + .5 * .95 * .51; o.actor(1).pose.x = .42; o.actor(1).pose.z = -.25; o.actor(1).pose.scale = .55; o.actor(1).pose.ry = -40;
+            o.backdrop = true; o.light = 1; o.floor = QColor(92, 116, 78); o.camera.blur = .45; o.acts[0].name = "Walk"; o.inPlace = true; }); });
+        canvas->setTool(Tool3D::Move);
+        auto at = [&](int actor) {
+            const auto &p = doc->project(); const QSize s(p.width, p.height);
+            const QSizeF t = QSizeF(s).scaled(QSizeF(canvas->size()) - QSizeF(16, 16), Qt::KeepAspectRatio);
+            const auto v = View3D::make(p, *p.findClip(id), s, double(tl->playhead()), actor); const QPointF q = *v.project(v.object.map(QVector3D()));
+            return QPointF((canvas->width() - t.width()) / 2 + q.x() * t.width() / s.width(), (canvas->height() - t.height()) / 2 + q.y() * t.height() / s.height()).toPoint();
+        };
+        if (own.isEmpty()) { emit tl->seekRequested(0); QTRY_COMPARE(tl->playhead(), int64_t(0)); } // the post still stands straight
+        const Pose p1 = obj().actor(1).pose, p0 = obj().pose;
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(0)); QCOMPARE(panel->actor(), 0); QCOMPARE(scene->currentRow(), 0);
+        QTest::mouseClick(canvas, Qt::LeftButton, {}, at(1)); QCOMPARE(panel->actor(), 1);
+        auto pull = [&](QPoint from, QPoint to, Qt::MouseButton button) { QTest::mousePress(canvas, button, {}, from); QMouseEvent m(QEvent::MouseMove, to, canvas->mapToGlobal(to), Qt::NoButton, button, {}); QApplication::sendEvent(canvas, &m); QTest::mouseRelease(canvas, button, {}, to); };
+        pull(at(1), at(1) + QPoint(20, 0), Qt::LeftButton);
+        QVERIFY(obj().actor(1).pose.x > p1.x + .01); QCOMPARE(obj().pose == p0, true);
+        doc->undoStack()->undo();
+        QTest::qWait(shots ? 9000 : 200);
+        shot("scene");
+        // The camera: turn, move aside, come closer.
+        canvas->setTool(Tool3D::Camera);
+        const Camera3D c0 = obj().camera;
+        pull({200, 200}, {260, 210}, Qt::LeftButton); QVERIFY(obj().camera.turn < c0.turn - 5 && obj().camera.tilt > c0.tilt + 1); QCOMPARE(obj().camera.x, c0.x);
+        const Camera3D c1 = obj().camera;
+        pull({200, 200}, {240, 200}, Qt::RightButton); QCOMPARE(obj().camera.turn, c1.turn); QVERIFY(obj().camera.x < c1.x - .02);
+        QWheelEvent wheel(QPointF(200, 200), canvas->mapToGlobal(QPointF(200, 200)), {}, {0, 240}, Qt::NoButton, {}, Qt::NoScrollPhase, false); QApplication::sendEvent(canvas, &wheel);
+        QVERIFY(obj().camera.distance < c1.distance * .9); QCOMPARE(obj().pose == p0, true);
+        for (int i = 0; i < cam->count(); ++i) if (cam->itemData(i).toString() == "orbit") { cam->setCurrentIndex(i); emit cam->activated(i); }
+        QCOMPARE(obj().cameraKeys.size(), size_t(2)); QCOMPARE(cam->currentIndex(), 0);
+        QTest::qWait(shots ? 9000 : 200);
+        shot("camera");
+        while (doc->undoStack()->index() > steps) doc->undoStack()->undo();
+        canvas->setTool(Tool3D::Move);
     }
 
     // One click on "Install": download, save, install, leave.

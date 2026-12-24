@@ -16,6 +16,7 @@ OMC_OP(+) OMC_OP(-) OMC_OP(*) OMC_OP(/)
 #define OMC_F1(n) inline float n(float a) { return std::n(a); }
 OMC_F1(sin) OMC_F1(cos) OMC_F1(asin) OMC_F1(sqrt) OMC_F1(floor) OMC_F1(abs)
 #undef OMC_F1
+inline float log2(float a) { return std::log2(a); }
 inline float atan(float y, float x) { return std::atan2(y, x); }
 inline float pow(float a, float b) { return std::pow(a, b); }
 inline float min(float a, float b) { return a < b ? a : b; }

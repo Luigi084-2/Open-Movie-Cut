@@ -8,7 +8,7 @@ class QPainter;
 
 namespace omc {
 
-enum class Tool3D { Move, Rotate, Path, Paint };
+enum class Tool3D { Move, Rotate, Path, Paint, Camera };
 
 struct HandleContext {
     View3D view;                               // to widget pixels
@@ -20,16 +20,17 @@ struct HandleContext {
 class ObjectHandles {
 public:
     Tool3D tool = Tool3D::Move;
-    void draw(QPainter &, const Object3D &, const HandleContext &) const;
-    bool hover(const Object3D &, const HandleContext &, const QPointF &); // true when something lights up or off
+    void draw(QPainter &, const Actor &, const HandleContext &) const;
+    bool hover(const Actor &, const HandleContext &, const QPointF &); // true when something lights up or off
     Qt::CursorShape cursor() const;
     // True when the object was changed at once (a point added or removed).
-    bool press(Object3D &, const HandleContext &, const QPointF &, Qt::MouseButton, Qt::KeyboardModifiers);
-    void drag(Object3D &base, const HandleContext &, const QPointF &, Qt::KeyboardModifiers) const; // base: as it was at the press
+    bool press(Actor &, const HandleContext &, const QPointF &, Qt::MouseButton, Qt::KeyboardModifiers);
+    void drag(Actor &base, const HandleContext &, const QPointF &, Qt::KeyboardModifiers) const; // base: as it was at the press
+    bool holds() const { return m_grab >= 0; }
     void release() { m_grab = -1; m_point = -1; }
 private:
-    int pick(const Object3D &, const HandleContext &, const QPointF &) const;
-    int pickPoint(const Object3D &, const HandleContext &, const QPointF &) const;
+    int pick(const Actor &, const HandleContext &, const QPointF &) const;
+    int pickPoint(const Actor &, const HandleContext &, const QPointF &) const;
     int m_hot = -1, m_grab = -1, m_point = -1;  // 0..2 = X, Y, Z
     QPointF m_press;
 };

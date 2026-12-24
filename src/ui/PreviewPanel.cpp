@@ -33,8 +33,9 @@ PreviewCanvas::PreviewCanvas(Document *d, QWidget *parent) : QWidget(parent), m_
         {"move3d", tr("Move the object: pull an arrow, or the object itself. Wheel: size")},
         {"rotate3d", tr("Turn the object: pull a ring, or anywhere to turn freely")},
         {"path3d", tr("Path: click to add points, pull them (Shift: height), right-click to remove one")},
-        {"paint3d", tr("Paint: click a part of the object")}};
-    for (int i = 0; i < 4; ++i) {
+        {"paint3d", tr("Paint: click a part of the object")},
+        {"camera3d", tr("Camera: drag to turn around, right button to move aside, wheel to move closer")}};
+    for (int i = 0; i < 5; ++i) {
         auto *b = m_toolButtons[i] = new QToolButton;
         b->setIcon(theme::icon(t[i].icon)); b->setIconSize({20, 20}); b->setToolTip(t[i].tip); b->setCheckable(true); b->setAutoExclusive(true); b->setFocusPolicy(Qt::NoFocus);
         h->addWidget(b);
@@ -66,9 +67,21 @@ HandleContext PreviewCanvas::context(const Clip &c) const
 {
     const auto &p = m_doc->project();
     const QSize s(p.width, p.height);
-    HandleContext x{View3D::make(p, c, s, double(m_frame)), target(), double(c.in + m_frame - c.start), c.in, c.in + c.length - 1};
+    HandleContext x{View3D::make(p, c, s, double(m_frame), std::min(m_actor, c.object->actors() - 1)), target(), double(c.in + m_frame - c.start), c.in, c.in + c.length - 1};
     x.view.toFrame = x.view.toFrame * QTransform::fromScale(x.target.width() / s.width(), x.target.height() / s.height()) * QTransform::fromTranslate(x.target.left(), x.target.top());
     return x;
+}
+
+void PreviewCanvas::setActor(int n) { if (n != m_actor) { m_actor = n; update(); } }
+
+int PreviewCanvas::actorAt(const Clip &c, QPointF at, Touch *hit) const
+{
+    const auto &p = m_doc->project();
+    const QRectF r = target();
+    const QSize s(p.width, p.height);
+    const Touch t = touch(p, c, sceneMeshes(p, c, double(m_frame)), s, QTransform::fromScale(r.width() / s.width(), r.height() / s.height()) * QTransform::fromTranslate(r.left(), r.top()), double(m_frame), at);
+    if (hit) *hit = t;
+    return t ? t.actor : -1;
 }
 
 QRectF PreviewCanvas::target() const
@@ -287,7 +300,7 @@ void PreviewCanvas::paintEvent(QPaintEvent *)
         p.setPen(QPen(theme::accent, 1.6)); p.drawEllipse(mid, 7, 7); p.drawLine(mid - QPointF(12, 0), mid + QPointF(12, 0)); p.drawLine(mid - QPointF(0, 12), mid + QPointF(0, 12));
         p.restore();
     }
-    if (const Clip *c = object(); c && !m_asking && !m_playing) { p.save(); p.setClipRect(r); m_handles.draw(p, *c->object, context(*c)); p.restore(); }
+    if (const Clip *c = object(); c && !m_asking && !m_playing) { p.save(); p.setClipRect(r); m_handles.draw(p, c->object->actor(m_actor), context(*c)); p.restore(); }
     if (m_drawing) {
         p.setPen(QPen(QColor(0, 0, 0, 150), 3)); QPolygonF line; for (auto &q : m_drawn) line << q;
         if (!line.isEmpty()) line << m_mouse;
@@ -372,13 +385,22 @@ void PreviewCanvas::mousePressEvent(QMouseEvent *e)
         m_base = m_doc->project();
         const auto x = context(*c);
         if (m_handles.tool == Tool3D::Paint) {
-            const auto *m = m_base.findMedia(c->mediaId);
-            const auto mesh = m ? loadMesh(m->path) : nullptr; // already in memory: it is on screen
-            if (const Touch t = mesh ? touch(x.view, *mesh, e->position()) : Touch(); t && e->button() == Qt::LeftButton) emit surfaceClicked(t.surface, t.part);
+            Touch t;
+            if (e->button() != Qt::LeftButton || actorAt(*c, e->position(), &t) < 0) return;
+            if (t.actor != m_actor) emit actorClicked(t.actor);
+            emit surfaceClicked(t.surface, t.part);
+            return;
+        }
+        if (m_handles.tool == Tool3D::Camera) {
+            m_press = e->position(); m_dragging = true;
+            m_pan = e->button() != Qt::LeftButton || e->modifiers() & Qt::ShiftModifier;
             return;
         }
         Object3D o = *c->object;
-        const bool changed = m_handles.press(o, x, e->position(), e->button(), e->modifiers());
+        const bool changed = m_handles.press(o.actor(m_actor), x, e->position(), e->button(), e->modifiers());
+        // A click on another object takes it, unless a handle is under the mouse.
+        if (!changed && e->button() == Qt::LeftButton && m_handles.tool != Tool3D::Path && !m_handles.holds() && o.actors() > 1)
+            if (const int n = actorAt(*c, e->position(), nullptr); n >= 0 && n != m_actor) { emit actorClicked(n); m_handles.press(o.actor(m_actor), context(*c), e->position(), e->button(), e->modifiers()); }
         if (changed) { Project p = m_base; p.findClip(m_clip)->object.set(o); m_doc->commit(tr("Path of the object"), p); m_base = m_doc->project(); }
         m_dragging = e->button() == Qt::LeftButton;
         update();
@@ -406,11 +428,20 @@ void PreviewCanvas::mouseMoveEvent(QMouseEvent *e)
     } return; }
     if (const Clip *c = object()) {
         const auto x = context(*c);
-        if (!m_dragging) { if (m_handles.hover(*c->object, x, e->position())) update(); setCursor(m_handles.cursor()); return; }
+        if (!m_dragging) { if (m_handles.hover(c->object->actor(m_actor), x, e->position())) update(); setCursor(m_handles.cursor()); return; }
         const Clip *b = m_base.findClip(m_clip);
         if (!b || !b->object) return;
         Object3D o = *b->object;
-        m_handles.drag(o, x, e->position(), e->modifiers());
+        if (m_handles.tool == Tool3D::Camera) {
+            const double t = x.time;
+            Camera3D k = o.cameraAt(t);
+            const QPointF d = (e->position() - m_press) / x.target.height();
+            if (m_pan) { // what is under the mouse stays there
+                const QVector3D v = x.view.right * float(-d.x()) + x.view.up * float(d.y());
+                k.x += double(v.x()); k.y += double(v.y()); k.z += double(v.z());
+            } else { k.turn -= d.x() * 200; k.tilt = std::clamp(k.tilt + d.y() * 130, -89.0, 89.0); }
+            o.setCamera(t, k);
+        } else m_handles.drag(o.actor(m_actor), x, e->position(), e->modifiers());
         Project p = m_base;
         p.findClip(m_clip)->object.set(std::move(o));
         m_doc->preview(std::move(p));
@@ -455,7 +486,7 @@ void PreviewCanvas::mouseReleaseEvent(QMouseEvent *)
     const bool model = object(), mask = m_grip != Grip::None;
     m_grip = Grip::None;
     m_handles.release();
-    m_doc->commit(mask ? tr("Mask") : model ? tr("Move the object") : tr("Move picture"), m_doc->project());
+    m_doc->commit(mask ? tr("Mask") : model ? m_handles.tool == Tool3D::Camera ? tr("Move the camera") : tr("Move the object") : tr("Move picture"), m_doc->project());
     update();
 }
 
@@ -465,7 +496,11 @@ void PreviewCanvas::wheelEvent(QWheelEvent *e)
     const double k = std::pow(1.0008, e->angleDelta().y());
     if (const Clip *o = object()) {
         const double t = double(o->in + m_frame - o->start);
-        m_doc->apply(tr("Size of the object"), [&](Project &p) { p.findClip(m_clip)->object.edit([&](Object3D &x) { Pose q = x.poseAt(t); q.scale = std::clamp(q.scale * k, 0.01, 50.0); x.setPose(t, q); }); }, "wheel3d" + m_clip + QString::number(t));
+        if (m_handles.tool == Tool3D::Camera) {
+            m_doc->apply(tr("Move the camera"), [&](Project &p) { p.findClip(m_clip)->object.edit([&](Object3D &x) { Camera3D c = x.cameraAt(t); c.distance = std::clamp(c.distance / k, 0.02, 500.0); x.setCamera(t, c); }); }, "wheelcam" + m_clip + QString::number(t));
+            return;
+        }
+        m_doc->apply(tr("Size of the object"), [&](Project &p) { p.findClip(m_clip)->object.edit([&](Object3D &x) { Actor &a = x.actor(m_actor); Pose q = a.poseAt(t); q.scale = std::clamp(q.scale * k, 0.01, 50.0); a.setPose(t, q); }); }, "wheel3d" + m_clip + QString::number(m_actor) + QString::number(t));
         return;
     }
     m_doc->apply(tr("Resize picture"), [&](Project &p) { editAt(*p.findClip(m_clip), m_frame, [&](Clip &c) { c.scale = std::clamp(c.scale * k, 0.01, 20.0); }); }, "wheel" + m_clip + (active()->curves.empty() ? QString() : QString::number(m_frame)));

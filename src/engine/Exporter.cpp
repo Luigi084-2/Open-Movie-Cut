@@ -155,12 +155,27 @@ bool Exporter::writePicture(const QImage &picture, const QString &path, bool alp
     return out.open(QIODevice::WriteOnly) && out.write(reinterpret_cast<const char *>(pkt->data), pkt->size) == pkt->size && out.flush();
 }
 
+// What stops a clip from being drawn: a missing file, a damaged 3D object.
+static QString unreadable(const Project &p, const Clip &c)
+{
+    auto gone = [](const QString &f) { return QFileInfo::exists(f) ? QString() : Exporter::tr("File not found: %1").arg(QDir::toNativeSeparators(f)); };
+    QStringList media{c.mediaId};
+    if (c.object) for (auto &x : c.object->extras) media << x.mediaId;
+    for (auto &id : media) if (const auto *m = p.findMedia(id)) {
+        if (const QString e = gone(m->path); !e.isEmpty()) return e;
+        QString e;
+        if (m->kind == MediaKind::Model && !loadMesh(m->path, &e)) return m->name() + ": " + e;
+    }
+    if (c.object) for (int i = 0; i < c.object->actors(); ++i) for (auto &a : c.object->actor(i).acts) if (!a.file.isEmpty()) if (const QString e = gone(a.file); !e.isEmpty()) return e;
+    return {};
+}
+
 // Numbered pictures, and the sound beside them in a WAV file.
 bool Exporter::runSequence(Project p, ExportSettings s, QString *error)
 {
     auto fail = [&](const QString &m) { if (error) *error = m; return false; };
     for (auto &t : p.tracks)
-        for (auto &c : t.clips) if (const auto *m = !t.muted ? p.findMedia(c.mediaId) : nullptr; m && !QFileInfo::exists(m->path)) return fail(tr("File not found: %1").arg(QDir::toNativeSeparators(m->path)));
+        for (auto &c : t.clips) if (!t.muted) if (const QString e = unreadable(p, c); !e.isEmpty()) return fail(e);
     const QString folder = sequenceFolder(s.path), name = QFileInfo(s.path).completeBaseName(), ext = sequenceSuffix(s.encoder);
     if (QDir d(folder); d.exists() && !d.isEmpty()) return fail(tr("The folder \"%1\" already contains files; choose another name.").arg(QDir::toNativeSeparators(folder)));
     if (!QDir().mkpath(folder)) return fail(tr("Cannot write the file: %1").arg(QDir::toNativeSeparators(folder)));
@@ -238,11 +253,7 @@ bool Exporter::run(const Project &project, ExportSettings s, QString *error)
         if (QFileInfo::exists(m.path) && QFileInfo::exists(s.path) && QFileInfo(m.path) == QFileInfo(s.path)) return fail(tr("This file is used in the project; choose another name."));
     for (auto &t : p.tracks) // rather than a film with holes in it
         for (auto &c : t.clips)
-            if (const auto *m = !t.muted ? p.findMedia(c.mediaId) : nullptr) {
-                if (!QFileInfo::exists(m->path)) return fail(tr("File not found: %1").arg(QDir::toNativeSeparators(m->path)));
-                QString e;
-                if (m->kind == MediaKind::Model && !loadMesh(m->path, &e)) return fail(m->name() + ": " + e);
-            }
+            if (!t.muted) if (const QString e = unreadable(p, c); !e.isEmpty()) return fail(e);
 
     if (s.video && masterCodec(s.encoder) && fi_suffix(s.path) == "mp4") return fail(tr("ProRes and DNxHR need a .mov or .mkv file."));
     if (!sound || !sound->fits(fi_suffix(s.path))) return fail(tr("This sound format does not fit in a .%1 file.").arg(fi_suffix(s.path)));

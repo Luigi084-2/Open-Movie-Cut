@@ -195,6 +195,7 @@ bool probeMedia(const QString &path, MediaItem &m, QString *error)
         m.unitHeight = double(mesh->zUp ? mesh->half.z() : mesh->half.y());
         const auto &s = mesh->size;
         m.codec = QCoreApplication::translate("Media", "%1 × %2 × %3 mm · %4 triangles · %5 part(s)").arg(s.x(), 0, 'g', 4).arg(s.y(), 0, 'g', 4).arg(s.z(), 0, 'g', 4).arg(mesh->triangles).arg(mesh->parts);
+        if (mesh->rig) m.codec = QCoreApplication::translate("Media", "%1 triangles · %2 part(s) · %3 movement(s)").arg(mesh->triangles).arg(mesh->parts).arg(actionsOf(*mesh).size());
         return true;
     }
     auto f = ff::open(path, error);

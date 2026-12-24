@@ -8,6 +8,8 @@
 | OpenCASCADE Technology 8.0.1 (binaries published by the Netgen project) | LGPL-2.1 with exception | https://github.com/Open-Cascade-SAS/OCCT, https://pypi.org/project/netgen-occt |
 | ncnn 20261020 (runs the network that generates pictures) | BSD-3-Clause | https://github.com/Tencent/ncnn |
 | RIFE 4.6, trained network (Zhewei Huang and others; ncnn version by nihui) | MIT | https://github.com/hzwer/ECCV2022-RIFE, https://github.com/nihui/rife-ncnn-vulkan |
+| cgltf (reads glTF files) | MIT | https://github.com/jkuhlmann/cgltf |
+| ufbx (reads FBX files) | MIT / public domain | https://github.com/ufbx/ufbx |
 | Monocypher | BSD-2-Clause / CC0 | https://github.com/LoupVaillant/Monocypher |
 | Vulkan headers | Apache-2.0 / MIT | https://github.com/KhronosGroup/Vulkan-Headers |
 | ICU, HarfBuzz and other libraries used by Qt (Linux packages) | see each project | Ubuntu 24.04 source packages |

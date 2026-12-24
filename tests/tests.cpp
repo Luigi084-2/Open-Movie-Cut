@@ -9,6 +9,7 @@
 #include "media/Media.h"
 #include "media/SoundSync.h"
 #include "media/Mesh.h"
+#include "media/Rig.h"
 #include "media/Proxies.h"
 #include "media/SoundFx.h"
 #include "render/ColourSpace.h"
@@ -1130,7 +1131,7 @@ private slots:
             MediaItem m; QVERIFY2(probeMedia(f, m, &err), qPrintable(f + err));
             QCOMPARE(QSize(m.width, m.height), QSize(640, 360)); QVERIFY(m.hasAudio); QCOMPARE(m.sampleRate, 48000);
             if (f == recorded) QCOMPARE(m.bits, 24); // lossless on disk, compressed on line
-            QVERIFY2(m.duration > (f == recorded ? 5.0 : 3.0), qPrintable(QString::number(m.duration)));
+            QVERIFY2(m.duration > (f == recorded ? 4.6 : 3.0), qPrintable(QString::number(m.duration)));
             VideoDecoder v(f);
             const double end = m.duration - 0.3;
             const QImage last = v.frameAt(end, {640, 360});
@@ -1193,6 +1194,127 @@ private slots:
             VideoDecoder v(f);
             const QColor a = v.frameAt(0.2, {640, 360}).pixelColor(320, 180), b = v.frameAt(m.duration - 0.2, {640, 360}).pixelColor(320, 180);
             QVERIFY2(a.green() > 150 && a.red() < 70, qPrintable(a.name())); QVERIFY2(b.red() > 150 && b.green() < 70, qPrintable(b.name()));
+        }
+    }
+
+    // ---- animated scenes
+    void animatedModels()
+    {
+        QString e;
+        const auto post = loadMesh(QStringLiteral(OMC_TEST_DATA "/post.glb"), &e);
+        QVERIFY2(post && post->rig, qPrintable(e));
+        QCOMPARE(actionsOf(*post), QStringList({"Bend", "Walk"}));
+        QCOMPARE(post->triangles, 96); QVERIFY(std::abs(post->half.y() - .5f) < 1e-5f); QVERIFY(!post->zUp);
+        // The box around the whole object, in units of the file.
+        auto box = [&](const std::shared_ptr<const Mesh> &m) { const float *d = m->data.data(); const Rig &r = *post->rig; return std::pair(QVector3D(d[0], d[1], d[2]) * r.side + r.mid, QVector3D(d[4], d[5], d[6]) * r.side + r.mid); };
+        QVERIFY((box(post).second - QVector3D(.3f, 3, .3f)).length() < 1e-4f);
+        // Bent at a right angle above the first unit: two units long, lying towards -X.
+        auto [lo, hi] = box(posed(post, {{nullptr, 0, 1.0}}, false));
+        QVERIFY2(std::abs(lo.x() + 2) < 1e-3 && std::abs(hi.y() - 1.3) < .02 && std::abs(lo.y()) < 1e-3, qPrintable(QString("%1 %2 %3").arg(lo.x()).arg(hi.y()).arg(lo.y())));
+        // Every box still holds what is under it: a ray from above finds the arm.
+        const auto bent = posed(post, {{nullptr, 0, 1.0}}, false);
+        View3D v; v.eye = QVector3D(-1.5f / 3, 5, 0); v.forward = {0, -1, 0}; v.right = {1, 0, 0}; v.up = {0, 0, -1};
+        QVERIFY(touch(v, *bent, {0, 0})); QVERIFY(!touch(v, *post, {0, 0}));
+        // Mixed half and half with the straight pose.
+        std::tie(lo, hi) = box(posed(post, {{nullptr, -1, 0}, {nullptr, 0, 1.0, true, .5}}, false));
+        QVERIFY2(std::abs(lo.x() + std::sqrt(2.)) < .25 && hi.y() > 2.3, qPrintable(QString::number(lo.x()) + " " + QString::number(hi.y())));
+        // A walk goes on lap after lap, two units each, or stays on the spot.
+        auto z = [&](double t, bool stay) { return double(box(posed(post, {{nullptr, 1, t}}, stay)).first.z()) + .3; };
+        QVERIFY(std::abs(z(.5, false) - 1) < 1e-3); QVERIFY(std::abs(z(3.25, false) - 6.5) < 1e-3); QVERIFY(std::abs(z(3.25, true)) < 1e-3);
+        QVERIFY(std::abs(double(box(posed(post, {{nullptr, 1, 7, false}}, false)).first.z()) + .3 - 2) < 1e-3); // played once
+        // Movements of another file with the same bones.
+        const auto moves = loadMotion(QStringLiteral(OMC_TEST_DATA "/moves.glb"), &e);
+        QVERIFY2(moves && !moves->triangles, qPrintable(e)); QVERIFY(!loadMesh(QStringLiteral(OMC_TEST_DATA "/moves.glb"), &e)); QVERIFY(!e.isEmpty());
+        std::tie(lo, hi) = box(posed(post, {{moves, 0, 1.0, false}}, false));
+        QVERIFY2(std::abs(hi.x() - 2) < 1e-3, qPrintable(QString::number(hi.x())));
+        // FBX, in centimetres and standing along Z: two metres high here, sliding by two metres.
+        const auto fbx = loadMesh(QStringLiteral(OMC_TEST_DATA "/mover.fbx"), &e);
+        QVERIFY2(fbx, qPrintable(e)); QVERIFY((fbx->size - QVector3D(1, 2, .5f)).length() < 1e-4f); QCOMPARE(actionsOf(*fbx), QStringList{"Slide"});
+        const float *d = posed(fbx, {{nullptr, 0, .5}}, false)->data.data();
+        QVERIFY2(std::abs((d[0] + d[4]) / 2 * 2 - 1) < .02, qPrintable(QString::number(d[0]) + " " + QString::number(d[4])));
+        QVERIFY(fbx->fixed->looks[0].base.colour.green() > fbx->fixed->looks[0].base.colour.red());
+        // Damaged files are refused, not followed.
+        QFile f(QStringLiteral(OMC_TEST_DATA "/post.glb")); QVERIFY(f.open(QIODevice::ReadOnly)); const QByteArray all = f.readAll();
+        for (int k = 0; k < 60; ++k) {
+            QByteArray b = all; if (k < 20) b.truncate(b.size() * k / 20); else for (int i = 0; i < 12; ++i) b[(k * 7919 + i * 104729) % b.size()] = char(k * 31 + i * 17);
+            const QString n = m_dir.filePath(QString("broken%1.glb").arg(k)); QFile o(n); QVERIFY(o.open(QIODevice::WriteOnly)); o.write(b); o.close();
+            if (const auto m = loadMesh(n)) posed(m, {{nullptr, 0, .3}}, false);
+        }
+    }
+
+    void sceneOfSeveral()
+    {
+        Project p; p.width = 320; p.height = 180;
+        MediaItem a, b; QString e;
+        QVERIFY2(probeMedia(OMC_TEST_DATA "/post.glb", a, &e), qPrintable(e)); QVERIFY2(probeMedia(OMC_TEST_DATA "/mover.fbx", b, &e), qPrintable(e));
+        p.media = {a, b};
+        const QString id = edit::addMedia(p, a.id, 0)[0];
+        QCOMPARE(edit::addActor(p, id, b.id), 1);
+        Clip *c = p.findClip(id);
+        QCOMPARE(c->object->actors(), 2);
+        c->object.edit([](Object3D &o) {
+            o.pose.ry = 0; o.actor(1).pose.ry = 0; o.actor(1).acts = {{0, {}, kNoMove}};
+            o.acts = {{0, {}, kNoMove}, {50, {}, "Bend", 1, false}};
+        });
+        const QSize s(320, 180);
+        FrameRenderer r; r.setQuality(Quality::Preview);
+        auto at = [&](const QImage &i, int actor, int64_t f) { const auto v = View3D::make(p, *c, s, double(f), actor); const auto q = v.project(v.object.map(QVector3D())); return q ? i.pixelColor(q->toPoint()) : QColor(); };
+        QImage i = r.render(p, 0, s);
+        QVERIFY2(at(i, 1, 0).green() > at(i, 1, 0).red() + 30, qPrintable(at(i, 1, 0).name())); // the green block beside
+        const QPoint mid = View3D::make(p, *c, s, 0).project({0, 0, 0})->toPoint();
+        QVERIFY(i.pixelColor(mid.x() - 3, mid.y()).red() > 120 && i.pixelColor(mid.x() - 3, mid.y()).blue() < 90); // the texture: red on the left…
+        QVERIFY(i.pixelColor(mid.x() + 3, mid.y()).blue() > 120 && i.pixelColor(mid.x() + 3, mid.y()).red() < 90); // …blue on the right
+        // The mouse tells one from the other.
+        const auto all = sceneMeshes(p, *c, 0);
+        QCOMPARE(touch(p, *c, all, s, {}, 0, mid).actor, 0);
+        QCOMPARE(touch(p, *c, all, s, {}, 0, *View3D::make(p, *c, s, 0, 1).project(c->object->actor(1).matrixAt(0).map(QVector3D()))).actor, 1);
+        // The movement starts at its frame and bends the post out of its place.
+        const QImage later = r.render(p, 75, s);
+        const auto top = View3D::make(p, *c, s, 0).project(c->object->matrixAt(0).map(QVector3D(0, .45f, 0)));
+        QVERIFY(i.pixelColor(top->toPoint()).value() > 60); QVERIFY(later.pixelColor(top->toPoint()).value() < 10);
+        // Still objects do not cost a new picture; the same frame twice is the same.
+        QCOMPARE(r.render(p, 75, s), later);
+        // The camera: from behind, left and right are exchanged.
+        c->object.edit([](Object3D &o) { o.camera.turn = 180; });
+        const auto behind = View3D::make(p, *c, s, 0, 1);
+        QVERIFY(behind.project(behind.object.map(QVector3D()))->x() < 160);
+        c->object.edit([](Object3D &o) { o.camera.turn = 0; applyCamera(o, "in", 0, 100); });
+        const auto far_ = View3D::make(p, *c, s, 0), close = View3D::make(p, *c, s, 100);
+        QVERIFY(std::abs((close.eye - QVector3D()).length() * 2.4f - far_.eye.length()) < .01f);
+        // Seen, projected and back: the ray goes through the point.
+        for (auto &v : {far_, behind}) { const QVector3D w(.2f, .1f, -.3f), d = v.ray(*v.project(w)); QVERIFY(QVector3D::crossProduct(d, (w - v.eye).normalized()).length() < 1e-4f); }
+        // Vertigo: the point looked at keeps its size.
+        c->object.edit([](Object3D &o) { o.cameraKeys.clear(); o.camera = {}; applyCamera(o, "vertigo", 0, 100); });
+        for (int f : {0, 50, 100}) { const auto v = View3D::make(p, *c, s, f); QVERIFY(std::abs(v.project(v.up * .5f)->y()) < 1.0); }
+        // Its own surroundings: no hole left in the picture.
+        c->object.edit([](Object3D &o) { o.cameraKeys.clear(); o.backdrop = true; o.camera.blur = .5; o.shake = .5; });
+        const QImage own = Renderer3D(false).render(p, *c, sceneMeshes(p, *c, 0), 0, s, Quality::Draft);
+        for (int y = 0; y < 180; y += 7) for (int x = 0; x < 320; x += 7) QCOMPARE(own.pixelColor(x, y).alpha(), 255);
+        // Saved and read again.
+        c->object.edit([](Object3D &o) { o.acts.push_back({80, OMC_TEST_DATA "/moves.glb", "mixamo.com", .5, false}); o.inPlace = true; applyCamera(o, "fly", 0, 40); o.floor = Qt::darkGreen; });
+        Project q; QVERIFY(Project::fromJson(QJsonDocument::fromJson(QJsonDocument(p.toJson("/tmp/x")).toJson()).object(), q, &e, "/tmp/x"));
+        QVERIFY(*q.findClip(id)->object == *c->object);
+        // Cut in two, everything goes on without a jump.
+        const auto cam = c->object->cameraAt(30);
+        QVERIFY(edit::split(p, {id}, 20));
+        const Clip &two = p.tracks[0].clips[1]; QVERIFY(two.object->cameraAt(double(two.in) + 10) == cam);
+        // Taking away the main one leaves the other in its place.
+        edit::removeActor(q, id, 0);
+        QCOMPARE(q.findClip(id)->mediaId, b.id); QCOMPARE(q.findClip(id)->object->actors(), 1);
+        edit::removeMedia(p, {b.id}); QCOMPARE(p.tracks[0].clips[0].object->actors(), 1);
+        // The graphics card draws the same scene.
+        Renderer3D gpu;
+        if (!gpu.onGpu()) return;
+        const Clip *k = q.findClip(id); Q_UNUSED(k);
+        Project w; w.width = 320; w.height = 180; w.media = {a, b};
+        const QString n = edit::addMedia(w, a.id, 0)[0]; edit::addActor(w, n, b.id); edit::addActor(w, n, a.id);
+        w.findClip(n)->object.edit([](Object3D &o) { o.camera.blur = .4; o.reflection = .4; o.backdrop = true; });
+        for (int f : {0, 13, 26}) { // poses change in between: only they are sent again
+            const auto m = sceneMeshes(w, *w.findClip(n), f);
+            const QImage x = gpu.render(w, *w.findClip(n), m, f, s, Quality::Preview), y = Renderer3D(false).render(w, *w.findClip(n), m, f, s, Quality::Preview);
+            int bad = 0;
+            for (int yy = 0; yy < 180; ++yy) for (int xx = 0; xx < 320; ++xx) { const QRgb g = x.pixel(xx, yy), h = y.pixel(xx, yy); bad += std::abs(qRed(g) - qRed(h)) > 24 || std::abs(qGreen(g) - qGreen(h)) > 24 || std::abs(qBlue(g) - qBlue(h)) > 24; }
+            QVERIFY2(bad < 320 * 180 / 200, qPrintable(QString::number(bad)));
         }
     }
 

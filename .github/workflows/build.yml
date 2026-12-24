@@ -134,6 +134,8 @@ jobs:
           mkdir app\models | Out-Null
           Copy-Item third_party\rife\* app\models
           Copy-Item third_party\ncnn\LICENSE.txt app\ncnn-LICENSE.txt
+          Copy-Item third_party\ufbx\LICENSE app\ufbx-LICENSE.txt
+          Copy-Item third_party\cgltf\LICENSE app\cgltf-LICENSE.txt
           Copy-Item LICENSE, THIRD_PARTY.md app
           Copy-Item ff\LICENSE.txt app\FFmpeg-LICENSE.txt
           $iscc = Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup*\ISCC.exe", "$env:ProgramFiles\Inno Setup*\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
