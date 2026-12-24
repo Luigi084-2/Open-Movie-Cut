@@ -117,7 +117,7 @@ struct Object3D : Actor {
     bool operator==(const Object3D &) const = default;
 
     int actors() const { return 1 + int(extras.size()); }
-    const Actor &actor(int i) const { return i > 0 && i < actors() ? static_cast<const Actor &>(extras[size_t(i - 1)]) : *this; }
+    const Actor &actor(int i) const { return i > 0 && i < actors() ? static_cast<const Actor &>(extras[size_t(i - 1)]) : static_cast<const Actor &>(*this); }
     Actor &actor(int i) { return const_cast<Actor &>(std::as_const(*this).actor(i)); }
     Camera3D cameraAt(double frame, double fps = 0) const; // fps: with the shaking
     void setCamera(double frame, const Camera3D &);

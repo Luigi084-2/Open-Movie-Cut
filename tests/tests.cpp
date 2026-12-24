@@ -1201,7 +1201,7 @@ private slots:
     void animatedModels()
     {
         QString e;
-        const auto post = loadMesh(QStringLiteral(OMC_TEST_DATA "/post.glb"), &e);
+        const auto post = loadMesh(QString(OMC_TEST_DATA "/post.glb"), &e);
         QVERIFY2(post && post->rig, qPrintable(e));
         QCOMPARE(actionsOf(*post), QStringList({"Bend", "Walk"}));
         QCOMPARE(post->triangles, 96); QVERIFY(std::abs(post->half.y() - .5f) < 1e-5f); QVERIFY(!post->zUp);
@@ -1223,18 +1223,18 @@ private slots:
         QVERIFY(std::abs(z(.5, false) - 1) < 1e-3); QVERIFY(std::abs(z(3.25, false) - 6.5) < 1e-3); QVERIFY(std::abs(z(3.25, true)) < 1e-3);
         QVERIFY(std::abs(double(box(posed(post, {{nullptr, 1, 7, false}}, false)).first.z()) + .3 - 2) < 1e-3); // played once
         // Movements of another file with the same bones.
-        const auto moves = loadMotion(QStringLiteral(OMC_TEST_DATA "/moves.glb"), &e);
-        QVERIFY2(moves && !moves->triangles, qPrintable(e)); QVERIFY(!loadMesh(QStringLiteral(OMC_TEST_DATA "/moves.glb"), &e)); QVERIFY(!e.isEmpty());
+        const auto moves = loadMotion(QString(OMC_TEST_DATA "/moves.glb"), &e);
+        QVERIFY2(moves && !moves->triangles, qPrintable(e)); QVERIFY(!loadMesh(QString(OMC_TEST_DATA "/moves.glb"), &e)); QVERIFY(!e.isEmpty());
         std::tie(lo, hi) = box(posed(post, {{moves, 0, 1.0, false}}, false));
         QVERIFY2(std::abs(hi.x() - 2) < 1e-3, qPrintable(QString::number(hi.x())));
         // FBX, in centimetres and standing along Z: two metres high here, sliding by two metres.
-        const auto fbx = loadMesh(QStringLiteral(OMC_TEST_DATA "/mover.fbx"), &e);
+        const auto fbx = loadMesh(QString(OMC_TEST_DATA "/mover.fbx"), &e);
         QVERIFY2(fbx, qPrintable(e)); QVERIFY((fbx->size - QVector3D(1, 2, .5f)).length() < 1e-4f); QCOMPARE(actionsOf(*fbx), QStringList{"Slide"});
         const float *d = posed(fbx, {{nullptr, 0, .5}}, false)->data.data();
         QVERIFY2(std::abs((d[0] + d[4]) / 2 * 2 - 1) < .02, qPrintable(QString::number(d[0]) + " " + QString::number(d[4])));
         QVERIFY(fbx->fixed->looks[0].base.colour.green() > fbx->fixed->looks[0].base.colour.red());
         // Damaged files are refused, not followed.
-        QFile f(QStringLiteral(OMC_TEST_DATA "/post.glb")); QVERIFY(f.open(QIODevice::ReadOnly)); const QByteArray all = f.readAll();
+        QFile f(QString(OMC_TEST_DATA "/post.glb")); QVERIFY(f.open(QIODevice::ReadOnly)); const QByteArray all = f.readAll();
         for (int k = 0; k < 60; ++k) {
             QByteArray b = all; if (k < 20) b.truncate(b.size() * k / 20); else for (int i = 0; i < 12; ++i) b[(k * 7919 + i * 104729) % b.size()] = char(k * 31 + i * 17);
             const QString n = m_dir.filePath(QString("broken%1.glb").arg(k)); QFile o(n); QVERIFY(o.open(QIODevice::WriteOnly)); o.write(b); o.close();
@@ -1369,7 +1369,7 @@ private slots:
         QVERIFY(!loadMesh(put("cut.stl", cubeStl(false).left(200)), &e));
         QVERIFY(!loadMesh(file("missing.stl"), &e));
 #ifdef OMC_STEP
-        const auto s = loadMesh(QStringLiteral(OMC_TEST_DATA "/speaker.step"), &e);
+        const auto s = loadMesh(QString(OMC_TEST_DATA "/speaker.step"), &e);
         QVERIFY2(s, qPrintable(e));
         QCOMPARE(s->parts, 9);
         QVERIFY(s->triangles > 5000);

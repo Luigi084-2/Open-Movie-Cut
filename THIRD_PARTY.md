@@ -3,7 +3,7 @@
 | Component | Licence | Source |
 |---|---|---|
 | Qt 6 | LGPL-3.0 / GPL-3.0 | https://code.qt.io |
-| FFmpeg 8.1 (BtbN `gpl-shared` build, with x264, x265, SVT-AV1…) | GPL-3.0 | https://github.com/BtbN/FFmpeg-Builds, https://git.ffmpeg.org |
+| FFmpeg 8.1 (BtbN `gpl-shared` build, with x264, x265, SVT-AV1…) | GPL-3.0 | https://github.com/FFmpeg-Builds/FFmpeg-Builds, https://git.ffmpeg.org |
 | miniaudio | Public domain / MIT-0 | https://github.com/mackron/miniaudio |
 | OpenCASCADE Technology 8.0.1 (binaries published by the Netgen project) | LGPL-2.1 with exception | https://github.com/Open-Cascade-SAS/OCCT, https://pypi.org/project/netgen-occt |
 | ncnn 20261020 (runs the network that generates pictures) | BSD-3-Clause | https://github.com/Tencent/ncnn |

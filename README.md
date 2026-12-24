@@ -104,12 +104,13 @@
 ## Compiler / Build
 
 Qt ≥ 6.4, CMake, Ninja, a C++20 compiler, Vulkan headers and FFmpeg 7+ development files
-([BtbN `gpl-shared` builds](https://github.com/BtbN/FFmpeg-Builds/releases) work on both systems).
+(`python tools/get-ffmpeg.py ff` downloads the right one on both systems).
 
 ```sh
+python3 tools/get-ffmpeg.py ff       # or your own FFmpeg 7+
 python3 tools/get-occt.py occt      # OpenCASCADE for STEP files, or -DOMC_STEP=OFF
 python3 tools/get-ncnn.py ncnn      # generated pictures, or -DOMC_FRAMEGEN=OFF
-cmake -B build -G Ninja -DFFMPEG_ROOT=/path/to/ffmpeg -DCMAKE_PREFIX_PATH=$PWD/occt -DNCNN_ROOT=$PWD/ncnn
+cmake -B build -G Ninja -DFFMPEG_ROOT=$PWD/ff -DCMAKE_PREFIX_PATH=$PWD/occt -DNCNN_ROOT=$PWD/ncnn
 cmake --build build
 ctest --test-dir build
 ```
