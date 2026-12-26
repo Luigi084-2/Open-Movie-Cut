@@ -10,6 +10,7 @@
 #include "ProjectDialog.h"
 #include "CurvesPanel.h"
 #include "core/Curves.h"
+#include "core/Retime.h"
 #include "Theme.h"
 #include "StudioWindow.h"
 #include "UpdateDialog.h"
@@ -29,6 +30,10 @@
 #include <QDockWidget>
 #include <QFileDialog>
 #include <QLabel>
+#include <QInputDialog>
+#include <QHBoxLayout>
+#include <QLineEdit>
+#include <QFrame>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QMimeData>
@@ -53,6 +58,8 @@ MainWindow::MainWindow() : m_play([this] { return m_doc.snapshot(); })
     setDockOptions(AnimatedDocks | AllowNestedDocks | AllowTabbedDocks);
     setCorner(Qt::BottomLeftCorner, Qt::BottomDockWidgetArea);
     setCorner(Qt::BottomRightCorner, Qt::BottomDockWidgetArea);
+    connect(&m_doc, &Document::changed, this, [this] { m_assets.setProject(m_doc.snapshot()); }); // before those who ask for pictures
+    m_assets.setProject(m_doc.snapshot());
     m_timeline = new TimelineWidget(&m_doc, &m_assets);
     m_bin = new MediaBin(&m_doc, &m_assets, &m_proxies);
     m_inspector = new Inspector(&m_doc);
@@ -69,7 +76,19 @@ MainWindow::MainWindow() : m_play([this] { return m_doc.snapshot(); })
     };
     auto *timelineBox = new QMainWindow; // hosts the editing toolbar right above the tracks
     timelineBox->setWindowFlags(Qt::Widget);
-    timelineBox->setCentralWidget(m_timeline);
+    auto *film = new QWidget;
+    auto *stack = new QVBoxLayout(film); stack->setContentsMargins(0, 0, 0, 0); stack->setSpacing(0);
+    m_crumbs = new QFrame; m_crumbs->setObjectName("crumbs");
+    m_crumbs->setStyleSheet(QString("#crumbs{background:%1;border-left:4px solid %2;}").arg(QColor(0x1f, 0x5c, 0x4e).name(), theme::accent.name()));
+    auto *crumbs = new QHBoxLayout(m_crumbs); crumbs->setContentsMargins(8, 3, 8, 3);
+    auto *back = new QPushButton(theme::icon("up"), tr("Back")); back->setObjectName("nestBack"); back->setToolTip(tr("Back to the film (Ctrl+Up)"));
+    connect(back, &QPushButton::clicked, this, [this] { leaveNests(int(m_doc.project().inside.size()) - 1); });
+    m_path = new QLabel; m_path->setTextFormat(Qt::RichText);
+    connect(m_path, &QLabel::linkActivated, this, [this](const QString &n) { leaveNests(n.toInt()); });
+    crumbs->addWidget(back); crumbs->addWidget(m_path, 1);
+    m_crumbs->hide();
+    stack->addWidget(m_crumbs); stack->addWidget(m_timeline, 1);
+    timelineBox->setCentralWidget(film);
     auto *d1 = dock(tr("Library"), "library", m_bin, Qt::LeftDockWidgetArea);
     auto *d4 = dock(tr("Effects"), "effects", m_effects, Qt::LeftDockWidgetArea);
     m_angles = new AnglesPanel(&m_doc);
@@ -136,6 +155,22 @@ MainWindow::MainWindow() : m_play([this] { return m_doc.snapshot(); })
         m_doc.apply(tr("Add to timeline"), [&](Project &p) { ids = edit::addMedia(p, id, at); });
         m_timeline->select(ids);
         if (const Clip *c = m_doc.project().findClip(ids.value(0)); c && !c->object) m_play.seek(c->end()); // an object stays in view, ready to be placed
+    });
+    connect(m_bin, &MediaBin::openRequested, this, [this](const QString &id) { openNest(id); });
+    connect(m_bin, &MediaBin::renameRequested, this, [this](const QString &id) {
+        const auto *m = m_doc.project().findMedia(id);
+        bool ok = false;
+        const QString name = m ? QInputDialog::getText(this, tr("Rename"), tr("Name"), QLineEdit::Normal, m->title, &ok).trimmed() : QString();
+        if (ok && !name.isEmpty()) m_doc.apply(tr("Rename"), [&](Project &p) { for (auto &k : p.media) if (k.id == id) k.title = name; });
+    });
+    connect(m_bin, &MediaBin::duplicateRequested, this, [this](const QString &id) {
+        m_doc.apply(tr("Duplicate"), [&](Project &p) { if (const auto *m = p.findMedia(id)) { MediaItem k = *m; k.id = newId(); if (!p.inside.isEmpty() && p.inside.last() == id) k.nest.set(p.tracks); k.title = tr("%1 (copy)").arg(m->title); p.media.push_back(k); edit::refreshNests(p); } });
+    });
+    connect(m_timeline, &TimelineWidget::clipOpened, this, [this](const QString &id) {
+        const Clip *c = m_doc.project().findClip(id);
+        if (!c) return;
+        if (const auto *m = m_doc.project().findMedia(c->mediaId); c->kind == ClipKind::Media && m && m->nest) openNest(m->id, id);
+        else if (c->kind == ClipKind::Title) m_inspector->focusText();
     });
     connect(m_bin, &MediaBin::removeRequested, this, &MainWindow::removeMedia);
     connect(m_bin, &MediaBin::multicamRequested, this, &MainWindow::createMulticam);
@@ -205,7 +240,7 @@ MainWindow::MainWindow() : m_play([this] { return m_doc.snapshot(); })
         });
         if (!id.isEmpty()) { m_timeline->select({id}); m_inspector->focusText(); }
     });
-    connect(&m_doc, &Document::changed, this, [this] { m_play.refresh(); updateActions(); m_proxies.update(m_doc.project()); });
+    connect(&m_doc, &Document::changed, this, [this] { showPath(); m_play.refresh(); updateActions(); m_proxies.update(m_doc.project()); });
     connect(&m_doc, &Document::stateChanged, this, &MainWindow::updateTitle);
     connect(&m_updater, &Updater::available, this, &MainWindow::onUpdate);
     connect(&m_updater, &Updater::checkFailed, this, [this](const QString &e) { QMessageBox::warning(this, tr("Updates"), e); });
@@ -317,6 +352,30 @@ void MainWindow::buildActions()
         QKeySequence key; if (k == 50) key = QKeySequence("Ctrl+Shift+R"); if (k == 100) key = QKeySequence("Ctrl+R");
         add(speeds, nullptr, k == 100 ? tr("Normal speed") : QString("%1 %").arg(k), key, [this, k] { m_inspector->setSpeed(k / 100.0); });
     }
+    speeds->addSeparator();
+    for (auto &k : rampPresets()) if (*k.id) add(speeds, nullptr, rampText(k.name), {}, [this, id = QString(k.id)] { m_inspector->setRamp(id); });
+    m_backwards = add(tl, "backwards", tr("Play backwards"), QKeySequence("R"), [this] {
+        const auto s = m_timeline->selection();
+        if (std::none_of(s.begin(), s.end(), [&](auto &id) { const Clip *c = m_doc.project().findClip(id); return c && edit::canRetime(m_doc.project(), *c); })) { statusBar()->showMessage(tr("Select a video or sound clip first (not an angle of a multicam)."), 5000); return; }
+        m_doc.apply(tr("Play backwards"), [&](Project &p) { edit::reverse(p, s); });
+    });
+    m_freeze = add(tl, "freeze", tr("Freeze the picture for 2 seconds"), QKeySequence("F"), [this] {
+        QString id, made;
+        const int64_t f = m_timeline->playhead();
+        for (auto &t : m_doc.project().tracks) if (t.video && !t.locked) for (auto &c : t.clips) if (f >= c.start && f < c.end() && c.kind == ClipKind::Media && !c.object && (id.isEmpty() || m_timeline->selection().contains(c.id))) id = c.id;
+        m_doc.apply(tr("Freeze the picture"), [&](Project &p) { made = edit::freeze(p, id, f, p.toFrames(2)); });
+        if (made.isEmpty()) statusBar()->showMessage(tr("Put the playhead on a video first."), 5000); else m_timeline->select({made});
+    });
+    tl->addSeparator();
+    auto *nest = add(tl, "nest", tr("Nest the selected clips"), QKeySequence("Ctrl+G"), [this] { nestSelection(); }, 33);
+    m_openNest = add(tl, nullptr, tr("Open the nested edit"), QKeySequence("Ctrl+Down"), [this] { for (auto &id : m_timeline->selection()) if (const Clip *c = m_doc.project().findClip(id)) if (const auto *m = m_doc.project().findMedia(c->mediaId); m && m->nest) { openNest(m->id, id); return; } });
+    add(tl, nullptr, tr("Back to the film"), QKeySequence("Ctrl+Up"), [this] { leaveNests(int(m_doc.project().inside.size()) - 1); });
+    m_unnest = add(tl, nullptr, tr("Take the nested edit apart"), QKeySequence("Ctrl+Shift+G"), [this] {
+        QStringList out;
+        m_doc.apply(tr("Take the nested edit apart"), [&](Project &p) { QStringList done; for (auto &id : m_timeline->selection()) if (!done.contains(id)) { done << edit::withLinked(p, {id}); out << edit::unnest(p, id); } });
+        if (out.isEmpty()) statusBar()->showMessage(tr("Only a nested edit at normal speed can be taken apart."), 5000); else m_timeline->select(out);
+    });
+    tl->addSeparator();
     add(tl, "angles", tr("Create a multicam from the selected files…"), QKeySequence("Ctrl+M"), [this] { createMulticam(); });
     auto *cams = tl->addMenu(tr("Cut to angle"));
     for (int i = 0; i < 9; ++i) { // also while it plays, like a live director
@@ -404,15 +463,79 @@ void MainWindow::buildActions()
     m_clipMenu->addActions({cut, cp, ps});
     m_clipMenu->addSeparator();
     m_clipMenu->addMenu(speeds);
+    m_clipMenu->addActions({m_backwards, m_freeze});
+    m_clipMenu->addSeparator();
+    m_clipMenu->addActions({nest, m_openNest, m_unnest});
+    m_clipMenu->addSeparator();
     m_clipMenu->addAction(unl);
-    m_needSelection = {cut, cp, del, rip, unl};
+    m_needSelection = {cut, cp, del, rip, unl, nest, m_backwards};
     rebuildRecent();
+}
+
+void MainWindow::nestSelection()
+{
+    const auto s = m_timeline->selection();
+    if (s.isEmpty()) return;
+    int n = 1;
+    for (auto &m : m_doc.project().media) n += bool(m.nest);
+    QString id;
+    m_doc.apply(tr("Nest the clips"), [&](Project &p) { id = edit::nestClips(p, s, tr("Edit %1").arg(n)); });
+    if (id.isEmpty()) return;
+    m_timeline->select(edit::withLinked(m_doc.project(), {id}));
+    statusBar()->showMessage(tr("Double-click the clip to open it. It is in the library too."), 6000);
+}
+
+void MainWindow::openNest(const QString &media, const QString &from)
+{
+    const auto &p = m_doc.project();
+    const auto *m = p.findMedia(media);
+    if (!m || !m->nest || p.inside.contains(media)) return;
+    m_play.pause();
+    int64_t at = 0;
+    if (const Clip *c = p.findClip(from); c && m_play.position() >= c->start && m_play.position() < c->end()) at = p.toFrames(std::max(0.0, p.sourceSeconds(*c, m_play.position())));
+    m_from.push_back(m_play.position());
+    statusBar()->clearMessage();
+    m_doc.view([&](Project &q) { edit::openNest(q, media); });
+    m_play.seek(std::min(at, std::max<int64_t>(0, m_doc.project().duration() - 1)));
+}
+
+void MainWindow::leaveNests(int keep)
+{
+    const int now = int(m_doc.project().inside.size());
+    if (keep < 0 || keep >= now) return;
+    m_play.pause();
+    int64_t at = 0;
+    for (int i = now; i > keep && !m_from.empty(); --i) { at = m_from.back(); m_from.pop_back(); }
+    m_doc.view([&](Project &q) { while (q.inside.size() > keep) edit::closeNest(q); });
+    m_play.seek(at);
+}
+
+void MainWindow::showPath()
+{
+    const auto &p = m_doc.project();
+    QString text = QString("<a href='0' style='color:white'>%1</a>").arg(tr("Film"));
+    for (qsizetype i = 0; i < p.inside.size(); ++i) {
+        const auto *m = p.findMedia(p.inside[i]);
+        const QString name = (m ? m->title : QString()).toHtmlEscaped();
+        text += QString::fromUtf8(" &nbsp;▸&nbsp; ") + (i + 1 == p.inside.size() ? "<b>" + name + "</b>" : QString("<a href='%1' style='color:white'>%2</a>").arg(i + 1).arg(name));
+    }
+    m_path->setText(text);
+    if (p.inside == m_inside) return;
+    m_inside = p.inside;
+    while (m_from.size() > size_t(m_inside.size())) m_from.pop_back(); // came back through the history
+    while (m_from.size() < size_t(m_inside.size())) m_from.push_back(0);
+    m_crumbs->setVisible(!m_inside.isEmpty());
+    if (m_play.position() > p.duration()) m_play.seek(0);
+    QTimer::singleShot(0, m_timeline, &TimelineWidget::zoomToFit);
 }
 
 void MainWindow::updateActions()
 {
     for (auto *a : m_needSelection) a->setEnabled(!m_timeline->selection().isEmpty());
     const auto &p = m_doc.project();
+    bool nested = false;
+    for (auto &id : m_timeline->selection()) if (const Clip *c = p.findClip(id)) if (const auto *m = p.findMedia(c->mediaId)) nested |= bool(m->nest);
+    m_openNest->setEnabled(nested); m_unnest->setEnabled(nested);
     const bool cam = edit::multicamAt(p, m_play.position());
     for (auto *a : m_angleKeys) a->setEnabled(cam);
     m_info->setText(QString("%1 × %2 · %3 fps · %4 kHz · %5").arg(p.width).arg(p.height).arg(p.fps.value(), 0, 'g', 5).arg(p.sampleRate / 1000.0).arg(timecode(p.duration(), p.fps)));
@@ -452,7 +575,7 @@ bool MainWindow::openProject(const QString &path)
     rebuildRecent();
     QTimer::singleShot(0, m_timeline, &TimelineWidget::zoomToFit);
     QStringList missing;
-    for (auto &m : m_doc.project().media) if (!QFileInfo::exists(m.path)) missing << m.path;
+    for (auto &m : m_doc.project().media) if (!m.nest && !QFileInfo::exists(m.path)) missing << m.path;
     if (!missing.isEmpty()) QMessageBox::warning(this, tr("Missing files"), tr("These files cannot be found:\n%1").arg(missing.join('\n')));
     return true;
 }
@@ -547,7 +670,7 @@ void MainWindow::importFiles(const QStringList &in, std::optional<Placement> at,
                 auto &m = b->items[i];
                 if (!b->errors[i].isEmpty()) { bad << QFileInfo(files[int(i)]).fileName() + " — " + b->errors[i]; continue; }
                 QString id;
-                for (auto &k : p.media) if (k.path == m.path) id = k.id;
+                for (auto &k : p.media) if (!k.nest && k.path == m.path) id = k.id;
                 if (id.isEmpty()) {
                     // The first video decides the format of a brand new project.
                     bool firstVideo = m.kind == MediaKind::Video && p.duration() == 0;
@@ -890,6 +1013,7 @@ void MainWindow::autoColour(const QString &id)
     const auto p = m_doc.snapshot();
     const Clip *c = p->findClip(id);
     const auto *m = c ? p->findMedia(c->mediaId) : nullptr;
+    if (m && m->nest) { statusBar()->showMessage(tr("Open the nested edit to correct the colours of its clips."), 6000); return; }
     if (!m) return;
     const int64_t f = std::clamp(m_play.position(), c->start, c->end() - 1);
     QThreadPool::globalInstance()->start([this, id, path = m->path, still = m->kind == MediaKind::Image, t = m->fileTime(sourceSeconds(*p, *c, f)), table = inputLut(m->colour, p->hdr)] {
@@ -908,7 +1032,8 @@ void MainWindow::matchLoudness(const QStringList &ids, double target)
     const auto p = m_doc.snapshot();
     struct Job { QString id, path; double from, length; };
     std::vector<Job> jobs;
-    for (auto &id : ids) if (const Clip *c = p->findClip(id)) if (const auto *m = p->findMedia(c->mediaId)) jobs.push_back({id, m->path, p->sourceSeconds(*c, c->start), p->toSeconds(c->length) * c->speed});
+    for (auto &id : ids) if (const Clip *c = p->findClip(id)) if (const auto *m = p->findMedia(c->mediaId); m && !m->nest && c->still < 0) { const double a = p->sourceSeconds(*c, c->start), b = p->sourceSeconds(*c, c->end()); jobs.push_back({id, m->path, std::max(0.0, std::min(a, b)), std::abs(b - a)}); }
+    if (jobs.empty()) { statusBar()->showMessage(tr("Open the nested edit to measure the loudness of its clips."), 6000); return; }
     statusBar()->showMessage(tr("Measuring the loudness…"));
     QThreadPool::globalInstance()->start([this, jobs, target] {
         std::vector<Loudness> l;
@@ -1043,7 +1168,7 @@ void MainWindow::paste()
         QHash<QString, QString> links;
         for (auto &[c0, where] : m_clipboard) {
             Clip c = c0;
-            if (c.kind == ClipKind::Media && !p.findMedia(c.mediaId)) continue; // copied from another project
+            if (c.kind == ClipKind::Media && (!p.findMedia(c.mediaId) || !edit::fits(p, c.mediaId))) continue; // copied from another project, or into itself
             if (c.object) c.object.edit([&](Object3D &o) { std::erase_if(o.extras, [&](auto &x) { return !p.findMedia(x.mediaId); }); });
             c.id = newId();
             if (!c.linkId.isEmpty()) { auto &l = links[c.linkId]; if (l.isEmpty()) l = newId(); c.linkId = l; }
@@ -1072,11 +1197,12 @@ void MainWindow::jumpToCut(int dir)
 
 void MainWindow::showExport()
 {
-    if (m_doc.project().duration() == 0) { QMessageBox::information(this, tr("Export the movie"), tr("The timeline is empty.")); return; }
+    const auto whole = std::make_shared<const Project>(edit::mainOf(m_doc.project())); // the film, even from inside a nested edit
+    if (whole->duration() == 0) { QMessageBox::information(this, tr("Export the movie"), tr("The timeline is empty.")); return; }
     m_play.pause();
     const QString dir = QSettings().value("exportDir", QStandardPaths::writableLocation(QStandardPaths::MoviesLocation)).toString();
     const QString name = m_doc.path().isEmpty() ? tr("My movie") : QFileInfo(m_doc.path()).completeBaseName();
-    ExportDialog(m_doc.snapshot(), QDir(dir).filePath(name + ".mp4"), this).exec();
+    ExportDialog(whole, QDir(dir).filePath(name + ".mp4"), this).exec();
 }
 
 void MainWindow::showProjectSettings()
@@ -1094,8 +1220,7 @@ void MainWindow::removeMedia()
 {
     const auto ids = m_bin->selectedMedia();
     if (ids.isEmpty()) return;
-    int used = 0;
-    for (auto &t : m_doc.project().tracks) for (auto &c : t.clips) used += ids.contains(c.mediaId) || (c.object && std::any_of(c.object->extras.begin(), c.object->extras.end(), [&](auto &x) { return ids.contains(x.mediaId); })) || (!c.camId.isEmpty() && ids.contains(c.camId));
+    const int used = edit::usesOf(m_doc.project(), ids);
     if (used && QMessageBox::question(this, tr("Remove from project"), tr("These media are used in the timeline. Remove their clips too?")) != QMessageBox::Yes) return;
     m_doc.apply(tr("Remove from project"), [&](Project &p) { edit::removeMedia(p, ids); });
 }

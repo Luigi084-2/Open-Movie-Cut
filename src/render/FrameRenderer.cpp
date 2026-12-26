@@ -4,6 +4,7 @@
 #include "Layout.h"
 #include "ParticleRenderer.h"
 #include "core/Curves.h"
+#include "core/Retime.h"
 #include "core/Edit.h"
 #include "media/Proxies.h"
 #include <QCryptographicHash>
@@ -21,14 +22,32 @@
 
 namespace omc {
 
-FrameRenderer::FrameRenderer(std::unique_ptr<Compositor> c) : m_comp(std::move(c))
+FrameRenderer::FrameRenderer(std::shared_ptr<Compositor> c) : m_comp(std::move(c))
 {
     m_pool.setMaxThreadCount(std::max(4, int(std::thread::hardware_concurrency())));
 }
 
 FrameRenderer::~FrameRenderer() { m_pool.waitForDone(); }
 
-FrameRenderer::Dec *FrameRenderer::acquire(const QString &path, double t)
+QImage FrameRenderer::nested(const Project &p, const Clip &c, const MediaItem &m, double seconds, QSize out)
+{
+    if (m_depth >= 8) return {};
+    if (!m_nestComp) m_nestComp = Compositor::create();
+    auto &n = m_nested[c.id];
+    if (!n.renderer) { n.renderer = std::make_unique<FrameRenderer>(m_nestComp); n.renderer->m_nestComp = m_nestComp; n.renderer->m_depth = m_depth + 1; }
+    n.used = ++m_tick;
+    auto &r = *n.renderer;
+    r.m_deep = m_deep; r.m_useProxies = m_useProxies; r.m_quality = m_quality; r.m_cancel = m_cancel;
+    Project q = p;
+    q.tracks = *m.nest;
+    const int64_t f = std::max<int64_t>(0, int64_t(std::floor(seconds * p.fps.value() + 1e-3)));
+    const QImage im = r.compose(out, r.gather(q, f, out), {true, nullptr});
+    m_sawObjects |= r.m_sawObjects; m_sawDrawn |= r.m_sawDrawn;
+    while (m_nested.size() > 6) m_nested.erase(std::min_element(m_nested.begin(), m_nested.end(), [](auto &a, auto &b) { return a.second.used < b.second.used; }));
+    return im;
+}
+
+FrameRenderer::Dec *FrameRenderer::acquire(const QString &path, double t, bool backwards)
 {
     // Prefer the decoder already sitting just before t: no seek needed.
     Dec *best = nullptr, *idle = nullptr;
@@ -38,6 +57,11 @@ FrameRenderer::Dec *FrameRenderer::acquire(const QString &path, double t)
         ++same;
         if (d->busy) continue;
         const double pos = d->dec->position();
+        if (backwards) { // the one that keeps this moment, or stands just after it
+            if (d->dec->holds(t) || (!best && pos >= t - 0.1 && pos - t < 6)) best = d.get();
+            if (!idle || d->used < idle->used) idle = d.get();
+            continue;
+        }
         if (pos <= t + 0.01 && t - pos < 1.5 && (!best || pos > best->dec->position())) best = d.get();
         if (!idle || d->used < idle->used) idle = d.get();
     }
@@ -224,6 +248,11 @@ std::vector<Item> FrameRenderer::gather(const Project &p, int64_t frame, QSize o
             continue;
         }
         if (c.kind == ClipKind::Particles) continue;
+        if (j.media && j.media->kind == MediaKind::Nest) {
+            const double zoom = std::clamp(largestScale(*j.source), 0.1, 2.0);
+            j.image = nested(p, *j.source, *j.media, std::max(0.0, sourceSeconds(p, c, frame)), QSize(std::max(16, int(out.width() * zoom)), std::max(16, int(out.height() * zoom))));
+            continue;
+        }
         // Zoomed-in clips are decoded larger to stay sharp.
         const QSize want = (QSizeF(out) * largestScale(*j.source)).toSize().expandedTo({16, 16});
         if (!j.media) {
@@ -254,13 +283,15 @@ std::vector<Item> FrameRenderer::gather(const Project &p, int64_t frame, QSize o
         // 8 bits are enough, and faster, for pictures shown as they are.
         j.deep = m_deep || p.hdr || !c.grade.neutral() || j.media->colour != "rec709";
         const QString proxy = m_useProxies ? Proxies::find(j.media->path) : QString();
-        j.dec = acquire(proxy.isEmpty() ? j.media->path : proxy, std::max(0.0, j.t));
+        const bool back = c.mirror >= 0;
+        j.dec = acquire(proxy.isEmpty() ? j.media->path : proxy, std::max(0.0, j.t), back);
         // Pictures are only missing when the file has a rhythm of its own.
-        const double ratio = j.media->fps.value() * c.speed / p.fps.value();
-        const bool pair = c.fill != Fill::Repeat && std::abs(ratio - std::round(ratio)) > 0.002 * ratio;
-        m_pool.start([&j, want, pair] {
+        const double ratio = j.media->fps.value() * c.speed * (c.ramp.empty() ? 1 : Retime(c).rate(double(c.in + frame - c.start))) / p.fps.value();
+        const bool pair = c.fill != Fill::Repeat && c.still < 0 && std::abs(ratio - std::round(ratio)) > 0.002 * ratio;
+        m_pool.start([&j, want, pair, back] {
             if (!j.dec->dec) j.dec->dec = std::make_unique<VideoDecoder>(j.dec->path);
-            j.image = pair ? j.dec->dec->pairAt(std::max(0.0, j.t), want, j.deep, j.after, j.part) : j.dec->dec->frameAt(std::max(0.0, j.t), want, j.deep);
+            if (back) { j.image = j.dec->dec->backwardsAt(std::max(0.0, j.t), want, j.deep, j.after, j.part); if (!pair) j.after = {}; }
+            else j.image = pair ? j.dec->dec->pairAt(std::max(0.0, j.t), want, j.deep, j.after, j.part) : j.dec->dec->frameAt(std::max(0.0, j.t), want, j.deep);
         });
     }
     m_pool.waitForDone();
@@ -280,7 +311,8 @@ std::vector<Item> FrameRenderer::gather(const Project &p, int64_t frame, QSize o
         }
         if (j.media && j.media->kind == MediaKind::Model) j.image = object(p, *j.clip, frame, out);
         if (!j.after.isNull()) j.image = between(j.image, j.after, j.part, j.clip->fill);
-        if (j.dec) j.dec->busy = false;
+        if (j.media && j.media->kind == MediaKind::Nest) {}
+        else if (j.dec) j.dec->busy = false;
         else if (j.media && j.media->kind == MediaKind::Model) { if (j.mesh) m_meshes[j.media->path] = j.mesh; }
         else if (!j.image.isNull() && j.keep) m_stills.insert(j.key, j.image);
         if (j.image.isNull()) continue;
@@ -297,7 +329,7 @@ std::vector<Item> FrameRenderer::gather(const Project &p, int64_t frame, QSize o
         }
         if (!c.object) l.toOutput = placement(p, *j.source, l.image.size(), out, frame);
         l.lut = loadLut(c.grade.lut);
-        l.input = inputLut(j.media && j.media->kind != MediaKind::Model ? j.media->colour : QStringLiteral("rec709"), p.hdr);
+        l.input = j.media && j.media->nest ? nullptr : inputLut(j.media && j.media->kind != MediaKind::Model ? j.media->colour : QStringLiteral("rec709"), p.hdr);
         l.params = effectParams(p, c, l.image.size(), frame, lutSize(l.lut.get()), bool(l.input), title ? out.height() : 0);
         l.fx = c.fx;
         if (m_quality == Quality::Final && !l.params.empty()) l.params[494] = 0; // never in the film

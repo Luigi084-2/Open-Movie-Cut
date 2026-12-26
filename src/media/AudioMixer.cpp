@@ -2,12 +2,19 @@
 #include "AudioMixer.h"
 #include "core/Curves.h"
 #include "core/Edit.h"
+#include "core/Retime.h"
 #include <algorithm>
 #include <cmath>
 
 namespace omc {
 
-void AudioMixer::mix(const Project &p, int64_t pos, int frames, double *out)
+struct AudioMixer::Nested : SoundSource {
+    AudioMixer mixer;
+    Project p;
+    void read(int64_t pos, int n, double *out) override { mixer.mix(p, pos, n, out, false); }
+};
+
+void AudioMixer::mix(const Project &p, int64_t pos, int frames, double *out, bool limit)
 {
     std::fill_n(out, size_t(frames) * 2, 0.0);
     ++m_tick;
@@ -23,18 +30,27 @@ void AudioMixer::mix(const Project &p, int64_t pos, int frames, double *out)
             const int64_t cs = p.toSamples(c.start), first = in.cut ? p.toSamples(in.start) : cs, ce = next.cut ? p.toSamples(next.start + next.length) : p.toSamples(c.end());
             if (ce <= pos || first >= pos + frames) continue;
             const auto *m = p.findMedia(c.mediaId);
-            if (!m || !m->hasAudio) continue;
+            if (!m || !m->hasAudio || c.still >= 0) continue;
             auto &e = m_decoders[c.id];
-            const bool other = c.speed != 1, tape = other && !c.keepPitch;
+            const bool even = c.ramp.empty(), other = c.speed != 1 || !even, tape = other && !c.keepPitch;
             // Like a tape: the file is converted to another rate, then played at this one.
-            const int rate = tape ? int(std::lround(p.sampleRate / c.speed)) : p.sampleRate;
-            if (!e.dec || e.path != m->path || e.rate != rate || e.speed != c.speed || (other && !tape) != bool(e.slow)) {
-                e.slow.reset();
-                e.dec = std::make_unique<AudioDecoder>(m->path, rate);
-                if (other && !tape) e.slow = std::make_unique<Stretch>(*e.dec, rate, c.speed);
-                e.path = m->path; e.rate = rate; e.speed = c.speed; e.next = INT64_MIN;
+            const int rate = tape && even && !m->nest ? int(std::lround(p.sampleRate / c.speed)) : p.sampleRate;
+            const QString path = m->nest ? "nest:" + m->id : m->path;
+            if (!e.dec || e.path != path || e.rate != rate || e.speed != c.speed || e.mirror != c.mirror || e.pitch != c.keepPitch || !(e.ramp == c.ramp) || e.fps != p.fps) {
+                e.slow.reset(); e.back.reset(); e.nested = nullptr;
+                if (m->nest) { auto n = std::make_unique<Nested>(); e.nested = n.get(); e.dec = std::move(n); }
+                else e.dec = std::make_unique<AudioDecoder>(m->path, rate);
+                e.last = e.dec.get();
+                if (c.mirror >= 0) { e.back = std::make_unique<Backwards>(*e.last, std::llround((c.mirror + m->lastPicture()) * rate)); e.last = e.back.get(); }
+                if (other && (!tape || rate == p.sampleRate)) {
+                    auto where = [r = Retime(c), perSample, k = c.speed / perSample](double n) { return r.source(n * perSample) * k; };
+                    if (tape) e.slow = std::make_unique<Tape>(*e.last, where); else e.slow = std::make_unique<Stretch>(*e.last, rate, where);
+                    e.last = e.slow.get();
+                }
+                e.path = path; e.rate = rate; e.speed = c.speed; e.mirror = c.mirror; e.pitch = c.keepPitch; e.ramp = c.ramp; e.fps = p.fps; e.next = INT64_MIN;
             }
-            auto read = [&e](int64_t pos, int n, double *to) { if (e.slow) e.slow->read(pos, n, to); else e.dec->read(pos, n, to); };
+            if (e.nested) { e.nested->p = p; e.nested->p.tracks = *m->nest; }
+            auto read = [&e](int64_t pos, int n, double *to) { e.last->read(pos, n, to); };
             e.used = m_tick;
             const int64_t a = std::max(pos, first), b = std::min(pos + frames, ce), src = p.toSamples(c.in) - cs;
             const int n = int(b - a);
@@ -87,6 +103,7 @@ void AudioMixer::mix(const Project &p, int64_t pos, int frames, double *out)
             }
         }
     }
+    if (limit) {
     // Peak limiter. Samples are only touched when the sum would clip.
     if (pos != m_next) m_limiter = 0;
     m_next = pos + frames;
@@ -95,6 +112,7 @@ void AudioMixer::mix(const Project &p, int64_t pos, int frames, double *out)
         double &l = out[i * 2], &r = out[i * 2 + 1];
         m_limiter = std::max(std::max(std::abs(l), std::abs(r)), m_limiter * rel);
         if (m_limiter > 1) { l /= m_limiter; r /= m_limiter; }
+    }
     }
     while (m_decoders.size() > 24)
         m_decoders.erase(std::min_element(m_decoders.begin(), m_decoders.end(), [](auto &a, auto &b) { return a.second.used < b.second.used; }));

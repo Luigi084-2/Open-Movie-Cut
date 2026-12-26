@@ -2,6 +2,7 @@
 #include "core/Curves.h"
 #include "core/Document.h"
 #include "core/Edit.h"
+#include "core/Retime.h"
 #include "core/Subtitles.h"
 #include "engine/Exporter.h"
 #include "engine/Playback.h"
@@ -140,7 +141,8 @@ private slots:
             for (auto &t : p.tracks) for (auto &c : t.clips) all << c.id;
             const QString id = all.isEmpty() ? QString() : all[std::rand() % all.size()];
             const int64_t f = std::rand() % 1200;
-            switch (std::rand() % 9) {
+            const int op = std::rand() % 14;
+            switch (op) {
             case 0: if (all.size() < 60) edit::addMedia(p, "m", f, std::rand() % 3); break;
             case 1: edit::split(p, std::rand() % 2 ? QStringList{id} : QStringList{}, f); break;
             case 2: edit::move(p, {id}, std::rand() % 400 - 200, std::rand() % 3 - 1, std::rand() % 3 - 1); break;
@@ -149,10 +151,20 @@ private slots:
             case 5: edit::setFade(p, id, std::rand() % 2 ? edit::Edge::Left : edit::Edge::Right, std::rand() % 90); break;
             case 6: if (all.size() < 60) edit::addTitle(p, "t", f, 50); break;
             case 7: { static const Rational r[] = {{24, 1}, {30000, 1001}, {60, 1}, {25, 1}}; edit::setFormat(p, 1920, 1080, r[std::rand() % 4]); break; }
+            case 9: edit::reverse(p, {id}); break;
+            case 10: edit::setRamp(p, {id}, rampPreset(rampPresets()[size_t(std::rand()) % rampPresets().size()].id, std::rand() % 100, 100 + std::rand() % 150), std::rand() % 2); break;
+            case 11: edit::setSpeed(p, {id}, .25 * (1 + std::rand() % 8), std::rand() % 2); break;
+            case 12: if (all.size() < 60) edit::freeze(p, id, f, 1 + std::rand() % 60); break;
+            case 13:
+                if (std::rand() % 3 == 0 && p.media.size() < 12) edit::nestClips(p, {id, all.isEmpty() ? QString() : all[std::rand() % all.size()]}, "n");
+                else if (std::rand() % 2) { if (all.size() < 60) edit::unnest(p, id); }
+                else if (std::rand() % 2) edit::closeNest(p);
+                else edit::openNest(p, p.media[size_t(std::rand()) % p.media.size()].id);
+                break;
             case 8: if (std::rand() % 4 == 0) p.tracks[size_t(std::rand()) % p.tracks.size()].locked ^= true; break;
             }
             checkSane(p);
-            if (QTest::currentTestFailed()) { qWarning("step %d", i); return; }
+            if (QTest::currentTestFailed()) { qWarning("step %d, operation %d", i, op); return; }
         }
     }
 
@@ -567,7 +579,8 @@ private slots:
         edit::setSpeed(p, {a[0]}, 0.5); for (auto &id : a) p.findClip(id)->keepPitch = true;
         QCOMPARE(QProcess::execute("ffmpeg", {"-v", "error", "-y", "-f", "lavfi", "-i", "aevalsrc='sin(2*PI*1000*t)*lt(mod(t,0.5),0.05)':s=48000:d=4", "-c:a", "pcm_s16le", file("beeps.wav")}), 0);
         AudioDecoder d1(file("beeps.wav"), 48000), d2(file("beeps.wav"), 48000);
-        Stretch s1(d1, 48000, 0.5), s2(d2, 48000, 0.5);
+        const auto half = [](double n) { return n * .5; };
+        Stretch s1(d1, 48000, half), s2(d2, 48000, half);
         std::vector<double> x(48000 * 4 * 2), y(48000 * 2);
         s1.read(0, 48000 * 4, x.data()); s2.read(48000 * 2, 48000, y.data());
         auto onset = [](const double *v, int from, int n) { for (int i = from; i < from + n; ++i) if (std::abs(v[i * 2]) > .3) return i; return -1; };
@@ -693,6 +706,12 @@ private slots:
         const auto r = trackObject(p, *p.findClip(id), 40, QRectF((t0.x - 62 * t0.s) / 640, (t0.y - 42 * t0.s) / 360, 124 * t0.s / 640, 84 * t0.s / 360), [](double) { return true; });
         QVERIFY2(r.motion, qPrintable(r.error)); QVERIFY(!r.lostBefore && !r.lostAfter);
         QCOMPARE(r.motion->points.size(), size_t(90)); QCOMPARE(r.motion->first, 0);
+        { // the same clip backwards, with a slow moment: found at the same places of the film
+            Project b = p; edit::reverse(b, {id}); edit::setRamp(b, {id}, {{20, 1}, {30, .4}, {50, 1}}); const Clip &c = *b.findClip(id);
+            int64_t f = 0; while (b.sourceSeconds(c, f) > 40 / 25.0 + .001) ++f;
+            const auto o = trackObject(b, c, f, QRectF((t0.x - 62 * t0.s) / 640, (t0.y - 42 * t0.s) / 360, 124 * t0.s / 640, 84 * t0.s / 360), [](double) { return true; }); QVERIFY2(o.motion, qPrintable(o.error));
+            for (int64_t k = 0; k < c.length; k += 7) { const double s = std::max(0.0, b.sourceSeconds(c, k)); const auto at = o.motion->at(s); const auto want = truth(int(std::lround(s * 25))); QVERIFY2(std::hypot(at.x * 640 - want.x, at.y * 360 - want.y) < 6, qPrintable(QString("%1: %2 %3").arg(k).arg(at.x * 640 - want.x).arg(at.y * 360 - want.y))); }
+        }
         double worst = 0, scale = 0, turn = 0;
         for (int n = 0; n < 90; ++n) {
             const auto &k = r.motion->points[size_t(n)]; const auto t = truth(n);
@@ -2066,6 +2085,113 @@ private slots:
         // Cut in two, the letters neither leave nor come back in the middle.
         Project p = Project::createDefault(); p.width = 640; p.height = 360; const QString id = edit::addTitle(p, "Bonjour", 0, 100); p.findClip(id)->motion.in = p.findClip(id)->motion.out = "rise"; FrameRenderer r(Compositor::createCpu()); const QImage was = r.render(p, 49, S);
         QVERIFY(edit::split(p, {id}, 50)); QCOMPARE(r.render(p, 49, S), was); QCOMPARE(r.render(p, 50, S), was); QVERIFY(r.render(p, 99, S) != was);
+    }
+
+    // ---- speed inside a clip, backwards, still pictures, edits inside edits
+    Project counting() { Project p = Project::createDefault(); p.width = 320; p.height = 180; p.media.push_back(probe(file("count.mp4"))); edit::addMedia(p, p.media[0].id, 0); return p; }
+    static int number(FrameRenderer &r, const Project &p, int64_t f) { return int(std::lround((level(r.render(p, f, {320, 180})) * 219 / 255) / 2)); }
+
+    void retimeMaths()
+    {
+        Clip c;
+        for (auto &k : rampPresets()) {
+            c.ramp = rampPreset(k.id, 20, 180); const Retime r(c);
+            QCOMPARE(r.plain(), QString(k.id).isEmpty());
+            double last = -1e9;
+            for (double u = -40; u < 400; u += .5) { const double s = r.source(u); QVERIFY(s > last); last = s; QVERIFY2(std::abs(r.local(s) - u) < 1e-6, k.id); QVERIFY(std::abs(r.source(u + .01) - s - r.rate(u + .005) * .01) < 2e-3); }
+            if (!r.plain()) QVERIFY(std::abs(r.source(0)) < 21); // a constant speed before the first key
+        }
+        c.ramp = {{0, 1, Ease::Linear}, {100, 4, Ease::Linear}}; // exact: integral of 4^(-s/100)
+        QVERIFY(std::abs(Retime(c).local(100) - 100 * (1 - .25) / std::log(4.0)) < .01);
+    }
+
+    void backwards()
+    {
+        FrameRenderer r(Compositor::createCpu());
+        Project p = counting(); const Project was = p; const QString v = track(p, "V1").clips[0].id;
+        edit::reverse(p, {v}); checkSane(p); QCOMPARE(p.duration(), was.duration());
+        for (int f : {0, 1, 2, 3, 38, 39, 40, 41, 97, 98, 99, 60, 59, 58, 20, 70}) QCOMPARE(number(r, p, f), 99 - f);
+        for (int f = 0; f < 100; ++f) QCOMPARE(number(r, p, f), 99 - f);
+        QCOMPARE(again(p), p);
+        // Trimmed and cut like any other; turned again, it is what it was.
+        edit::trim(p, v, edit::Edge::Left, 10); edit::trim(p, v, edit::Edge::Right, 60); QCOMPARE(number(r, p, 10), 89); QCOMPARE(number(r, p, 59), 40);
+        const Project cut = p; QVERIFY(edit::split(p, {}, 30)); QCOMPARE(number(r, p, 29), 70); QCOMPARE(number(r, p, 30), 69);
+        p = cut; edit::reverse(p, {v}); QCOMPARE(number(r, p, 10), 40); QCOMPARE(number(r, p, 59), 89); edit::reverse(p, {v}); QVERIFY(p.tracks == cut.tracks);
+        // At half speed, each picture stays twice.
+        p = was; edit::reverse(p, {v}); edit::setSpeed(p, {v}, .5); QCOMPARE(p.duration(), 200); int same = 0, prev = 200; for (int f = 0; f < 200; ++f) { const int n = number(r, p, f); QVERIFY2(n <= prev && prev - n <= (f ? 1 : 200), qPrintable(QString("%1: %2 after %3").arg(f).arg(n).arg(prev))); same += n == prev; prev = n; } QVERIFY(same > 95); QCOMPARE(prev, 0);
+        // The sound, to the last sample.
+        QCOMPARE(QProcess::execute("ffmpeg", {"-v", "error", "-y", "-f", "lavfi", "-i", "aevalsrc='0.5*sin(2*PI*(200+300*t)*t)|0.4*sin(2*PI*(700-100*t)*t)':s=48000:d=3", "-c:a", "pcm_s16le", file("chirp.wav")}), 0);
+        Project s = Project::createDefault(); s.media.push_back(probe(file("chirp.wav"))); const auto a = edit::addMedia(s, s.media[0].id, 0);
+        std::vector<double> f(144000 * 2), b(144000 * 2); AudioMixer m1, m2; m1.mix(s, 0, 144000, f.data()); edit::reverse(s, a);
+        for (int i = 0; i < 144000; i += 1000) m2.mix(s, i, 1000, b.data() + i * 2);
+        for (size_t i = 0; i < 144000; ++i) { QCOMPARE(b[i * 2], f[(143999 - i) * 2]); QCOMPARE(b[i * 2 + 1], f[(143999 - i) * 2 + 1]); }
+    }
+
+    void changingSpeed()
+    {
+        FrameRenderer r(Compositor::createCpu());
+        Project p = counting(); const QString v = track(p, "V1").clips[0].id, title = edit::addTitle(p, "x", 100, 20, 1); const Project was = p;
+        const Curve slow{{30, 1}, {40, .25, Ease::Linear}, {60, .25}, {70, 1}};
+        edit::setRamp(p, {v}, slow); checkSane(p); QCOMPARE(again(p), p);
+        const Clip c = *p.findClip(v); const int64_t extra = c.length - 100; QVERIFY2(extra > 70 && extra < 90, qPrintable(QString::number(extra))); // 20 pictures shown 80 times, and the ramps
+        QCOMPARE(p.findClip(title)->start, 100 + extra); for (auto &t : p.tracks) for (auto &k : t.clips) if (!t.video) QCOMPARE(k.length, c.length);
+        int prev = -1, most = 0; std::array<int, 101> times{}; for (int f = 0; f < c.length; ++f) { const int n = number(r, p, f); QVERIFY(n == prev || n == prev + 1); if (n < 101) ++times[size_t(n)]; prev = n; } for (int t : times) most = std::max(most, t);
+        QCOMPARE(prev, 99); QCOMPARE(times[5], 1); QCOMPARE(times[90], 1); QCOMPARE(times[50], 4); QVERIFY(most <= 5);
+        // Keys stay on their picture; without the ramp everything is back.
+        Project k = was; k.findClip(v)->curves["x"] = {{0, 0}, {50, .3}, {99, 0}}; const Project plain = k; edit::setRamp(k, {v}, slow); { const Clip &q = *k.findClip(v); QVERIFY(std::abs(k.sourceSeconds(q, q.curves.at("x")[1].frame) - 2.0) < .012); } edit::setRamp(k, {v}, {}); QVERIFY(k.tracks == plain.tracks);
+        // Backwards too: the slow moment stays on the same pictures.
+        Project b = p; edit::reverse(b, {v}); checkSane(b); QVERIFY(std::abs(b.findClip(v)->length - c.length) <= 1); std::array<int, 101> back{}; for (int f = 0; f < b.findClip(v)->length; ++f) ++back[size_t(std::clamp(number(r, b, f), 0, 100))]; QCOMPARE(back[50], 4); QCOMPARE(back[5], 1);
+        edit::reverse(b, {v}); QVERIFY(std::abs(b.findClip(v)->in - c.in) <= 1);
+        // Fractions of the speed, once more, and cut in the middle of it.
+        edit::setSpeed(p, {v}, 2); QVERIFY(std::abs(p.findClip(v)->length - c.length / 2.) <= 1); edit::split(p, {}, 40); checkSane(p); { const auto &cs = track(p, "V1").clips; QVERIFY(std::abs(p.sourceSeconds(cs[1], 40) - p.sourceSeconds(cs[0], 39) - .08 * Retime(cs[1]).rate(40)) < .01); }
+        // The sound follows: same moments, with or without the same pitch.
+        QCOMPARE(QProcess::execute("ffmpeg", {"-v", "error", "-y", "-f", "lavfi", "-i", "aevalsrc='0.6*sin(2*PI*1000*t)*lt(mod(t,0.5),0.06)':s=48000:d=4", "-c:a", "pcm_s16le", file("clicks.wav")}), 0);
+        for (const bool pitch : {true, false}) {
+            Project s = Project::createDefault(); s.media.push_back(probe(file("clicks.wav"))); const auto a = edit::addMedia(s, s.media[0].id, 0); s.findClip(a[0])->keepPitch = pitch; edit::setRamp(s, a, slow);
+            const Clip &q = *s.findClip(a[0]); const Retime t(q); const int64_t n = s.toSamples(q.length); std::vector<double> x(size_t(n) * 2), y(size_t(n) * 2); AudioMixer m, m2; m.mix(s, 0, int(n), x.data());
+            for (int64_t i = 0; i < n; i += 700) m2.mix(s, i, int(std::min<int64_t>(700, n - i)), y.data() + i * 2); QVERIFY2(x == y, "blocks");
+            for (int i = 1; i < 8; ++i) { const int64_t want = int64_t(t.local(i * 12.5) * 1920); int64_t got = -1; for (int64_t k = want - 6500; k < want + 6500 && got < 0; ++k) if (k >= 0 && std::abs(x[size_t(k) * 2]) > .15) got = k; QVERIFY2(got >= 0 && std::abs(got - want) < (pitch ? 6000 : 200), qPrintable(QString("%1 %2: %3 %4").arg(pitch).arg(i).arg(got).arg(want))); }
+            double top = 0; for (double k : x) top = std::max(top, std::abs(k)); QVERIFY(top < .75);
+        }
+    }
+
+    void stillPicture()
+    {
+        FrameRenderer r(Compositor::createCpu()); Project p = counting(); const QString v = track(p, "V1").clips[0].id; p.findClip(v)->x = .1;
+        const QString s = edit::freeze(p, v, 40, 25); QVERIFY(!s.isEmpty()); checkSane(p); QCOMPARE(p.duration(), 125); QCOMPARE(p.findClip(s)->x, .1); QCOMPARE(again(p), p);
+        for (auto [f, n] : {std::pair{39, 39}, {40, 40}, {52, 40}, {64, 40}, {65, 40}, {66, 41}, {124, 99}}) QCOMPARE(number(r, p, f), n);
+        QCOMPARE(track(p, "A1").clips.size(), size_t(2)); QCOMPARE(track(p, "A1").clips[1].start, 65); // silence meanwhile
+        QVERIFY(edit::freeze(p, s, 50, 10).isEmpty()); edit::trim(p, s, edit::Edge::Right, 60); QCOMPARE(number(r, p, 59), 40);
+    }
+
+    void editsInsideEdits()
+    {
+        FrameRenderer r(Compositor::createCpu()); const QSize S(320, 180);
+        Project p = counting(); { Clip &c = track(p, "V1").clips[0].id.isEmpty() ? *p.findClip("") : *p.findClip(track(p, "V1").clips[0].id); c.scale = .6; c.x = .15; }
+        const QString shape = edit::addShape(p, "star", 20, 40, 1); p.findClip(shape)->blend = Blend::Multiply; const QString title = edit::addTitle(p, "OK", 30, 50, 2); const Project flat = p;
+        QStringList all; for (auto &t : p.tracks) for (auto &c : t.clips) all << c.id;
+        const QString n = edit::nestClips(p, all, "Intro"); QVERIFY(!n.isEmpty()); checkSane(p); QCOMPARE(p.media.size(), size_t(2)); const QString id = p.media[1].id; QCOMPARE(p.media[1].name(), QString("Intro")); QCOMPARE(p.duration(), 100); QCOMPARE(edit::withLinked(p, {n}).size(), 2);
+        for (int f : {0, 25, 45, 70, 99}) QVERIFY2(apart(r.render(p, f, S), r.render(flat, f, S)) <= 2, qPrintable(QString("%1 %2").arg(f).arg(apart(r.render(p, f, S), r.render(flat, f, S)))));
+        { std::vector<double> x(96000), y(96000); AudioMixer m1, m2; m1.mix(flat, 24000, 48000, x.data()); m2.mix(p, 24000, 48000, y.data()); QVERIFY(x == y); }
+        QCOMPARE(again(p), p);
+        // Opened, changed, closed: the film sees the change; the file is the film in both cases.
+        Project q = p; QVERIFY(edit::openNest(q, id)); QVERIFY(!edit::openNest(q, id)); QCOMPARE(q.duration(), 100); QVERIFY(q.findClip(title)); QCOMPARE(again(q), edit::mainOf(q)); QVERIFY(edit::addMedia(q, id, 0).isEmpty()); // never inside itself
+        edit::remove(q, {title}, false); edit::addTitle(q, "longer", 90, 60, 2); edit::closeNest(q); QCOMPARE(q.media[1].duration, 6.0); QVERIFY(!q.home); QVERIFY(q.inside.isEmpty()); QVERIFY(r.render(q, 45, S) != r.render(p, 45, S));
+        edit::trim(q, n, edit::Edge::Right, 150); QCOMPARE(q.duration(), 150);
+        // An edit in an edit in an edit, with its own speed, backwards.
+        Project d = p; edit::setSpeed(d, {n}, 2); QCOMPARE(d.duration(), 50); QVERIFY(apart(r.render(d, 20, S), r.render(flat, 40, S)) <= 2);
+        const QString n2 = edit::nestClips(d, {n}, "Two"); edit::reverse(d, {n2}); QVERIFY(apart(r.render(d, 0, S), r.render(flat, 98, S)) <= 2); QVERIFY(apart(r.render(d, 29, S), r.render(flat, 40, S)) <= 2); checkSane(d);
+        const QString two = d.media.back().id; QVERIFY(edit::contains(d, two, id)); QVERIFY(!edit::contains(d, id, two)); QVERIFY(edit::openNest(d, two)); QVERIFY(edit::openNest(d, id)); QCOMPARE(d.inside.size(), 2); QVERIFY(edit::addMedia(d, two, 0).isEmpty()); QCOMPARE(again(d), edit::mainOf(d));
+        edit::setFormat(d, 640, 360, {50, 1}); QCOMPARE(d.inside.size(), 2); QCOMPARE(d.duration(), 200); edit::closeNest(d); edit::closeNest(d); checkSane(d); QCOMPARE(d.duration(), 100); QCOMPARE(d.findMedia(id)->width, 640);
+        // The history goes back into the edit where the change was made.
+        Document doc; doc.reset(p); doc.view([&](Project &x) { edit::openNest(x, id); }); QVERIFY(!doc.modified()); doc.apply("t", [&](Project &x) { edit::remove(x, {title}, false); }); doc.view([](Project &x) { edit::closeNest(x); }); QVERIFY(doc.project().inside.isEmpty()); doc.undoStack()->undo(); QCOMPARE(doc.project().inside.size(), 1); doc.view([](Project &x) { edit::closeNest(x); }); QVERIFY(doc.project() == p);
+        // Taken apart: the same film again.
+        const auto out = edit::unnest(p, n); QCOMPARE(out.size(), 4); checkSane(p); for (int f : {0, 25, 45, 70, 99}) QCOMPARE(r.render(p, f, S), r.render(flat, f, S));
+        // Removing the nested edit removes its clips; a damaged file that contains itself opens all the same.
+        edit::removeMedia(q, {id}); QCOMPARE(q.duration(), 0); QCOMPARE(q.media.size(), size_t(1));
+        Project loop = p; loop.media[1].nest.set(loop.tracks); { Clip k; k.id = "k"; k.mediaId = id; k.start = 500; k.length = 10; auto t = *loop.media[1].nest; t[size_t(edit::ensureTrack(loop, true, 0))].clips = {k}; loop.media[1].nest.set(t); } QVERIFY(edit::contains(loop, id, id)); QVERIFY(!edit::contains(again(loop), id, id));
+        // Exported.
+        Project x = Project::createDefault(); x = flat; QStringList ids; for (auto &t : x.tracks) for (auto &c : t.clips) ids << c.id; edit::nestClips(x, ids, "n"); ExportSettings s; s.path = file("nest.mp4"); s.width = 320; s.height = 180; s.fps = x.fps; s.encoder = "libx264"; s.to = 40; QString e; QVERIFY2(Exporter().run(x, s, &e), qPrintable(e)); VideoDecoder dec(file("nest.mp4")); QVERIFY(apart(dec.frameAt(1.2, S), r.render(flat, 30, S)) < 90);
     }
 
     void pictureSequenceExport()

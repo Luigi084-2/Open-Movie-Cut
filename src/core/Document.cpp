@@ -50,6 +50,14 @@ void Document::apply(const QString &name, const std::function<void(Project &)> &
     m_undo.push(new SnapshotCommand(this, name, m_current, std::make_shared<Project>(std::move(p)), key));
 }
 
+void Document::view(const std::function<void(Project &)> &fn)
+{
+    cancelPreview();
+    Project p = *m_current;
+    fn(p);
+    set(std::make_shared<Project>(std::move(p)));
+}
+
 void Document::preview(Project p)
 {
     if (!m_base) m_base = m_current;

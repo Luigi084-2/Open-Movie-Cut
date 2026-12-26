@@ -3,7 +3,9 @@
 #include "CurvesPanel.h"
 #include "core/Curves.h"
 #include "ObjectPanel.h"
+#include "RampEditor.h"
 #include "Theme.h"
+#include "core/Retime.h"
 #include "render/FrameGen.h"
 #include "Widgets.h"
 #include "core/Edit.h"
@@ -121,6 +123,7 @@ void Inspector::bind(KeyButton *b)
 
 void Inspector::setFrame(qint64 f)
 {
+    m_ramp->setFrame(f);
     if (f == m_frame) return;
     m_frame = f;
     if (!m_animated) return;
@@ -408,7 +411,23 @@ void Inspector::buildPicture()
     if (!FrameGen::available()) if (auto *im = qobject_cast<QStandardItemModel *>(m_fill->model())) im->item(2)->setEnabled(false);
     m_pitch = new QCheckBox(tr("Keep the pitch of the sound"));
     m_speedNote = new QLabel; m_speedNote->setWordWrap(true); m_speedNote->setStyleSheet(QString("color:%1;").arg(theme::dim.name()));
-    f->addRow(tr("Speed"), m_speed); f->addRow(tr("Missing pictures"), m_fill); f->addRow(m_pitch); f->addRow(m_speedNote);
+    m_speedForm = f;
+    f->addRow(tr("Speed"), m_speed);
+    m_ramps = new QComboBox;
+    for (auto &k : rampPresets()) m_ramps->addItem(rampText(k.name), k.id);
+    m_ramps->addItem(tr("Drawn by hand")); m_ramps->setMinimumContentsLength(8); m_ramps->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    m_ramps->setToolTip(tr("Speeds up and slows down inside the clip."));
+    f->addRow(tr("Variable speed"), m_ramps);
+    connect(m_ramps, &QComboBox::activated, this, [this](int i) {
+        if (i < int(rampPresets().size())) setRamp(m_ramps->itemData(i).toString()); else load();
+    });
+    m_ramp = new RampEditor(m_doc);
+    f->addRow(m_ramp);
+    connect(m_ramp, &RampEditor::seekRequested, this, &Inspector::seekRequested);
+    m_mirror = new QCheckBox(tr("Play backwards"));
+    f->addRow(m_mirror);
+    connect(m_mirror, &QCheckBox::toggled, this, [this] { if (!m_loading) playBackwards(); });
+    f->addRow(tr("Missing pictures"), m_fill); f->addRow(m_pitch); f->addRow(m_speedNote);
     connect(m_speed, &QDoubleSpinBox::valueChanged, this, [this](double x) { if (!m_loading) setSpeed(x / 100); });
     connect(m_fill, &QComboBox::activated, this, [this](int i) { change(tr("Missing pictures"), false, true, [&](Clip &c, auto &) { c.fill = Fill(i); }); });
     connect(m_pitch, &QCheckBox::toggled, this, [this](bool b) {
@@ -680,6 +699,27 @@ void Inspector::buildTracking()
     });
 }
 
+void Inspector::setRamp(const QString &preset)
+{
+    m_doc->apply(tr("Variable speed"), [&](Project &p) {
+        for (auto &id : m_ids) {
+            const Clip *c = p.findClip(id);
+            if (!c || !edit::canRetime(p, *c) || (id != m_video && edit::withLinked(p, {id}).contains(m_video))) continue; // once for a picture and its sound
+            const Retime r(*c);
+            const Curve k = rampPreset(preset, r.source(double(c->in)), r.source(double(c->in + c->length)));
+            edit::setRamp(p, {id}, k);
+            if (!k.empty()) RampEditor::smoothen(p, {id});
+        }
+    });
+    load();
+}
+
+void Inspector::playBackwards()
+{
+    if (!m_ids.isEmpty()) m_doc->apply(tr("Play backwards"), [&](Project &p) { edit::reverse(p, m_ids); });
+    load();
+}
+
 void Inspector::setSpeed(double speed)
 {
     if (m_ids.isEmpty()) return;
@@ -760,20 +800,25 @@ void Inspector::load()
     if (auto *to = model ? m_objectPage : m_picturePage; to->indexOf(m_followGroup) < 0) to->insertWidget(model ? 0 : m_picturePage->indexOf(m_pictureGroup) + 1, m_followGroup);
     m_colourContent->setEnabled(vc); m_soundContent->setEnabled(ac);
     const auto *vm = vc ? p.findMedia(vc->mediaId) : nullptr;
-    m_trackContent->setEnabled(vm && vm->kind == MediaKind::Video);
+    m_trackContent->setEnabled(vm && vm->kind == MediaKind::Video && vc->still < 0);
     if (any) {
         const auto *m = p.findMedia(any->mediaId);
         const QString n = title ? tr("Title") : layer ? tr("Effect layer: applies to everything below") : dots ? tr("Particles") : vc && vc->shape ? shapeName(vc->shape->kind) : m ? m->name() : tr("Missing media");
         m_name->setText(m_name->fontMetrics().elidedText(n, Qt::ElideMiddle, 240));
         m_name->setToolTip(m ? m->path + (m->width ? QString("\n%1 × %2 · %3 bit").arg(m->width).arg(m->height).arg(m->depth) : QString()) + (m->hasAudio ? "\n" + m->soundInfo() : QString()) : QString());
     }
-    const bool runs = vm && vm->kind == MediaKind::Video;
+    const bool runs = vm && (vm->kind == MediaKind::Video || vm->nest) && vc->still < 0;
     m_speedGroup->setVisible(runs);
     if (runs) {
         if (!m_speed->hasFocus() || std::abs(m_speed->value() - vc->speed * 100) > 0.05) m_speed->setValue(vc->speed * 100);
-        m_fill->setCurrentIndex(int(vc->fill)); m_pitch->setChecked(vc->keepPitch); m_pitch->setVisible(vm->hasAudio && vc->speed != 1);
+        m_fill->setCurrentIndex(int(vc->fill)); m_pitch->setChecked(vc->keepPitch); m_pitch->setVisible(vm->hasAudio && (vc->speed != 1 || !vc->ramp.empty()));
+        const bool free = edit::canRetime(p, *vc);
+        for (QWidget *k : {static_cast<QWidget *>(m_ramps), static_cast<QWidget *>(m_ramp), static_cast<QWidget *>(m_mirror)}) m_speedForm->setRowVisible(k, free);
+        m_speedForm->setRowVisible(m_fill, !vm->nest);
+        m_mirror->setChecked(vc->mirror >= 0); m_ramps->setCurrentIndex(vc->ramp.empty() ? 0 : m_ramps->count() - 1);
+        m_ramp->setClip(vc->id);
         const double real = vm->fps.value() * vc->speed;
-        const bool few = real < p.fps.value() * 0.995;
+        const bool few = real < p.fps.value() * 0.995 && vc->ramp.empty() && !vm->nest;
         m_speedNote->setVisible(few);
         if (few) m_speedNote->setText(vc->fill == Fill::Generate ? tr("%1 filmed pictures per second, the others are generated up to %2.").arg(real, 0, 'g', 3).arg(p.fps.value(), 0, 'g', 4) : tr("Only %1 filmed pictures per second for a project at %2.").arg(real, 0, 'g', 3).arg(p.fps.value(), 0, 'g', 4));
     }
@@ -781,7 +826,7 @@ void Inspector::load()
     static const Clip blank;
     for (auto &b : m_sliders) b.w->setValue(b.get(b.audio ? (ac ? *ac : blank) : (vc ? *vc : blank)));
     m_key->setChecked(vc && vc->key.on);
-    m_source->setEnabled(vm && vm->kind != MediaKind::Model);
+    m_source->setEnabled(vm && vm->kind != MediaKind::Model && !vm->nest);
     m_source->setCurrentIndex(std::max(0, m_source->findData(vm ? vm->colour : QString("rec709"))));
     const Mask mask = vc ? vc->mask : Mask();
     m_maskShape->setCurrentIndex(int(mask.shape)); m_maskMode->setCurrentIndex(mask.colourOnly ? 0 : 1); m_maskInvert->setChecked(mask.invert); m_maskCurved->setChecked(mask.curved); m_maskCurved->setVisible(mask.shape == MaskShape::Free);

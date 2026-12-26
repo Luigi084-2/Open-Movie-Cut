@@ -10,6 +10,10 @@
 <br><a href="../../releases">Toutes les versions / All versions</a>
 </p>
 
+![Vitesse variable et lecture à l'envers / Variable speed and reverse playback](docs/speed.png)
+
+![Un montage imbriqué, ouvert / A nested edit, opened](docs/nested.png)
+
 ![Une vidéo dans les lettres d'un titre / A video inside the letters of a title](docs/texts.png)
 
 ![Formes et textes animés, dessinés sur la vidéo / Animated shapes and texts, drawn on the video](docs/shapes.png)
@@ -54,11 +58,13 @@
 
 ![Les transitions / All the transitions](docs/transitions-all.png)
 
-> **Bêta 0.8.0** : utilisable, mais encore jeune. / **Beta 0.8.0**: usable, still young.
+> **Bêta 0.9.0** : utilisable, mais encore jeune. / **Beta 0.9.0**: usable, still young.
 
 ## Français
 
-**Ce que fait la 0.8.0**
+**Ce que fait la 0.9.0**
+- **Vitesse variable** dans un clip, à la courbe ou avec des modèles ; **lecture à l'envers** et **arrêt sur image**, image et son
+- **Montages imbriqués** : une séquence devient un clip, qu'on ouvre d'un double-clic
 - **Modes de fusion** (22) et **découpe par le clip du dessus** : une vidéo dans les lettres d'un titre, un effet limité à une forme
 - **Textes animés** par lettre, mot ou ligne, avec 13 styles tout prêts ; contour, dégradé, bandeau, espacements
 - **Formes** toutes prêtes ou tracées à la main, qui peuvent se dessiner à l'écran ; flèches, cadres, bulles, soulignements
@@ -98,16 +104,16 @@
 - Ubuntu 24.04+, Debian 13+ : `sudo apt install ./open-movie-cut_*.deb`
 - Fedora : `sudo dnf install ./open-movie-cut-*.rpm`
 
-**Raccourcis** : Espace lecture · S couper · C ciseaux · V sélection · T titre · D dessiner une forme · L calque d'effets · Alt+← / Alt+→ image clé précédente / suivante · Suppr / Maj+Suppr supprimer / refermer le trou · K suivre un objet · Ctrl+T fondu enchaîné · Ctrl+Maj+R moitié de la vitesse · Ctrl+R vitesse normale · N aimant · Ctrl+molette zoom · Alt+molette hauteur des pistes · Alt+clic un seul clip d'une paire image + son
+**Raccourcis** : Espace lecture · S couper · C ciseaux · V sélection · T titre · D dessiner une forme · R à l'envers · F arrêt sur image · Ctrl+G imbriquer · L calque d'effets · Alt+← / Alt+→ image clé précédente / suivante · Suppr / Maj+Suppr supprimer / refermer le trou · K suivre un objet · Ctrl+T fondu enchaîné · Ctrl+Maj+R moitié de la vitesse · Ctrl+R vitesse normale · N aimant · Ctrl+molette zoom · Alt+molette hauteur des pistes · Alt+clic un seul clip d'une paire image + son
 
 **Prévu**
-- 0.9 : montages imbriqués, vitesse variable dans un clip, lecture à l'envers
+- 1.0 : stabilisation automatique des plans qui tremblent, mixeur de pistes, finitions et essais sur de vraies machines
 
 ## English
 
-**What 0.8.0 does**: 22 **blending modes** and **mattes** (a video inside a title, an effect limited to a shape); **animated texts** by letter, word or line with 13 ready-made styles; **shapes**, ready-made or drawn by hand, that can draw themselves on screen; **precise keying** (clean plate and subject, tighter or softer edge, matte view); **animated characters and scenes** (glTF, GLB, FBX, with skeletons, textures and movements blended into each other, also taken from other files), several objects in one scene, a **virtual camera** with depth of field and ready-made moves; **keyframes** on nearly every setting with a curve editor, **effect layers** (blur, glow, colour fringes, glitch, pixels, waves, old tape), **particles** (16 presets, all adjustable, able to follow an object); **generated pictures** (30 to 60 or 120 fps, smooth slow motion, with the RIFE network on Vulkan, on your own computer); clip speed from 5 to 2000 % with the pitch kept; **multicam** lined up by sound, cut live with keys 1 to 9; **cinema picture** (10 and 12 bit throughout, SDR or HDR projects, LOG cameras, EXR, DPX and image sequences, HLG, HDR10, ProRes and DNxHR export); masks, hand-drawn ones included, noise reduction, subtitles; **live studio** (scenes, screen, window and camera capture, green screen, sound mixer, streaming to several RTMP, RTMPS or SRT servers while recording); **3D objects** (STEP, IGES, BREP, STL, OBJ, PLY) ray traced into the video with 28 realistic materials, painting by click, handles on every axis, keyframes, ready-made animations and paths drawn in the picture; drag and drop import, multi-track editing (razor, trim, magnet, fades, unlimited undo), **91 transitions**, **colour grading** (wheels, LUTs, 20 styles, scopes), **object tracking** (areas of any shape; hide a number plate, attach a title or a 3D object, stabilise), **sound tools** (equaliser, compressor, gate, reverb, loudness), titles, direct manipulation in the preview, **Vulkan** rendering with CPU fallback, H.264 / H.265 / AV1 export through **NVENC, AMF, Quick Sync, VAAPI** or the CPU, projects up to **8K** and **120 fps** with automatic proxies, **compressed or lossless sound** (AAC, MP3, Opus, FLAC, ALAC, WAV, up to 32 bit / 384 kHz, bit-perfect 64-bit mixing), sound-only export, autosave and crash recovery.
+**What 0.9.0 does**: **variable speed** inside a clip, from a curve or ready-made ramps, **reverse playback** and **freeze frames**; **nested edits**, opened with a double click; 22 **blending modes** and **mattes** (a video inside a title, an effect limited to a shape); **animated texts** by letter, word or line with 13 ready-made styles; **shapes**, ready-made or drawn by hand, that can draw themselves on screen; **precise keying** (clean plate and subject, tighter or softer edge, matte view); **animated characters and scenes** (glTF, GLB, FBX, with skeletons, textures and movements blended into each other, also taken from other files), several objects in one scene, a **virtual camera** with depth of field and ready-made moves; **keyframes** on nearly every setting with a curve editor, **effect layers** (blur, glow, colour fringes, glitch, pixels, waves, old tape), **particles** (16 presets, all adjustable, able to follow an object); **generated pictures** (30 to 60 or 120 fps, smooth slow motion, with the RIFE network on Vulkan, on your own computer); clip speed from 5 to 2000 % with the pitch kept; **multicam** lined up by sound, cut live with keys 1 to 9; **cinema picture** (10 and 12 bit throughout, SDR or HDR projects, LOG cameras, EXR, DPX and image sequences, HLG, HDR10, ProRes and DNxHR export); masks, hand-drawn ones included, noise reduction, subtitles; **live studio** (scenes, screen, window and camera capture, green screen, sound mixer, streaming to several RTMP, RTMPS or SRT servers while recording); **3D objects** (STEP, IGES, BREP, STL, OBJ, PLY) ray traced into the video with 28 realistic materials, painting by click, handles on every axis, keyframes, ready-made animations and paths drawn in the picture; drag and drop import, multi-track editing (razor, trim, magnet, fades, unlimited undo), **91 transitions**, **colour grading** (wheels, LUTs, 20 styles, scopes), **object tracking** (areas of any shape; hide a number plate, attach a title or a 3D object, stabilise), **sound tools** (equaliser, compressor, gate, reverb, loudness), titles, direct manipulation in the preview, **Vulkan** rendering with CPU fallback, H.264 / H.265 / AV1 export through **NVENC, AMF, Quick Sync, VAAPI** or the CPU, projects up to **8K** and **120 fps** with automatic proxies, **compressed or lossless sound** (AAC, MP3, Opus, FLAC, ALAC, WAV, up to 32 bit / 384 kHz, bit-perfect 64-bit mixing), sound-only export, autosave and crash recovery.
 
-**Planned**: nested edits, variable speed inside a clip, reverse playback (0.9).
+**Planned**: automatic stabilisation of shaky shots, a track mixer, polish and trials on real machines (1.0).
 
 ## Compiler / Build
 

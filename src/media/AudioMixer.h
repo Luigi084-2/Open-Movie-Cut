@@ -11,9 +11,12 @@ class AudioMixer {
 public:
     // Interleaved stereo at p.sampleRate, limited to -1..1. An untouched clip at
     // the project rate goes through unchanged, down to the last of its 32 bits.
-    void mix(const Project &, int64_t samplePos, int frames, double *out);
+    // limit: off for an edit inside another one, which is limited at the end.
+    void mix(const Project &, int64_t samplePos, int frames, double *out, bool limit = true);
 private:
-    struct Entry { std::unique_ptr<AudioDecoder> dec; std::unique_ptr<Stretch> slow; QString path; int rate = 0; double speed = 1; uint64_t used = 0; SoundFx fx; int64_t next = INT64_MIN; };
+    struct Nested;
+    // file or nested edit -> backwards -> speed; `last` is the end of the chain
+    struct Entry { std::unique_ptr<SoundSource> dec, back, slow; SoundSource *last = nullptr; Nested *nested = nullptr; QString path; int rate = 0; double speed = 1, mirror = -1; bool pitch = true; Curve ramp; Rational fps; uint64_t used = 0; SoundFx fx; int64_t next = INT64_MIN; };
     std::map<QString, Entry> m_decoders; // by clip id
     uint64_t m_tick = 0;
     std::vector<double> m_tmp;

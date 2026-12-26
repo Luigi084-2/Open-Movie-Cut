@@ -116,8 +116,8 @@ Loudness measureLoudness(const QString &path, double from, double seconds, const
     return {lufs(mean(std::max(-70.0, lufs(abs) - 10))), 20 * std::log10(std::max(peak, 1e-6)), true};
 }
 
-Stretch::Stretch(AudioDecoder &d, int rate, double speed)
-    : m_dec(d), m_speed(speed), m_hop(std::max(32, rate / 50)), m_search(std::max(8, rate / 90)), m_step(std::max(1, rate / 12000)), m_block(size_t(m_hop) * 2), m_window(size_t(m_hop))
+Stretch::Stretch(SoundSource &d, int rate, std::function<double(double)> where)
+    : m_dec(d), m_where(std::move(where)), m_hop(std::max(32, rate / 50)), m_search(std::max(8, rate / 90)), m_step(std::max(1, rate / 12000)), m_block(size_t(m_hop) * 2), m_window(size_t(m_hop))
 {
     for (int i = 0; i < m_hop; ++i) { const double s = std::sin((i + .5) / m_hop * 1.5707963267948966); m_window[size_t(i)] = s * s; }
 }
@@ -138,7 +138,7 @@ const double *Stretch::input(int64_t from, int n)
 void Stretch::block(int64_t k)
 {
     if (k == m_k) return;
-    const auto place = [&](int64_t i) { return int64_t(std::llround(double(i) * m_hop * m_speed)); };
+    const auto place = [&](int64_t i) { return int64_t(std::llround(m_where(double(i) * m_hop))); };
     if (k != m_k + 1) m_prev = place(k - 1);
     // What would come next without any jump: the new piece has to look like it.
     const double *w = input(m_prev + m_hop, m_hop);
@@ -170,6 +170,44 @@ void Stretch::read(int64_t pos, int frames, double *out)
         block(k);
         std::copy_n(m_block.data() + from * 2, size_t(n) * 2, out);
         out += n * 2; pos += n; frames -= n;
+    }
+}
+
+void Tape::read(int64_t pos, int frames, double *out)
+{
+    // Windowed sinc, wider when the tape runs faster: nothing folds back into the audible range.
+    constexpr int kHalf = 12, kPart = 256;
+    for (int done = 0, n = 0; done < frames; done += n) {
+        // Parts at fixed places: the result does not depend on how it is asked for.
+        const int64_t now = pos + done, part = now >= 0 ? now / kPart : -((-now + kPart - 1) / kPart);
+        const int skip = int(now - part * kPart);
+        n = std::min(kPart - skip, frames - done);
+        const double a = m_where(double(part * kPart)), b = m_where(double((part + 1) * kPart)), each = (b - a) / kPart;
+        const double pace = std::max(1.0, each), reach = kHalf * pace;
+        const int64_t first = int64_t(std::floor(a + each * skip - reach)) - 1, last = int64_t(std::ceil(a + each * (skip + n) + reach)) + 1;
+        m_store.resize(size_t(last - first) * 2);
+        m_source.read(first, int(last - first), m_store.data());
+        for (int i = 0; i < n; ++i) {
+            const double at = a + each * (skip + i);
+            const int64_t from = int64_t(std::ceil(at - reach)), to = int64_t(std::floor(at + reach));
+            double l = 0, r = 0, sum = 0;
+            const double step = 3.14159265358979 / pace, w = 1.5707963267949 / reach;
+            for (int64_t k = from; k <= to; ++k) {
+                const double x = (double(k) - at) * step, c = std::cos((double(k) - at) * w), g = (std::abs(x) < 1e-9 ? 1 : std::sin(x) / x) * c * c;
+                l += m_store[size_t(k - first) * 2] * g; r += m_store[size_t(k - first) * 2 + 1] * g; sum += g;
+            }
+            out[(done + i) * 2] = l / sum; out[(done + i) * 2 + 1] = r / sum;
+        }
+    }
+}
+
+void Backwards::read(int64_t pos, int frames, double *out)
+{
+    for (int i = 0; i < frames; ++i) {
+        const int64_t k = m_end - 1 - pos - i, block = k >= 0 ? k / kBlock : -((-k + kBlock - 1) / kBlock);
+        if (block != m_at) { m_block.resize(kBlock * 2); m_source.read(block * kBlock, kBlock, m_block.data()); m_at = block; }
+        const size_t j = size_t(k - block * kBlock) * 2;
+        out[i * 2] = m_block[j]; out[i * 2 + 1] = m_block[j + 1];
     }
 }
 

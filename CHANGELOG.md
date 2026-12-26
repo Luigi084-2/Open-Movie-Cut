@@ -1,3 +1,13 @@
+## 0.9.0 beta
+
+- Vitesse variable : la vitesse change à l'intérieur d'un clip, avec une courbe à tirer à la souris ou 7 modèles (moment lent, temps suspendu, de plus en plus vite…) ; les images clés restent sur leur image et le son suit
+- Lecture à l'envers, image et son (touche R)
+- Arrêt sur image à la tête de lecture (touche F)
+- Montages imbriqués : regrouper des clips en un seul (Ctrl+G), double-cliquer pour l'ouvrir, revenir au film, le défaire ; un montage peut en contenir d'autres, être placé plusieurs fois, accéléré, retourné, découpé ou recevoir des effets
+- Le fil « Film ▸ Montage » au-dessus de la timeline montre toujours où l'on travaille ; l'export part toujours du film entier
+- Ralentir un clip ne recouvre plus un voisin quand son image et son son n'ont pas la même longueur
+- Un projet enregistré avec la 0.9 ne s'ouvre pas dans les versions précédentes
+
 ## 0.8.0 beta
 
 - Modes de fusion : 22 façons de mélanger un clip à ce qui est dessous (produit, superposition, addition, incrustation, différence, couleur…), aussi pour les calques d'effets

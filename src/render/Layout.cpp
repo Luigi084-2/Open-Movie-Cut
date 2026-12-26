@@ -19,7 +19,7 @@ QSizeF sourceSize(const Project &p, const Clip &c)
 {
     if (c.kind == ClipKind::Adjust) return QSizeF(p.width, p.height);
     const auto *m = c.kind == ClipKind::Media ? p.findMedia(c.mediaId) : nullptr;
-    return m && m->kind != MediaKind::Model ? QSizeF(m->width, m->height) : QSizeF();
+    return m && m->kind != MediaKind::Model && m->width > 0 ? QSizeF(m->width, m->height) : QSizeF();
 }
 
 const Clip *clipOfTracker(const Project &p, const QString &id, int64_t f, const Tracker **out)

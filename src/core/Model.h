@@ -9,6 +9,7 @@
 #include <QJsonObject>
 #include <QSize>
 #include <QString>
+#include <QStringList>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -26,27 +27,7 @@ struct Rational {
     bool operator==(const Rational &) const = default;
 };
 
-enum class MediaKind { Video, Audio, Image, Model };
-
-struct MediaItem {
-    QString id, path;
-    MediaKind kind = MediaKind::Video;
-    int width = 0, height = 0;   // as displayed (rotation and pixel aspect applied)
-    Rational fps{25, 1};
-    double duration = 0;         // seconds, 0 for images
-    bool hasAudio = false;
-    int sampleRate = 0, bits = 0; // of the sound; bits = 0 for lossy codecs
-    QString codec;               // sound codec, for display; description of a 3D object
-    QString colour = "rec709";   // colours of the file, see ColourSpace.h
-    int depth = 8;               // bits per channel of the picture
-    bool sequence = false;       // numbered pictures; path is the first one
-    double unitHeight = 0.5;     // 3D: half height of the object when its largest side is 1
-    // Position inside the file: numbered pictures carry no frame rate and are read at 25 per second.
-    double fileTime(double seconds) const { return sequence ? seconds * fps.value() / 25 : seconds; }
-    QString soundInfo() const;   // "FLAC · 32 bit / 384 kHz"
-    QString name() const;
-    bool operator==(const MediaItem &) const = default;
-};
+enum class MediaKind { Video, Audio, Image, Model, Nest };
 
 // What a clip shows between two pictures of its file: slow motion, or a project with more pictures per second.
 enum class Fill { Repeat, Mix, Generate };
@@ -67,6 +48,9 @@ struct Clip {
     int64_t start = 0, length = 0; // timeline frames
     int64_t in = 0;              // offset in the source, in timeline frames at this speed
     double speed = 1;            // 0.5: twice as slow
+    Curve ramp;                  // changes of speed inside the clip, see Retime.h
+    double mirror = -1;          // played backwards from this second of the source; -1: forwards
+    double still = -1;           // stopped on this second of the source
     bool keepPitch = true;       // sound at another speed: same pitch, or like a tape
     Fill fill = Fill::Repeat;
     int64_t fadeIn = 0, fadeOut = 0;
@@ -108,6 +92,30 @@ struct Track {
     bool operator==(const Track &) const = default;
 };
 
+struct MediaItem {
+    QString id, path;
+    MediaKind kind = MediaKind::Video;
+    int width = 0, height = 0;   // as displayed (rotation and pixel aspect applied)
+    Rational fps{25, 1};
+    double duration = 0;         // seconds, 0 for images
+    bool hasAudio = false;
+    int sampleRate = 0, bits = 0; // of the sound; bits = 0 for lossy codecs
+    QString codec;               // sound codec, for display; description of a 3D object
+    QString colour = "rec709";   // colours of the file, see ColourSpace.h
+    int depth = 8;               // bits per channel of the picture
+    bool sequence = false;       // numbered pictures; path is the first one
+    QString title;               // of an edit used as a clip (Nest)
+    Ref<std::vector<Track>> nest; // and what it contains; it has the format of the project
+    // Seconds taken by its last picture: played backwards, the clip begins there.
+    double lastPicture() const { return kind == MediaKind::Video || kind == MediaKind::Nest ? 1 / fps.value() : 0; }
+    double unitHeight = 0.5;     // 3D: half height of the object when its largest side is 1
+    // Position inside the file: numbered pictures carry no frame rate and are read at 25 per second.
+    double fileTime(double seconds) const { return sequence ? seconds * fps.value() / 25 : seconds; }
+    QString soundInfo() const;   // "FLAC · 32 bit / 384 kHz"
+    QString name() const;
+    bool operator==(const MediaItem &) const = default;
+};
+
 // Several recordings of the same moment. Offsets are in seconds, from a common origin.
 struct Angle { QString mediaId; double offset = 0; bool operator==(const Angle &) const = default; };
 struct Multicam {
@@ -125,6 +133,9 @@ struct Project {
     std::vector<MediaItem> media;
     std::vector<Multicam> multicams;
     std::vector<Track> tracks;   // display order: top video track first, then audio
+    // An edit used as a clip is being edited: its tracks are above, the film waits here.
+    QStringList inside;          // the opened ones, the current one last
+    Ref<std::vector<Track>> home;
 
     static Project createDefault();
     const MediaItem *findMedia(const QString &id) const;
@@ -133,7 +144,7 @@ struct Project {
     Clip *findClip(const QString &id, int *track = nullptr);
     int64_t duration() const;    // frames
     // Second of the file shown at a timeline frame.
-    double sourceSeconds(const Clip &c, int64_t frame) const { return toSeconds(c.in + frame - c.start) * c.speed; }
+    double sourceSeconds(const Clip &c, int64_t frame) const;
     int64_t sourceLength(const Clip &) const; // frames, INT64_MAX/4 when unlimited
     int64_t toFrames(double seconds) const;
     double toSeconds(int64_t frame) const { return double(frame) * fps.den / fps.num; }

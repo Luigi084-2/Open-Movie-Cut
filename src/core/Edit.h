@@ -4,6 +4,7 @@
 #pragma once
 #include "Model.h"
 #include <QStringList>
+#include <functional>
 
 namespace omc::edit {
 
@@ -29,6 +30,30 @@ QStringList addMedia(Project &, const QString &mediaId, int64_t at, int nthTrack
 // Speed of clips and of what is linked to them. ripple: what follows is moved so that nothing is
 // covered and no hole appears; otherwise a slowed clip stops where the next one starts.
 void setSpeed(Project &, const QStringList &ids, double speed, bool ripple = true);
+// Speeds inside the clips (see Retime.h; empty: constant again), at their current base speed.
+void setRamp(Project &, const QStringList &ids, const Curve &ramp, bool ripple = true);
+// Backwards, or forwards again: the same pictures and sounds in the other direction, at the same place.
+void reverse(Project &, const QStringList &ids);
+// Stops on the picture of this frame: the clip is cut there and what follows waits. Returns the still clip.
+QString freeze(Project &, const QString &id, int64_t frame, int64_t length);
+bool canRetime(const Project &, const Clip &); // a video, a sound or a nested edit, not an angle of a multicam
+
+// ---- edits used as clips
+// Every set of tracks: the current one, the film when it waits, and the nested ones.
+void eachTracks(const Project &, const std::function<void(const std::vector<Track> &)> &);
+void editTracks(Project &, const std::function<void(std::vector<Track> &)> &);
+// Puts the clips in an edit of their own, shown as one clip in their place. Returns that clip.
+QString nestClips(Project &, const QStringList &ids, const QString &name);
+// The contrary, for a clip played normally. Returns the clips that came out.
+QStringList unnest(Project &, const QString &clip);
+bool openNest(Project &, const QString &mediaId); // its tracks become those of the project
+void closeNest(Project &);                        // back to the one it was opened from
+Project mainOf(const Project &);                  // the film itself, whatever is opened
+bool contains(const Project &, const QString &nest, const QString &mediaId); // directly or not
+bool fits(const Project &, const QString &mediaId); // may be used here without containing itself
+void refreshNests(Project &);                     // their size, duration and sound
+int usesOf(const Project &, const QStringList &media); // number of clips, everywhere
+
 // 3D object attached to a tracker of a clip, for as long as the clip lasts. Returns the new clip.
 // One more object in the scene of a 3D clip, standing beside the others. Its number, or -1.
 int addActor(Project &, const QString &clip, const QString &mediaId);

@@ -260,13 +260,23 @@ bool ObjectTracker::step(const Pyramid &next)
     return true;
 }
 
-TrackResult trackObject(const Project &p, const Clip &c, int64_t frame, QRectF region, const std::function<bool(double)> &progress,
+TrackResult trackObject(const Project &p, const Clip &clip, int64_t frame, QRectF region, const std::function<bool(double)> &progress,
                         MaskShape shape, const std::vector<QPointF> &points, bool curved)
 {
     TrackResult res;
     auto say = [](const char *s) { return QCoreApplication::translate("Tracking", s); };
-    const auto *m = p.findMedia(c.mediaId);
+    const auto *m = p.findMedia(clip.mediaId);
     if (!m || m->kind != MediaKind::Video) { res.error = say(QT_TRANSLATE_NOOP("Tracking", "Tracking needs a video clip.")); return res; }
+    // Backwards, or at changing speeds: the film itself is followed, picture after picture.
+    Clip c = clip;
+    if (clip.still >= 0) { res.error = say(QT_TRANSLATE_NOOP("Tracking", "A still picture has nothing to follow.")); return res; }
+    if (clip.mirror >= 0 || !clip.ramp.empty()) {
+        const double a = p.sourceSeconds(clip, clip.start), b = p.sourceSeconds(clip, clip.end() - 1), lo = std::max(0.0, std::min(a, b)), hi = std::max(a, b);
+        auto at = [&](double s) { return int64_t(std::llround(s * p.fps.value())); };
+        const int64_t now = at(std::clamp(p.sourceSeconds(clip, std::clamp(frame, clip.start, clip.end() - 1)), lo, hi));
+        c.mirror = -1; c.ramp.clear(); c.speed = 1; c.start = 0; c.in = at(lo); c.length = std::max<int64_t>(1, at(hi) - at(lo) + 1);
+        frame = now - c.in;
+    }
     const int64_t first = c.in, last = c.in + c.length - 1, at = std::clamp(c.in + frame - c.start, first, last);
     // Light copies are enough: 720 lines give sub-pixel accuracy.
     const QString proxy = Proxies::find(m->path), path = proxy.isEmpty() ? m->path : proxy;

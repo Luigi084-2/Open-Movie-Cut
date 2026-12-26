@@ -156,12 +156,16 @@ bool Exporter::writePicture(const QImage &picture, const QString &path, bool alp
 }
 
 // What stops a clip from being drawn: a missing file, a damaged 3D object.
-static QString unreadable(const Project &p, const Clip &c)
+static QString unreadable(const Project &p, const Clip &c, int depth = 0)
 {
     auto gone = [](const QString &f) { return QFileInfo::exists(f) ? QString() : Exporter::tr("File not found: %1").arg(QDir::toNativeSeparators(f)); };
     QStringList media{c.mediaId};
     if (c.object) for (auto &x : c.object->extras) media << x.mediaId;
     for (auto &id : media) if (const auto *m = p.findMedia(id)) {
+        if (m->nest) {
+            if (depth < 8) for (auto &t : *m->nest) if (!t.muted) for (auto &k : t.clips) if (const QString e = unreadable(p, k, depth + 1); !e.isEmpty()) return e;
+            continue;
+        }
         if (const QString e = gone(m->path); !e.isEmpty()) return e;
         QString e;
         if (m->kind == MediaKind::Model && !loadMesh(m->path, &e)) return m->name() + ": " + e;

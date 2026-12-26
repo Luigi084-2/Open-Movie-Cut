@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "Model.h"
+#include "Edit.h"
+#include "Retime.h"
 #include "Curves.h"
 #include <QCoreApplication>
 #include <QDir>
@@ -11,7 +13,7 @@
 
 namespace omc {
 
-static constexpr int kFormatVersion = 9;
+static constexpr int kFormatVersion = 10;
 
 QString newId() { return QUuid::createUuid().toString(QUuid::Id128); }
 
@@ -23,7 +25,7 @@ QString MediaItem::soundInfo() const
     return s + (bits ? " / " : " · ") + QString("%1 kHz").arg(sampleRate / 1000.0);
 }
 
-QString MediaItem::name() const { return QFileInfo(path).fileName(); }
+QString MediaItem::name() const { return kind == MediaKind::Nest ? title : QFileInfo(path).fileName(); }
 
 QString timecode(int64_t f, Rational fps)
 {
@@ -90,9 +92,16 @@ int64_t Project::toFrames(double s) const { return int64_t(std::floor(s * fps.nu
 int64_t Project::sourceLength(const Clip &c) const
 {
     const MediaItem *m = c.kind == ClipKind::Media ? findMedia(c.mediaId) : nullptr;
-    if (!m || m->kind == MediaKind::Image || m->kind == MediaKind::Model) return INT64_MAX / 4;
+    if (!m || m->kind == MediaKind::Image || m->kind == MediaKind::Model || c.still >= 0) return INT64_MAX / 4;
     // Every frame that begins before the end: a change of rhythm must not leave holes between clips.
-    return std::max<int64_t>(1, int64_t(std::ceil(m->duration / c.speed * fps.num / fps.den - 0.05)));
+    return std::max<int64_t>(1, int64_t(std::ceil(Retime(c).local((c.mirror >= 0 ? c.mirror + m->lastPicture() : m->duration) / c.speed * fps.num / fps.den) - 0.05)));
+}
+
+double Project::sourceSeconds(const Clip &c, int64_t frame) const
+{
+    if (c.still >= 0) return c.still;
+    const double u = double(c.in + frame - c.start), t = (c.ramp.empty() ? u : Retime(c).source(u)) * fps.den / fps.num * c.speed;
+    return c.mirror >= 0 ? c.mirror - t : t;
 }
 
 static QJsonObject clipToJson(const Clip &c)
@@ -103,6 +112,9 @@ static QJsonObject clipToJson(const Clip &c)
     if (!c.linkId.isEmpty()) o["link"] = c.linkId;
     if (!c.camId.isEmpty()) o["multicam"] = c.camId;
     if (c.speed != 1) { o["speed"] = c.speed; o["keepPitch"] = c.keepPitch; }
+    if (!c.ramp.empty()) { QJsonArray a; for (auto &x : c.ramp) { a.append(double(x.frame)); a.append(x.value); a.append(int(x.ease)); } o["ramp"] = a; o["keepPitch"] = c.keepPitch; }
+    if (c.mirror >= 0) o["mirror"] = c.mirror;
+    if (c.still >= 0) o["still"] = c.still;
     if (c.fill != Fill::Repeat) o["fill"] = int(c.fill);
     if (c.key != Key()) o["key"] = toJson(c.key);
     if (c.mask.shape != MaskShape::None) o["mask"] = toJson(c.mask);
@@ -162,6 +174,13 @@ static Clip clipFromJson(const QJsonObject &o)
     c.mediaId = o["media"].toString(); c.camId = o["multicam"].toString();
     c.start = i("start"); c.length = std::max<int64_t>(1, i("length")); c.in = i("in");
     c.speed = std::clamp(o["speed"].toDouble(1), kMinSpeed, kMaxSpeed); c.keepPitch = o["keepPitch"].toBool(true);
+    for (const auto a = o["ramp"].toArray(); int(c.ramp.size()) * 3 + 2 < a.size() && c.ramp.size() < 1000;) {
+        const int n = int(c.ramp.size()) * 3;
+        c.ramp.push_back({int64_t(std::clamp(a[n].toDouble(), -1e9, 1e9)), std::clamp(a[n + 1].toDouble(1), kMinRamp, kMaxRamp), Ease(std::clamp(a[n + 2].toInt(), 0, 3))});
+    }
+    std::stable_sort(c.ramp.begin(), c.ramp.end(), [](auto &x, auto &y) { return x.frame < y.frame; });
+    c.ramp.erase(std::unique(c.ramp.begin(), c.ramp.end(), [](auto &x, auto &y) { return x.frame == y.frame; }), c.ramp.end());
+    c.mirror = std::clamp(o["mirror"].toDouble(-1), -1.0, 1e9); c.still = std::clamp(o["still"].toDouble(-1), -1.0, 1e9);
     c.fill = Fill(std::clamp(o["fill"].toInt(), 0, 2));
     c.fadeIn = std::min(i("fadeIn"), c.length); c.fadeOut = std::min(i("fadeOut"), c.length - c.fadeIn);
     c.opacity = std::clamp(o["opacity"].toDouble(1), 0.0, 1.0);
@@ -185,23 +204,46 @@ static Clip clipFromJson(const QJsonObject &o)
     return c;
 }
 
+static QJsonArray tracksToJson(const std::vector<Track> &tracks)
+{
+    QJsonArray ts;
+    for (auto &t : tracks) {
+        QJsonArray cs;
+        for (auto &c : t.clips) cs.append(clipToJson(c));
+        ts.append(QJsonObject{{"id", t.id}, {"name", t.name}, {"video", t.video}, {"muted", t.muted}, {"locked", t.locked}, {"subtitles", t.subtitles}, {"clips", cs}});
+    }
+    return ts;
+}
+
+static bool tracksFromJson(const QJsonArray &a, std::vector<Track> &out)
+{
+    for (auto v : a) {
+        const auto j = v.toObject();
+        Track t{j["id"].toString(), j["name"].toString(), j["video"].toBool(), j["muted"].toBool(), j["locked"].toBool(), j["subtitles"].toBool(), {}};
+        if (t.id.isEmpty()) t.id = newId();
+        for (auto c : j["clips"].toArray()) t.clips.push_back(clipFromJson(c.toObject()));
+        std::sort(t.clips.begin(), t.clips.end(), [](auto &a, auto &b) { return a.start < b.start; });
+        for (size_t i = 1; i < t.clips.size(); ++i) if (t.clips[i].start < t.clips[i - 1].end()) return false;
+        out.push_back(std::move(t));
+    }
+    if (out.empty()) out = Project::createDefault().tracks;
+    return true;
+}
+
 QJsonObject Project::toJson(const QString &dir) const
 {
-    static const char *kinds[] = {"video", "audio", "image", "model"};
-    QJsonArray ms, ts;
+    if (!inside.isEmpty()) return edit::mainOf(*this).toJson(dir); // a file always holds the film itself
+    static const char *kinds[] = {"video", "audio", "image", "model", "nest"};
+    QJsonArray ms;
     for (auto &m : media) {
         QJsonObject o{{"id", m.id}, {"path", m.path}, {"kind", kinds[int(m.kind)]}, {"width", m.width}, {"height", m.height},
                       {"fpsNum", m.fps.num}, {"fpsDen", m.fps.den}, {"duration", m.duration}, {"hasAudio", m.hasAudio},
                       {"sampleRate", m.sampleRate}, {"bits", m.bits}, {"codec", m.codec}, {"colour", m.colour}, {"depth", m.depth}};
         if (m.sequence) o["sequence"] = true;
+        if (m.nest) { o["title"] = m.title; o["tracks"] = tracksToJson(*m.nest); }
         if (m.kind == MediaKind::Model) o["unitHeight"] = m.unitHeight;
-        if (!dir.isEmpty()) o["relative"] = QDir(dir).relativeFilePath(m.path);
+        if (!dir.isEmpty() && !m.nest) o["relative"] = QDir(dir).relativeFilePath(m.path);
         ms.append(o);
-    }
-    for (auto &t : tracks) {
-        QJsonArray cs;
-        for (auto &c : t.clips) cs.append(clipToJson(c));
-        ts.append(QJsonObject{{"id", t.id}, {"name", t.name}, {"video", t.video}, {"muted", t.muted}, {"locked", t.locked}, {"subtitles", t.subtitles}, {"clips", cs}});
     }
     QJsonArray cams;
     for (auto &m : multicams) {
@@ -211,10 +253,10 @@ QJsonObject Project::toJson(const QString &dir) const
     }
     // Files of movements, also as seen from the project: it may be opened on another computer.
     QJsonObject motions;
-    if (!dir.isEmpty()) for (auto &t : tracks) for (auto &c : t.clips) if (c.object) for (int i = 0; i < c.object->actors(); ++i)
-        for (auto &a : c.object->actor(i).acts) if (!a.file.isEmpty()) motions[a.file] = QDir(dir).relativeFilePath(a.file);
+    if (!dir.isEmpty()) edit::eachTracks(*this, [&](const std::vector<Track> &tracks) { for (auto &t : tracks) for (auto &c : t.clips) if (c.object) for (int i = 0; i < c.object->actors(); ++i)
+        for (auto &a : c.object->actor(i).acts) if (!a.file.isEmpty()) motions[a.file] = QDir(dir).relativeFilePath(a.file); });
     return {{"motions", motions}, {"multicams", cams}, {"format", "open-movie-cut"}, {"version", kFormatVersion}, {"width", width}, {"height", height},
-            {"fpsNum", fps.num}, {"fpsDen", fps.den}, {"sampleRate", sampleRate}, {"hdr", hdr}, {"media", ms}, {"tracks", ts}};
+            {"fpsNum", fps.num}, {"fpsDen", fps.den}, {"sampleRate", sampleRate}, {"hdr", hdr}, {"media", ms}, {"tracks", tracksToJson(tracks)}};
 }
 
 bool Project::fromJson(const QJsonObject &o, Project &out, QString *error, const QString &dir)
@@ -244,12 +286,17 @@ bool Project::fromJson(const QJsonObject &o, Project &out, QString *error, const
             if (QFileInfo::exists(alt)) m.path = alt;
         }
         const auto k = j["kind"].toString();
-        m.kind = k == "audio" ? MediaKind::Audio : k == "image" ? MediaKind::Image : k == "model" ? MediaKind::Model : MediaKind::Video;
+        m.kind = k == "audio" ? MediaKind::Audio : k == "image" ? MediaKind::Image : k == "model" ? MediaKind::Model : k == "nest" ? MediaKind::Nest : MediaKind::Video;
         m.unitHeight = std::clamp(j["unitHeight"].toDouble(0.5), 0.0, 0.5);
         m.width = j["width"].toInt(); m.height = j["height"].toInt(); m.fps = fpsOf(j);
         m.duration = j["duration"].toDouble(); m.hasAudio = j["hasAudio"].toBool();
         m.sampleRate = j["sampleRate"].toInt(); m.bits = j["bits"].toInt(); m.codec = j["codec"].toString();
         m.colour = j["colour"].toString("rec709"); m.depth = std::clamp(j["depth"].toInt(8), 1, 32); m.sequence = j["sequence"].toBool();
+        if (m.kind == MediaKind::Nest) {
+            std::vector<Track> inner;
+            if (!tracksFromJson(j["tracks"].toArray(), inner)) return fail(QCoreApplication::translate("Project", "The project file is damaged (overlapping clips)."));
+            m.title = j["title"].toString(); m.nest.set(std::move(inner));
+        }
         p.media.push_back(m);
     }
     for (auto v : o["multicams"].toArray()) {
@@ -259,24 +306,17 @@ bool Project::fromJson(const QJsonObject &o, Project &out, QString *error, const
             if (const QString id = a.toObject()["media"].toString(); p.findMedia(id)) m.angles.push_back({id, std::clamp(a.toObject()["offset"].toDouble(), -1e6, 1e6)});
         if (!m.id.isEmpty() && !m.angles.empty()) p.multicams.push_back(std::move(m));
     }
-    for (auto v : o["tracks"].toArray()) {
-        const auto j = v.toObject();
-        Track t{j["id"].toString(), j["name"].toString(), j["video"].toBool(), j["muted"].toBool(), j["locked"].toBool(), j["subtitles"].toBool(), {}};
-        if (t.id.isEmpty()) t.id = newId();
-        for (auto c : j["clips"].toArray()) t.clips.push_back(clipFromJson(c.toObject()));
-        std::sort(t.clips.begin(), t.clips.end(), [](auto &a, auto &b) { return a.start < b.start; });
-        for (size_t i = 1; i < t.clips.size(); ++i)
-            if (t.clips[i].start < t.clips[i - 1].end())
-                return fail(QCoreApplication::translate("Project", "The project file is damaged (overlapping clips)."));
-        p.tracks.push_back(std::move(t));
-    }
-    if (p.tracks.empty()) p.tracks = createDefault().tracks;
-    for (const auto motions = o["motions"].toObject(); auto &t : p.tracks) for (auto &c : t.clips) if (c.object) {
+    if (!tracksFromJson(o["tracks"].toArray(), p.tracks)) return fail(QCoreApplication::translate("Project", "The project file is damaged (overlapping clips)."));
+    // An edit that would contain itself can only come from a damaged file.
+    for (auto &m : p.media) if (m.nest && edit::contains(p, m.id, m.id)) m.nest.set(createDefault().tracks);
+    edit::refreshNests(p);
+    const auto motions = o["motions"].toObject();
+    edit::editTracks(p, [&](std::vector<Track> &tracks) { for (auto &t : tracks) for (auto &c : t.clips) if (c.object) {
         auto moved = [&](const QString &f) { const QString alt = QDir::cleanPath(QDir(dir).absoluteFilePath(motions[f].toString())); return !dir.isEmpty() && motions.contains(f) && !QFileInfo::exists(f) && QFileInfo::exists(alt) ? alt : f; };
         bool any = false;
         for (int i = 0; i < c.object->actors(); ++i) for (auto &a : c.object->actor(i).acts) any |= moved(a.file) != a.file;
         if (any) c.object.edit([&](Object3D &x) { for (int i = 0; i < x.actors(); ++i) for (auto &a : x.actor(i).acts) a.file = moved(a.file); });
-    }
+    } });
     out = std::move(p);
     return true;
 }

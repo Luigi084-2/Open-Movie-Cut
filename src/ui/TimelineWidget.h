@@ -35,6 +35,7 @@ signals:
     void filesDropped(const QStringList &paths, qint64 frame, int nthTrack);
     void layerDropped(const QString &effect, qint64 frame, int nthTrack); // not on a clip
     void effectDropped(const QString &effect, const QString &clip, bool rightEdge);
+    void clipOpened(const QString &clip); // double click
     void contextMenuRequested(const QPoint &global);
 protected:
     void paintEvent(QPaintEvent *) override;
@@ -42,7 +43,7 @@ protected:
     void mousePressEvent(QMouseEvent *) override;
     void mouseMoveEvent(QMouseEvent *) override;
     void mouseReleaseEvent(QMouseEvent *) override;
-    void mouseDoubleClickEvent(QMouseEvent *) override {}
+    void mouseDoubleClickEvent(QMouseEvent *) override;
     void keyPressEvent(QKeyEvent *) override;
     void wheelEvent(QWheelEvent *) override;
     void contextMenuEvent(QContextMenuEvent *) override;

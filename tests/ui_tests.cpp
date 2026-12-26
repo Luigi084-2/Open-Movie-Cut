@@ -2,6 +2,7 @@
 // Drives the real main window with simulated mouse, keyboard and drops.
 // OMC_SHOTS=folder also saves screenshots (used for the README).
 #include "core/Edit.h"
+#include "ui/RampEditor.h"
 #include "media/Media.h"
 #include "render/Layout.h"
 #include "ui/EffectsPanel.h"
@@ -492,6 +493,56 @@ private slots:
         tl->select({ring}); go(film.start + 24); fx->setCurrentIndex(EffectsPanel::Shapes); QTest::qWait(2500); shot("shapes");
         while (doc->undoStack()->index() > steps) doc->undoStack()->undo();
         QTest::qWait(200);
+    }
+
+    void timeAndNests()
+    {
+        auto *in = w->findChild<Inspector *>(); auto *ramp = w->findChild<RampEditor *>(); auto *bin = w->findChild<MediaBin *>(); auto *crumbs = w->findChild<QWidget *>("crumbs");
+        auto press = [&](const char *key) { for (auto *a : w->findChildren<QAction *>()) if (a->shortcut() == QKeySequence(key)) { QVERIFY2(a->isEnabled(), key); a->trigger(); return; } QFAIL(key); }; // without depending on the focus
+        const int steps = doc->undoStack()->index();
+        const Clip film = track("V1").clips[0]; const auto now = [&] { return *doc->project().findClip(film.id); };
+        tl->select(edit::withLinked(doc->project(), {film.id})); in->setCurrentIndex(Inspector::Picture);
+        QTest::mouseClick(vp, Qt::LeftButton, {}, {x(film.start + 30), 10});
+        QVERIFY(ramp->isVisibleTo(in)); QVERIFY(crumbs->isHidden());
+        for (auto *s : in->findChildren<QScrollArea *>()) s->ensureWidgetVisible(ramp);
+        // Double-click: a slow moment. Its point is then pulled, and removed.
+        QTest::mouseDClick(ramp, Qt::LeftButton, {}, QPoint(ramp->width() / 2, ramp->height() - 30));
+        QCOMPARE(int(now().ramp.size()), 3); QVERIFY(now().ramp[1].value < .3); QVERIFY(now().length > film.length + 5); QCOMPARE(int(now().fill), int(Fill::Generate));
+        const QPoint a = ramp->pointOf(1).toPoint(), b = a - QPoint(20, 40); const double before = now().ramp[1].value;
+        QTest::mousePress(ramp, Qt::LeftButton, {}, a); for (int i = 1; i <= 4; ++i) { const QPoint q = a + (b - a) * i / 4; QMouseEvent m(QEvent::MouseMove, q, ramp->mapToGlobal(q), Qt::NoButton, Qt::LeftButton, {}); QApplication::sendEvent(ramp, &m); } QTest::mouseRelease(ramp, Qt::LeftButton, {}, b);
+        QVERIFY(now().ramp[1].value > before * 2); QCOMPARE(int(now().ramp.size()), 3);
+        doc->undoStack()->undo(); QVERIFY(std::abs(now().ramp[1].value - before) < 1e-9);
+        QTest::mouseClick(ramp, Qt::RightButton, {}, ramp->pointOf(1).toPoint()); QCOMPARE(int(now().ramp.size()), 2);
+        for (auto *c : in->findChildren<QComboBox *>()) if (const int i = c->findData("moment"); i >= 0) { c->setCurrentIndex(i); emit c->activated(i); }
+        QCOMPARE(int(now().ramp.size()), 4);
+        if (const auto &t = track("A1"); !t.clips.empty()) for (auto &c : t.clips) if (c.linkId == film.linkId && !film.linkId.isEmpty()) QCOMPARE(c.length, now().length);
+        press("R"); QVERIFY(now().mirror >= 0); press("R"); QVERIFY(now().mirror < 0);
+        press("R");
+        QTest::mouseClick(vp, Qt::LeftButton, {}, {x(now().start + now().length / 2), 10}); tl->select({film.id});
+        QTest::qWait(3000);
+        for (auto *s : in->findChildren<QScrollArea *>()) s->ensureWidgetVisible(ramp, 0, 120);
+        QTest::qWait(200); shot("speed");
+        while (doc->undoStack()->index() > steps) doc->undoStack()->undo();
+        // F: a still picture, what follows waits.
+        QTest::mouseClick(vp, Qt::LeftButton, {}, {x(film.start + 20), 10}); tl->select({film.id}); const int64_t whole = doc->project().duration(); const Clip follower = track("V1").clips[1];
+        press("F"); QVERIFY(doc->project().findClip(tl->selection().value(0))->still >= 0); QCOMPARE(doc->project().findClip(follower.id)->start, follower.start + doc->project().toFrames(2)); doc->undoStack()->undo();
+        // Nested, opened by a double-click, changed inside, and back.
+        QStringList ids; for (auto &t : doc->project().tracks) for (auto &c : t.clips) if (c.start < film.end()) ids << c.id;
+        tl->select(ids); press("Ctrl+G");
+        const QString nest = tl->selection().value(0); const Clip n = *doc->project().findClip(nest); const auto *m = doc->project().findMedia(n.mediaId); QVERIFY(m && m->nest); const QString id = m->id;
+        QCOMPARE(doc->project().duration(), whole); QCOMPARE(bin->count(), int(doc->project().media.size() + doc->project().multicams.size()));
+        QTest::mouseClick(vp, Qt::LeftButton, {}, {x(n.start + 25), 10}); const int row = [&] { int t = 0; doc->project().findClip(nest, &t); return t; }();
+        QTest::mouseDClick(vp, Qt::LeftButton, {}, {x(n.start + n.length / 2), y(qPrintable(doc->project().tracks[size_t(row)].name))});
+        QCOMPARE(doc->project().inside, QStringList{id}); QVERIFY(crumbs->isVisible()); QCOMPARE(tl->playhead(), 25); QVERIFY(doc->project().findClip(film.id));
+        press("T"); QCOMPARE(doc->project().inside.size(), 1);
+        { auto *play = w->findChild<PreviewCanvas *>(); play->setFocus(); }
+        for (auto *d : w->findChildren<QDockWidget *>()) if (d->objectName() == "library") d->raise();
+        QTest::qWait(2500); shot("nested");
+        w->findChild<QPushButton *>("nestBack")->click(); QVERIFY(doc->project().inside.isEmpty()); QVERIFY(crumbs->isHidden()); QCOMPARE(tl->playhead(), n.start + 25);
+        doc->undoStack()->undo(); QCOMPARE(doc->project().inside.size(), 1); QVERIFY(crumbs->isVisible()); // undone where it was done
+        w->findChild<QPushButton *>("nestBack")->click(); tl->select({nest}); press("Ctrl+Shift+G"); QCOMPARE(tl->selection().size(), ids.size()); QCOMPARE(doc->project().duration(), whole);
+        while (doc->undoStack()->index() > steps) doc->undoStack()->undo();
+        QVERIFY(doc->project().inside.isEmpty()); QTest::qWait(300);
     }
 
     void slowMotion()

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "TimelineWidget.h"
+#include "core/Retime.h"
 #include "render/Drawing.h"
 #include "core/Curves.h"
 #include <set>
@@ -387,6 +388,11 @@ void TimelineWidget::wheelEvent(QWheelEvent *e)
     e->accept();
 }
 
+void TimelineWidget::mouseDoubleClickEvent(QMouseEvent *e)
+{
+    if (e->button() == Qt::LeftButton && m_tool == Tool::Select) if (const Hit h = hitTest(e->pos()); h.clip) emit clipOpened(h.clip->id);
+}
+
 void TimelineWidget::contextMenuEvent(QContextMenuEvent *e)
 {
     const Hit h = hitTest(e->pos());
@@ -531,8 +537,14 @@ void TimelineWidget::drawClip(QPainter &p, const Clip &c, const Track &t, const 
 {
     const auto &pr = m_doc->project();
     const MediaItem *m = c.kind == ClipKind::Media ? pr.findMedia(c.mediaId) : nullptr;
-    const QColor base = !t.video ? audio : c.kind == ClipKind::Title ? title : c.kind == ClipKind::Adjust ? QColor(0x3b, 0x6b, 0x8f) : c.kind == ClipKind::Particles ? QColor(0x8a, 0x6a, 0x14) : c.shape ? QColor(0x4a, 0x55, 0xb0) : c.object ? QColor(0xb0, 0x5a, 0x1e) : m && m->kind == MediaKind::Image ? image : video;
+    const QColor base = !t.video ? audio : c.kind == ClipKind::Title ? title : c.kind == ClipKind::Adjust ? QColor(0x3b, 0x6b, 0x8f) : c.kind == ClipKind::Particles ? QColor(0x8a, 0x6a, 0x14) : c.shape ? QColor(0x4a, 0x55, 0xb0) : c.object ? QColor(0xb0, 0x5a, 0x1e) : m && m->nest ? QColor(0x1f, 0x7a, 0x64) : m && m->kind == MediaKind::Image ? image : video;
     const bool sel = m_selection.contains(c.id);
+    const Retime pace(c);
+    auto second = [&](double x) { // of the source, x pixels after the start of the clip
+        if (c.still >= 0) return c.still;
+        const double t = pace.source(double(c.in) + x / m_ppf) / pr.fps.value() * c.speed;
+        return c.mirror >= 0 ? c.mirror - t : t;
+    };
     p.save();
     QPainterPath shape;
     shape.addRoundedRect(r, std::min(6.0, r.width() / 3), std::min(6.0, r.width() / 3));
@@ -544,7 +556,7 @@ void TimelineWidget::drawClip(QPainter &p, const Clip &c, const Track &t, const 
         const double tw = std::max(20.0, body.height() * (c.object ? 16 : std::max(1, m->width)) / (c.object ? 9 : std::max(1, m->height)));
         const double from = std::max(0.0, std::floor((vis.left() - r.left()) / tw)) * tw;
         for (double x = from; x < r.width() && r.left() + x < vis.right(); x += tw) {
-            const QImage im = m_assets->thumbnail(*m, (pr.toSeconds(c.in) + x / m_ppf / pr.fps.value()) * c.speed);
+            const QImage im = m_assets->thumbnail(*m, second(x));
             if (!im.isNull()) p.drawImage(QRectF(r.left() + x, body.top(), tw, body.height()), im);
         }
     } else if (m && !t.video) {
@@ -555,9 +567,9 @@ void TimelineWidget::drawClip(QPainter &p, const Clip &c, const Track &t, const 
             const auto vk = c.curves.find("volume");
             const Curve *volume = vk == c.curves.end() ? nullptr : &vk->second;
             lines.reserve(size_t(std::max(0, x1 - x0 + 1)));
-            const double per = kPeaksPerSecond * c.speed / (m_ppf * pr.fps.value()), off = pr.toSeconds(c.in) * c.speed * kPeaksPerSecond;
             for (int x = x0; x <= x1; ++x) {
-                const size_t a = size_t(std::max(0.0, off + (x - r.left()) * per)), b = std::max(a + 1, size_t(std::max(0.0, off + (x + 1 - r.left()) * per)));
+                const double u = second(x - r.left()) * kPeaksPerSecond, w = second(x + 1 - r.left()) * kPeaksPerSecond;
+                const size_t a = size_t(std::max(0.0, std::min(u, w))), b = std::max(a + 1, size_t(std::max(0.0, std::max(u, w))));
                 float v = 0;
                 for (size_t i = a; i < b && i < pk->size(); ++i) v = std::max(v, (*pk)[i]);
                 const double h = std::min(1.0, v * (volume ? curveAt(*volume, double(c.in) + (x - r.left()) / m_ppf) : c.volume) * c.fadeGain(double(c.start) + (x - r.left()) / m_ppf)) * half + 0.5;
@@ -601,11 +613,21 @@ void TimelineWidget::drawClip(QPainter &p, const Clip &c, const Track &t, const 
             for (auto &a : cam->angles) { const auto *f = m_doc->project().findMedia(a.mediaId); if (f && f->kind != MediaKind::Audio) ++k; if (a.mediaId == c.mediaId) break; }
             n = QString("%1 · %2").arg(k).arg(n);
         }
+        if (c.still >= 0) n.prepend(QString::fromUtf8("❚❚ "));
+        if (c.mirror >= 0) n.prepend(QString::fromUtf8("◀ "));
         if (c.speed != 1) n = QString("%1 % · %2").arg(std::round(c.speed * 1000) / 10).arg(n);
         if (t.video ? !c.grade.neutral() || !c.fx.neutral() || !c.trackers.empty() || !c.followId.isEmpty() || c.blend != Blend::Normal || c.matte != Matte::None || c.motion.any() : !c.sound.neutral()) n.prepend(QString::fromUtf8("★ ")); // carries effects
         p.drawText(QRectF(nx, r.top(), r.right() - nx - 4, nameH), Qt::AlignVCenter, p.fontMetrics().elidedText(n, Qt::ElideRight, int(r.right() - nx - 6)));
     }
     p.setRenderHint(QPainter::Antialiasing);
+    if (!c.ramp.empty() && t.video && body.height() > 14) { // the speed, from slow at the bottom to fast at the top
+        QPolygonF line;
+        const double x0 = std::max(r.left(), double(vis.left()) - 6), x1 = std::min(r.right(), double(vis.right()) + 6);
+        for (double x = x0; x <= x1; x += 3) line << QPointF(x, body.center().y() - std::clamp(std::log2(pace.rate(double(c.in) + (x - r.left()) / m_ppf) * c.speed) / 4, -1.0, 1.0) * (body.height() / 2 - 4));
+        p.setBrush(Qt::NoBrush);
+        p.setPen(QPen(QColor(0, 0, 0, 150), 4)); p.drawPolyline(line);
+        p.setPen(QPen(accent, 1.8)); p.drawPolyline(line);
+    }
     auto fade = [&](double x0, double x1) { // darkened triangle, from transparent to full
         QPolygonF tri{QPointF(x0, r.top()), QPointF(x1, r.top()), QPointF(x0, r.bottom())};
         p.setPen(Qt::NoPen); p.setBrush(QColor(0, 0, 0, 120)); p.drawPolygon(tri);

@@ -18,6 +18,9 @@ signals:
     void addRequested(const QString &mediaId);
     void importRequested();
     void removeRequested();
+    void openRequested(const QString &nest);
+    void renameRequested(const QString &nest);
+    void duplicateRequested(const QString &nest);
     void multicamRequested();
 protected:
     QStringList mimeTypes() const override;
@@ -34,6 +37,6 @@ private:
     Document *m_doc;
     AssetCache *m_assets;
     Proxies *m_proxies;
-    QStringList m_ids;
+    QStringList m_ids, m_names;
 };
 } // namespace omc

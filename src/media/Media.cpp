@@ -279,6 +279,7 @@ bool VideoDecoder::open(const QString &path, bool still, bool gpu)
 VideoDecoder::VideoDecoder(const QString &path, int threads, bool still)
     : m_cur(av_frame_alloc()), m_next(av_frame_alloc()), m_pkt(av_packet_alloc()), m_threads(threads)
 {
+    m_path = path; m_still = still;
     bool ok = false;
     if (g_gpu && !still && threads == 0 && open(path, still, true)) { // believed only once a picture came out of the card
         ff::Frame sw(av_frame_alloc());
@@ -375,6 +376,48 @@ QImage VideoDecoder::pairAt(double t, QSize maxSize, bool deep, QImage &after, d
     }
     after = m_ahead; part = std::min(x, 1.0);
     return now;
+}
+
+// The pictures that lead to time t, and the one after it, read forwards: as many as 200 MB can hold.
+VideoDecoder::Group VideoDecoder::group(double t, QSize maxSize, bool deep)
+{
+    Group g{{}, 0, maxSize, deep};
+    const int most = int(std::clamp(2e8 / std::max(1.0, double(maxSize.width()) * maxSize.height() * (deep ? 8 : 4)), 4.0, 60.0));
+    auto keep = [&] { g.pictures.push_back({m_curTime, frameAt(m_curTime, maxSize, deep)}); };
+    if (frameAt(std::max(0.0, t - (most - 1) * m_step), maxSize, deep).isNull() || !m_haveCur) return g;
+    keep();
+    while (m_haveNext && g.pictures.back().first <= t + 0.002 && int(g.pictures.size()) < most * 4) {
+        if (frameAt(m_nextTime, maxSize, deep).isNull() || m_curTime <= g.pictures.back().first) break;
+        keep();
+    }
+    g.end = m_haveNext ? std::max(t + 0.002, g.pictures.back().first) : 1e18;
+    return g;
+}
+
+QImage VideoDecoder::backwardsAt(double t, QSize maxSize, bool deep, QImage &after, double &part)
+{
+    after = {}; part = 0;
+    if (!valid()) return {};
+    const auto fine = [&](const Group &g) { return g.holds(t) && g.size == maxSize && g.deep == deep; };
+    if (!fine(m_back)) {
+        Group g;
+        if (m_before.valid()) g = m_before.get();
+        if (!fine(g)) g = group(t, maxSize, deep);
+        if (g.pictures.empty()) return m_last;
+        m_back = std::move(g);
+    }
+    const auto &all = m_back.pictures;
+    if (const double first = all.front().first; first > 0.002 && !m_before.valid() && all.size() > 3) {
+        if (!m_helper) m_helper = std::make_unique<VideoDecoder>(m_path, m_threads, m_still);
+        m_before = std::async(std::launch::async, [h = m_helper.get(), at = first - 0.003, maxSize, deep] { return h->group(at, maxSize, deep); });
+    }
+    size_t i = 0;
+    while (i + 1 < all.size() && all[i + 1].first <= t + 0.002) ++i;
+    if (i + 1 < all.size()) {
+        const double gap = all[i + 1].first - all[i].first, x = gap > 0 && gap < 1 ? (t - all[i].first) / gap : 0;
+        if (x >= 0.04) { after = all[i + 1].second; part = std::min(x, 1.0); }
+    }
+    return all[i].second;
 }
 
 bool VideoDecoder::next(QImage &out, double &time, QSize maxSize)

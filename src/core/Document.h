@@ -20,6 +20,8 @@ public:
     // Runs fn on a copy and records it as one undo step. Steps with the same
     // non-empty mergeKey issued in a row collapse into one (spin boxes, sliders).
     void apply(const QString &name, const std::function<void(Project &)> &fn, const QString &mergeKey = {});
+    // Changes what is looked at, not the film: nothing to undo, nothing to save.
+    void view(const std::function<void(Project &)> &fn);
     // Shows a temporary state without touching the history (live drags).
     void preview(Project p);
     // Ends a drag: goes from the state before the first preview() to p.

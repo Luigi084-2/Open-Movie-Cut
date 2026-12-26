@@ -7,6 +7,7 @@
 #include "media/Media.h"
 #include <QHash>
 #include <QThreadPool>
+#include <map>
 
 namespace omc {
 
@@ -15,7 +16,7 @@ namespace omc {
 // different threads (export pipeline), each on a single thread at a time.
 class FrameRenderer {
 public:
-    explicit FrameRenderer(std::unique_ptr<Compositor> c = Compositor::create());
+    explicit FrameRenderer(std::shared_ptr<Compositor> c = Compositor::create());
     ~FrameRenderer();
     std::vector<Item> gather(const Project &, int64_t frame, QSize out);
     QImage compose(QSize out, const std::vector<Item> &, const Finish & = {});
@@ -31,8 +32,14 @@ public:
 private:
     struct Dec { QString path; std::unique_ptr<VideoDecoder> dec; bool busy = false; uint64_t used = 0; };
     Layer flat(QSize out, const std::vector<Item> &);
-    Dec *acquire(const QString &path, double t);
-    std::unique_ptr<Compositor> m_comp;
+    Dec *acquire(const QString &path, double t, bool backwards = false);
+    // An edit used as a clip is drawn by a renderer of its own, on the side of gather().
+    struct Nested { std::unique_ptr<FrameRenderer> renderer; uint64_t used = 0; };
+    QImage nested(const Project &, const Clip &, const MediaItem &, double seconds, QSize out);
+    std::map<QString, Nested> m_nested; // by clip
+    std::shared_ptr<Compositor> m_nestComp;
+    int m_depth = 0;
+    std::shared_ptr<Compositor> m_comp;
     std::vector<std::unique_ptr<Dec>> m_decoders;
     QHash<QString, QImage> m_stills;  // stills and titles, keyed by content
     QThreadPool m_pool;

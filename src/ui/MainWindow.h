@@ -42,6 +42,10 @@ private:
     void updateTitle();
     void rebuildRecent();
     void updateActions();
+    void nestSelection();
+    void openNest(const QString &media, const QString &fromClip = {});
+    void leaveNests(int keep);          // back, down to this many opened edits
+    void showPath();                    // where we are: the film, or an edit inside it
     bool save();
     bool saveAs();
     bool confirmClose();
@@ -89,6 +93,8 @@ private:
     QList<QAction *> m_angleKeys;
     Inspector *m_inspector;
     PreviewPanel *m_preview;
+    QWidget *m_crumbs; QLabel *m_path; QStringList m_inside; std::vector<int64_t> m_from; // positions to come back to
+    QAction *m_openNest = nullptr, *m_unnest = nullptr, *m_freeze = nullptr, *m_backwards = nullptr;
     QMenu *m_recent = nullptr, *m_clipMenu = nullptr;
     QLabel *m_info, *m_backend, *m_output;
     QList<QAction *> m_needSelection;

@@ -15,6 +15,7 @@ class QPushButton;
 class QVBoxLayout;
 
 namespace omc {
+class RampEditor;
 class ColourWheel;
 class KeyButton;
 class ObjectPanel;
@@ -31,6 +32,8 @@ public:
     void focusText();
     void setPicture(const QImage &);     // feeds the scopes
     ObjectPanel *objectPanel() { return m_object; }
+    void playBackwards();
+    void setRamp(const QString &preset); // speeds inside the clip
     void setSpeed(double);               // of the selected clips; 1 = as filmed
     MaskShape trackShape() const;        // chosen for the next object to follow
     QString videoClip() const { return m_video; }
@@ -72,7 +75,7 @@ private:
     ObjectPanel *m_object;
     QCheckBox *m_key; QPushButton *m_keyColour;
     QFormLayout *m_pictureForm;
-    QWidget *m_speedGroup; QDoubleSpinBox *m_speed; QComboBox *m_fill; QCheckBox *m_pitch; QLabel *m_speedNote;
+    QWidget *m_speedGroup; QDoubleSpinBox *m_speed; QComboBox *m_fill; QCheckBox *m_pitch; QLabel *m_speedNote; QComboBox *m_ramps; RampEditor *m_ramp; QCheckBox *m_mirror; QFormLayout *m_speedForm;
     QWidget *m_titleGroup, *m_pictureGroup, *m_fadeGroup, *m_transitionGroup, *m_followGroup;
     QVBoxLayout *m_picturePage, *m_objectPage;
     QWidget *m_colourContent, *m_soundContent, *m_trackContent, *m_trackerGroup;

@@ -19,6 +19,7 @@ class AssetCache : public QObject {
 public:
     explicit AssetCache(QObject *parent = nullptr);
     ~AssetCache() override;
+    void setProject(Snapshot p) { m_project = std::move(p); } // to draw the nested edits
     QImage thumbnail(const MediaItem &, double seconds);
     const std::vector<float> *peaks(const MediaItem &);
 signals:
@@ -32,6 +33,9 @@ private:
     QSemaphore m_big{2};
     std::atomic<bool> m_quit{false};
     int m_priority = 0;
+    QImage nestThumbnail(const MediaItem &, int second);
+    Snapshot m_project;
+    struct Drawer; std::shared_ptr<Drawer> m_drawer; // one at a time
 };
 
 } // namespace omc

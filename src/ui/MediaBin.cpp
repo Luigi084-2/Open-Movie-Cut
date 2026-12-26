@@ -46,21 +46,23 @@ QStringList MediaBin::selectedMedia() const
 void MediaBin::rebuild()
 {
     QStringList ids;
-    for (auto &m : m_doc->project().media) ids << m.id;
+    for (auto &m : m_doc->project().media) ids << (m.nest ? m.id + m.title : m.id);
     for (auto &m : m_doc->project().multicams) ids << m.id;
-    if (ids == m_ids) return;
-    m_ids = ids;
+    if (ids == m_names) { if (std::any_of(m_doc->project().media.begin(), m_doc->project().media.end(), [](auto &m) { return bool(m.nest); })) refreshIcons(); return; }
+    m_names = ids; m_ids.clear();
+    for (auto &m : m_doc->project().media) m_ids << m.id;
+    for (auto &m : m_doc->project().multicams) m_ids << m.id;
     clear();
     for (auto &m : m_doc->project().media) {
         auto *i = new QListWidgetItem(m.name(), this);
         i->setData(Qt::UserRole, m.id);
-        QString tip = m.path;
+        QString tip = m.nest ? tr("Nested edit: right-click to open it") : m.path;
         if (m.width) tip += QString("\n%1 × %2").arg(m.width).arg(m.height);
         if (m.kind == MediaKind::Video) tip += QString(" · %1 fps").arg(m.fps.value(), 0, 'g', 5);
         if (m.kind == MediaKind::Model) tip += "\n" + m.codec;
         if (m.hasAudio) tip += "\n" + m.soundInfo();
         if (m.duration > 0) tip += "\n" + timecode(int64_t(m.duration * 25), {25, 1}).left(8);
-        if (!QFileInfo::exists(m.path)) { tip += "\n" + tr("File not found"); i->setForeground(theme::pink); }
+        if (!m.nest && !QFileInfo::exists(m.path)) { tip += "\n" + tr("File not found"); i->setForeground(theme::pink); }
         i->setToolTip(tip);
     }
     for (auto &m : m_doc->project().multicams) {
@@ -103,7 +105,7 @@ void MediaBin::refreshIcons()
         QPainter p(&px);
         p.setRenderHint(QPainter::SmoothPixmapTransform);
         const QRectF r({0, 0}, kIcon);
-        if (m->kind == MediaKind::Audio) {
+        if (m->kind == MediaKind::Audio || (m->nest && !m->width)) {
             p.setPen(QPen(QColor(0x5f, 0xf0, 0xd8), 1));
             const auto *pk = m_assets->peaks(*m);
             for (int x = 0; x < kIcon.width(); x += 2) {
@@ -121,6 +123,11 @@ void MediaBin::refreshIcons()
                 p.fillRect(r, Qt::black);
                 p.drawImage(QRectF(QPointF((r.width() - s.width()) / 2, (r.height() - s.height()) / 2), s), im);
             }
+        }
+        if (m->nest) { // recognised at first sight
+            p.setRenderHint(QPainter::Antialiasing);
+            p.setPen(Qt::NoPen); p.setBrush(QColor(0x1f, 0x8a, 0x70)); p.drawRoundedRect(QRectF(4, 4, 20, 18), 4, 4);
+            theme::icon("nest").paint(&p, QRect(6, 5, 16, 16));
         }
         if (m->duration > 0) { // duration badge
             QString t = timecode(int64_t(std::ceil(m->duration)), {1, 1}).left(8);
@@ -199,6 +206,13 @@ void MediaBin::contextMenuEvent(QContextMenuEvent *e)
 {
     QMenu m;
     auto *i = itemAt(e->pos());
+    const QString id = i ? i->data(Qt::UserRole).toString() : QString();
+    if (const auto *n = m_doc->project().findMedia(id); n && n->nest) {
+        m.addAction(theme::icon("nest"), tr("Open the nested edit"), this, [this, id] { emit openRequested(id); });
+        m.addAction(tr("Rename…"), this, [this, id] { emit renameRequested(id); });
+        m.addAction(tr("Duplicate"), this, [this, id] { emit duplicateRequested(id); });
+        m.addSeparator();
+    }
     if (i) m.addAction(tr("Add at the playhead"), this, [this, i] { emit addRequested(i->data(Qt::UserRole).toString()); });
     if (selectedItems().size() > 1) m.addAction(theme::icon("angles"), tr("Create a multicam, lined up by the sound"), this, &MediaBin::multicamRequested);
     m.addAction(theme::icon("import"), tr("Import…"), this, &MediaBin::importRequested);
