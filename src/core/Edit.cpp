@@ -507,6 +507,7 @@ static void retime(Project &p, const QString &id, double speed, const Curve *ram
         }
         std::erase_if(t.clips, [&](auto &c) { return group.contains(c.id) && c.length < 1; });
         for (auto &c : t.clips) if (group.contains(c.id)) fitFades(c);
+        sortTrack(t); // a very short neighbour may now be on the other side
     }
 }
 

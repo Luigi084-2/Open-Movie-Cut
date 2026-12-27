@@ -66,7 +66,8 @@ class Tests : public QObject {
             for (auto &c : t.clips) {
                 QVERIFY(c.start >= end); QVERIFY(c.length > 0); QVERIFY(c.in >= 0);
                 QVERIFY(c.fadeIn + c.fadeOut <= c.length);
-                QVERIFY(c.in + c.length <= p.sourceLength(c));
+                // A nested edit may be shortened from inside: its clip keeps its place, empty at the end.
+                if (const auto *m = p.findMedia(c.mediaId); !m || !m->nest) QVERIFY(c.in + c.length <= p.sourceLength(c));
                 end = c.end();
             }
         }
@@ -134,37 +135,42 @@ private slots:
 
     void randomEditsStaySane()
     {
-        std::srand(7);
+        // The same draws on every system; OMC_TEST_SEEDS=500 for a long search.
+        const int seeds = std::max(4, qEnvironmentVariableIntValue("OMC_TEST_SEEDS"));
+        for (int seed = 1; seed <= seeds; ++seed) {
+        std::mt19937 draw{unsigned(seed)};
+        auto dice = [&] { return int(draw() >> 1); };
         Project p = withMedia();
-        for (int i = 0; i < 4000; ++i) {
+        for (int i = 0; i < 2500; ++i) {
             QStringList all;
             for (auto &t : p.tracks) for (auto &c : t.clips) all << c.id;
-            const QString id = all.isEmpty() ? QString() : all[std::rand() % all.size()];
-            const int64_t f = std::rand() % 1200;
-            const int op = std::rand() % 14;
+            const QString id = all.isEmpty() ? QString() : all[dice() % all.size()];
+            const int64_t f = dice() % 1200;
+            const int op = dice() % 14;
             switch (op) {
-            case 0: if (all.size() < 60) edit::addMedia(p, "m", f, std::rand() % 3); break;
-            case 1: edit::split(p, std::rand() % 2 ? QStringList{id} : QStringList{}, f); break;
-            case 2: edit::move(p, {id}, std::rand() % 400 - 200, std::rand() % 3 - 1, std::rand() % 3 - 1); break;
-            case 3: edit::trim(p, id, std::rand() % 2 ? edit::Edge::Left : edit::Edge::Right, f); break;
-            case 4: edit::remove(p, {id}, std::rand() % 2); break;
-            case 5: edit::setFade(p, id, std::rand() % 2 ? edit::Edge::Left : edit::Edge::Right, std::rand() % 90); break;
+            case 0: if (all.size() < 60) edit::addMedia(p, "m", f, dice() % 3); break;
+            case 1: edit::split(p, dice() % 2 ? QStringList{id} : QStringList{}, f); break;
+            case 2: { const int by = dice() % 400 - 200, v = dice() % 3 - 1; edit::move(p, {id}, by, v, dice() % 3 - 1); }; break;
+            case 3: edit::trim(p, id, dice() % 2 ? edit::Edge::Left : edit::Edge::Right, f); break;
+            case 4: edit::remove(p, {id}, dice() % 2); break;
+            case 5: edit::setFade(p, id, dice() % 2 ? edit::Edge::Left : edit::Edge::Right, dice() % 90); break;
             case 6: if (all.size() < 60) edit::addTitle(p, "t", f, 50); break;
-            case 7: { static const Rational r[] = {{24, 1}, {30000, 1001}, {60, 1}, {25, 1}}; edit::setFormat(p, 1920, 1080, r[std::rand() % 4]); break; }
+            case 7: { static const Rational r[] = {{24, 1}, {30000, 1001}, {60, 1}, {25, 1}}; edit::setFormat(p, 1920, 1080, r[dice() % 4]); break; }
             case 9: edit::reverse(p, {id}); break;
-            case 10: edit::setRamp(p, {id}, rampPreset(rampPresets()[size_t(std::rand()) % rampPresets().size()].id, std::rand() % 100, 100 + std::rand() % 150), std::rand() % 2); break;
-            case 11: edit::setSpeed(p, {id}, .25 * (1 + std::rand() % 8), std::rand() % 2); break;
-            case 12: if (all.size() < 60) edit::freeze(p, id, f, 1 + std::rand() % 60); break;
+            case 10: edit::setRamp(p, {id}, rampPreset(rampPresets()[size_t(dice()) % rampPresets().size()].id, dice() % 100, 100 + dice() % 150), dice() % 2); break;
+            case 11: edit::setSpeed(p, {id}, .25 * (1 + dice() % 8), dice() % 2); break;
+            case 12: if (all.size() < 60) edit::freeze(p, id, f, 1 + dice() % 60); break;
             case 13:
-                if (std::rand() % 3 == 0 && p.media.size() < 12) edit::nestClips(p, {id, all.isEmpty() ? QString() : all[std::rand() % all.size()]}, "n");
-                else if (std::rand() % 2) { if (all.size() < 60) edit::unnest(p, id); }
-                else if (std::rand() % 2) edit::closeNest(p);
-                else edit::openNest(p, p.media[size_t(std::rand()) % p.media.size()].id);
+                if (dice() % 3 == 0 && p.media.size() < 12) edit::nestClips(p, {id, all.isEmpty() ? QString() : all[dice() % all.size()]}, "n");
+                else if (dice() % 2) { if (all.size() < 60) edit::unnest(p, id); }
+                else if (dice() % 2) edit::closeNest(p);
+                else edit::openNest(p, p.media[size_t(dice()) % p.media.size()].id);
                 break;
-            case 8: if (std::rand() % 4 == 0) p.tracks[size_t(std::rand()) % p.tracks.size()].locked ^= true; break;
+            case 8: if (dice() % 4 == 0) p.tracks[size_t(dice()) % p.tracks.size()].locked ^= true; break;
             }
             checkSane(p);
-            if (QTest::currentTestFailed()) { qWarning("step %d, operation %d", i, op); return; }
+            if (QTest::currentTestFailed()) { qWarning("seed %d, step %d, operation %d", seed, i, op); return; }
+        }
         }
     }
 
@@ -2178,6 +2184,9 @@ private slots:
         Project q = p; QVERIFY(edit::openNest(q, id)); QVERIFY(!edit::openNest(q, id)); QCOMPARE(q.duration(), 100); QVERIFY(q.findClip(title)); QCOMPARE(again(q), edit::mainOf(q)); QVERIFY(edit::addMedia(q, id, 0).isEmpty()); // never inside itself
         edit::remove(q, {title}, false); edit::addTitle(q, "longer", 90, 60, 2); edit::closeNest(q); QCOMPARE(q.media[1].duration, 6.0); QVERIFY(!q.home); QVERIFY(q.inside.isEmpty()); QVERIFY(r.render(q, 45, S) != r.render(p, 45, S));
         edit::trim(q, n, edit::Edge::Right, 150); QCOMPARE(q.duration(), 150);
+        // Shortened from inside: its clip stays in place, empty and silent at the end, and still handles well.
+        { Project z = p; edit::openNest(z, id); QStringList late; for (auto &t : z.tracks) for (auto &c : t.clips) late << c.id; for (auto &k : late) edit::trim(z, k, edit::Edge::Right, 60); edit::closeNest(z); QCOMPARE(z.duration(), 100); QVERIFY(apart(r.render(z, 45, S), r.render(p, 45, S)) <= 2); QCOMPARE(level(r.render(z, 80, S)), 0.0);
+          std::vector<double> x(9600, 1); AudioMixer m; m.mix(z, z.toSamples(80), 4800, x.data()); QVERIFY(std::all_of(x.begin(), x.end(), [](double v) { return v == 0; })); edit::trim(z, n, edit::Edge::Right, 150); QCOMPARE(z.duration(), 100); edit::trim(z, n, edit::Edge::Right, 50); QCOMPARE(z.duration(), 50); checkSane(z); }
         // An edit in an edit in an edit, with its own speed, backwards.
         Project d = p; edit::setSpeed(d, {n}, 2); QCOMPARE(d.duration(), 50); QVERIFY(apart(r.render(d, 20, S), r.render(flat, 40, S)) <= 2);
         const QString n2 = edit::nestClips(d, {n}, "Two"); edit::reverse(d, {n2}); QVERIFY(apart(r.render(d, 0, S), r.render(flat, 98, S)) <= 2); QVERIFY(apart(r.render(d, 29, S), r.render(flat, 40, S)) <= 2); checkSane(d);
