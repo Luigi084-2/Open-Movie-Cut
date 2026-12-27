@@ -158,7 +158,7 @@ ObjectPanel::ObjectPanel(Document *d, QWidget *parent) : QWidget(parent), m_doc(
     auto *help = new QLabel(tr("Put a key, go further in the timeline, then move the object: it travels from one to the other."));
     help->setWordWrap(true); help->setStyleSheet(QString("color:%1;").arg(theme::dim.name()));
     f->addRow(help);
-    auto eases = [this](QComboBox *c) { c->addItem(tr("Steady")); c->addItem(tr("Smooth")); c->addItem(tr("Jump at the end")); c->addItem(tr("Bounce")); };
+    auto eases = [](QComboBox *c) { c->addItem(tr("Steady")); c->addItem(tr("Smooth")); c->addItem(tr("Jump at the end")); c->addItem(tr("Bounce")); };
     m_ease = combo(); eases(m_ease);
     f->addRow(tr("Pace"), m_ease);
     m_animation = combo();

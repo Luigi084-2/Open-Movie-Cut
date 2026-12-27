@@ -1,0 +1,2 @@
+NSCameraUsageDescription = "Pour montrer votre caméra dans le studio direct.";
+NSMicrophoneUsageDescription = "Pour enregistrer votre voix et les sons du studio direct.";

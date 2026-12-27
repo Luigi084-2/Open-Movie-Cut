@@ -76,7 +76,11 @@ class Tests : public QObject {
     static MediaItem probe(const QString &f) { MediaItem m; QString e; if (!probeMedia(f, m, &e)) qFatal("%s", qPrintable(e)); return m; }
 
     // Other tests ask for a graphics card imitated by the processor: far too slow for those that watch the clock.
-    struct RealTime { RealTime() { qputenv("OMC_NO_VULKAN", "1"); } ~RealTime() { qunsetenv("OMC_NO_VULKAN"); } };
+    struct RealTime {
+        const bool was = qEnvironmentVariableIsSet("OMC_NO_VULKAN");
+        RealTime() { qputenv("OMC_NO_VULKAN", "1"); }
+        ~RealTime() { if (!was) qunsetenv("OMC_NO_VULKAN"); }
+    };
 
 private slots:
     void initTestCase()
@@ -1036,6 +1040,45 @@ private slots:
         u.setSource(QUrl(base + "/releases"), key, Updater::Package::Windows); error.clear();
         u.download(); u.cancel(); QTest::qWait(200); QVERIFY(error.isEmpty() && !ready);
         u.download(); QTRY_VERIFY(ready);
+    }
+
+    // A new version takes the place of the old one on macOS, or nothing changes.
+    // With false system tools anywhere, then with the real ones and a real disk image on GitHub's Mac.
+    void macUpdate()
+    {
+#ifdef Q_OS_WIN
+        QSKIP("not for Windows");
+#else
+        auto run = [](QStringList c) { const QString p = c.takeFirst(); return QProcess::execute(p, c); };
+        auto put = [](const QString &path, const QByteArray &text, bool program = false) {
+            QDir().mkpath(QFileInfo(path).path());
+            QFile f(path); QVERIFY(f.open(QIODevice::WriteOnly)); f.write(text); f.close();
+            if (program) f.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        };
+        auto text = [](const QString &path) { QFile f(path); return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray("nothing"); };
+        const QString image = qEnvironmentVariable("OMC_TEST_DMG"), real = qEnvironmentVariable("OMC_TEST_APP");
+        if (!image.isEmpty()) {
+            put(real + "/Contents/Resources/old", "old");
+            QCOMPARE(run(Updater::macInstall(image, real)), 0);
+            QVERIFY(!QFile::exists(real + "/Contents/Resources/old")); QVERIFY(QFile::exists(real + "/Contents/Info.plist"));
+        }
+        const QString d = file("mac update"), app = d + "/Applications/My Cut.app", bin = d + "/bin";
+        put(bin + "/hdiutil", "#!/bin/sh\ncase $1 in attach) for a; do m=$k; k=$a; done; cp -R \"$k\"/. \"$m\";; detach) for a; do k=$a; done; rm -rf \"$k\"/*;; esac\n", true);
+        put(bin + "/ditto", "#!/bin/sh\ncp -R \"$1\" \"$2\"\n", true);
+        put(bin + "/codesign", "#!/bin/sh\nfor a; do k=$a; done\n[ ! -e \"$k/broken\" ]\n", true);
+        put(d + "/image/Open-Movie-Cut.app/version", "new"); put(app + "/version", "old"); put(app + "/left", "over");
+        const QByteArray path = qgetenv("PATH");
+        qputenv("PATH", (bin + ':').toLocal8Bit() + path);
+        put(d + "/image/Open-Movie-Cut.app/broken", "");
+        const int refused = run(Updater::macInstall(d + "/image", app));
+        const QByteArray kept = text(app + "/version");
+        QFile::remove(d + "/image/Open-Movie-Cut.app/broken");
+        const int accepted = run(Updater::macInstall(d + "/image", app));
+        qputenv("PATH", path);
+        QVERIFY(refused != 0); QCOMPARE(kept, QByteArray("old"));
+        QCOMPARE(accepted, 0); QCOMPARE(text(app + "/version"), QByteArray("new")); QVERIFY(!QFile::exists(app + "/left"));
+        QCOMPARE(QDir(d + "/Applications").entryList(QDir::AllEntries | QDir::NoDotAndDotDot), QStringList("My Cut.app"));
+#endif
     }
 
     // ---- live studio

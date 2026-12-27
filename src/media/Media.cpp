@@ -252,6 +252,8 @@ bool VideoDecoder::open(const QString &path, bool still, bool gpu)
     if (m_stream < 0 || !dec) return false;
 #ifdef Q_OS_WIN
     const AVHWDeviceType types[] = {AV_HWDEVICE_TYPE_D3D11VA};
+#elif defined(Q_OS_MACOS)
+    const AVHWDeviceType types[] = {AV_HWDEVICE_TYPE_VIDEOTOOLBOX};
 #else
     const AVHWDeviceType types[] = {AV_HWDEVICE_TYPE_VAAPI, AV_HWDEVICE_TYPE_CUDA};
 #endif

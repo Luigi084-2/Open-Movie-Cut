@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "AudioInput.h"
 #include "media/Ff.h"
+#ifdef Q_OS_MACOS
+#include "MacCapture.h"
+#endif
 #include <atomic>
 #include <cmath>
 #include <vector>
@@ -40,6 +43,9 @@ SoundDevices SoundDevices::list()
     Context x;
     SoundDevices l;
     each(x, [&](const ma_device_info &i, bool out) {
+#ifdef Q_OS_MACOS
+        if (out) return;                             // everything the computer plays, whatever the output
+#endif
         if (out) l.outputs << QString::fromUtf8(i.name);
         else if (!isMonitor(i.name)) l.microphones << QString::fromUtf8(i.name);
     });
@@ -60,6 +66,9 @@ struct AudioInput::Impl {
     int since = 0;
     std::vector<float> in;
     std::vector<double> fifo;
+#ifdef Q_OS_MACOS
+    std::unique_ptr<MacCapture> computer;            // last: stops before the rest goes away
+#endif
 
     static void callback(ma_device *dev, void *, const void *input, ma_uint32 n)
     {
@@ -88,6 +97,15 @@ AudioInput::AudioInput(int rate) : d(std::make_unique<Impl>()) { d->rate = rate;
 
 AudioInput::AudioInput(const QString &name, bool desktop) : d(std::make_unique<Impl>())
 {
+#ifdef Q_OS_MACOS
+    if (desktop) {
+        MacCapture::Wanted w;
+        w.kind = MacCapture::Kind::Sound; w.cursor = false;
+        d->prepare();
+        d->computer = std::make_unique<MacCapture>(w, MacCapture::Picture(), [i = d.get()](const float *p, int n) { i->push(p, uint32_t(n)); });
+        return;
+    }
+#endif
 #ifdef Q_OS_WIN
     const bool loopback = desktop;
 #else
@@ -114,7 +132,13 @@ AudioInput::AudioInput(const QString &name, bool desktop) : d(std::make_unique<I
 }
 
 AudioInput::~AudioInput() { if (d->open) ma_device_uninit(&d->device); }
-bool AudioInput::ok() const { return d->open; }
+bool AudioInput::ok() const
+{
+#ifdef Q_OS_MACOS
+    if (d->computer) return d->computer->running();
+#endif
+    return d->open;
+}
 double AudioInput::speed() const { return d->speed; }
 void AudioInput::push(const float *p, int n) { d->push(p, uint32_t(n)); }
 

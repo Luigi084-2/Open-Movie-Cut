@@ -50,6 +50,12 @@
 
 namespace omc {
 
+#ifdef Q_OS_MACOS
+static const QKeySequence kFullScreen("Ctrl+Meta+F"); // F11 clears the desk there
+#else
+static const QKeySequence kFullScreen("F11");
+#endif
+
 static constexpr const char *kFilter = "Open-Movie-Cut (*.omc)";
 
 MainWindow::MainWindow() : m_play([this] { return m_doc.snapshot(); })
@@ -81,7 +87,7 @@ MainWindow::MainWindow() : m_play([this] { return m_doc.snapshot(); })
     m_crumbs = new QFrame; m_crumbs->setObjectName("crumbs");
     m_crumbs->setStyleSheet(QString("#crumbs{background:%1;border-left:4px solid %2;}").arg(QColor(0x1f, 0x5c, 0x4e).name(), theme::accent.name()));
     auto *crumbs = new QHBoxLayout(m_crumbs); crumbs->setContentsMargins(8, 3, 8, 3);
-    auto *back = new QPushButton(theme::icon("up"), tr("Back")); back->setObjectName("nestBack"); back->setToolTip(tr("Back to the film (Ctrl+Up)"));
+    auto *back = new QPushButton(theme::icon("up"), tr("Back")); back->setObjectName("nestBack"); back->setToolTip(theme::keys(tr("Back to the film (Ctrl+Up)")));
     connect(back, &QPushButton::clicked, this, [this] { leaveNests(int(m_doc.project().inside.size()) - 1); });
     m_path = new QLabel; m_path->setTextFormat(Qt::RichText);
     connect(m_path, &QLabel::linkActivated, this, [this](const QString &n) { leaveNests(n.toInt()); });
@@ -320,6 +326,10 @@ void MainWindow::buildActions()
     ed->addSeparator();
     auto *del = add(ed, "delete", tr("Delete"), QKeySequence(Qt::Key_Delete), [this] { deleteSelection(false); }, 31);
     auto *rip = add(ed, "ripple", tr("Delete and close the gap"), QKeySequence("Shift+Del"), [this] { deleteSelection(true); }, 32);
+#ifdef Q_OS_MACOS // its delete key is the one that erases backwards
+    del->setShortcuts({QKeySequence(Qt::Key_Backspace), QKeySequence(Qt::Key_Delete)});
+    rip->setShortcuts({QKeySequence("Shift+Backspace"), QKeySequence("Shift+Del")});
+#endif
     ed->addSeparator();
     add(ed, nullptr, tr("Select all"), QKeySequence::SelectAll, [this] { QStringList l; for (auto &t : m_doc.project().tracks) if (!t.locked) for (auto &c : t.clips) l << c.id; m_timeline->select(l); });
 
@@ -408,7 +418,7 @@ void MainWindow::buildActions()
     add(view, "zoomin", tr("Zoom in"), QKeySequence("+"), [this] { m_timeline->zoomBy(1.4); }, 51);
     add(view, "zoomout", tr("Zoom out"), QKeySequence("-"), [this] { m_timeline->zoomBy(1 / 1.4); }, 50);
     add(view, "fit", tr("See the whole movie"), QKeySequence("Shift+Z"), [this] { m_timeline->zoomToFit(); }, 52);
-    add(view, nullptr, tr("Full screen"), QKeySequence("F11"), [this] { setWindowState(windowState() ^ Qt::WindowFullScreen); });
+    add(view, nullptr, tr("Full screen"), kFullScreen, [this] { setWindowState(windowState() ^ Qt::WindowFullScreen); });
     view->addSeparator();
     auto *px = view->addAction(tr("Light copies of heavy videos (4K60, 8K…)"));
     px->setCheckable(true); px->setChecked(QSettings().value("proxies", true).toBool());

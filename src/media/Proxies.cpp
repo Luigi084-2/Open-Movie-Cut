@@ -85,7 +85,7 @@ void Proxies::update(const Project &p)
                 if (run != m_run) return;
                 m_progress.remove(path);
                 if (ok) { std::lock_guard l(g_mutex); g_ready[path] = target; }
-                else m_failed.insert(path); // the preview simply keeps using the original
+                else { m_failed.insert(path); } // the preview simply keeps using the original
                 emit ready();
             }, Qt::QueuedConnection);
         });

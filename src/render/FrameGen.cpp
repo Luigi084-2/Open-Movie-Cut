@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "FrameGen.h"
+#include "MoltenVk.h"
 #include "core/Parallel.h"
 #include <QCoreApplication>
 #include <QDir>
@@ -115,7 +116,7 @@ ncnn::Layer *makeWarp(void *) { return new Warp; }
 QString modelFolder()
 {
     const QString here = QCoreApplication::applicationDirPath();
-    for (const QString &d : {here + "/models", here + "/../models", QStringLiteral(OMC_MODEL_DIR)})
+    for (const QString &d : {here + "/models", here + "/../models", here + "/../Resources/models", QStringLiteral(OMC_MODEL_DIR)})
         if (QFile::exists(d + "/flownet.bin") && QFile::exists(d + "/flownet.param")) return d;
     return {};
 }
@@ -223,7 +224,8 @@ static std::shared_ptr<FrameGen> &instance() { static std::shared_ptr<FrameGen> 
 FrameGen::FrameGen() : d(std::make_unique<Impl>())
 {
     bool vulkan = false;
-    if (!qEnvironmentVariableIsSet("OMC_CPU") && ncnn::create_gpu_instance() == 0 && ncnn::get_gpu_count() > 0) {
+    const QByteArray driver = QFile::encodeName(moltenVk());
+    if (!qEnvironmentVariableIsSet("OMC_CPU") && ncnn::create_gpu_instance(driver.isEmpty() ? nullptr : driver.constData()) == 0 && ncnn::get_gpu_count() > 0) {
         const auto &g = ncnn::get_gpu_info(ncnn::get_default_gpu_index());
         d->real = g.type() != 3; // 3: a processor pretending to be a card
         vulkan = d->real || qEnvironmentVariableIsSet("OMC_VULKAN_SOFTWARE");

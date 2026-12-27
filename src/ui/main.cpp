@@ -6,13 +6,35 @@
 #include <cmath>
 #include <QApplication>
 #include <QCommandLineParser>
+#include <QFileOpenEvent>
 #include <QFileInfo>
 #include <QLibraryInfo>
 #include <QSettings>
 #include <QTextStream>
+#include <QTimer>
 #include <QTranslator>
 
 using namespace omc;
+
+// macOS gives the files opened from the Finder this way, not on the command line.
+class Application : public QApplication {
+public:
+    using QApplication::QApplication;
+    void setWindow(MainWindow *w) { m_window = w; if (!m_waiting.isEmpty()) open(); }
+    bool event(QEvent *e) override
+    {
+        if (e->type() != QEvent::FileOpen) return QApplication::event(e);
+        if (const QString f = static_cast<QFileOpenEvent *>(e)->file(); !f.isEmpty()) {
+            if (m_waiting.isEmpty() && m_window) QTimer::singleShot(0, this, &Application::open); // several files come one by one
+            m_waiting << f;
+        }
+        return true;
+    }
+private:
+    void open() { const QStringList l = std::exchange(m_waiting, {}); if (m_window && !l.isEmpty()) m_window->importFiles(l); }
+    QStringList m_waiting;
+    MainWindow *m_window = nullptr;
+};
 
 // open-movie-cut project.omc --export movie.mp4 [--encoder h264_nvenc]
 static int exportFromCommandLine(const QString &project, const QString &out, const QString &encoder, double fps)
@@ -37,7 +59,7 @@ static int exportFromCommandLine(const QString &project, const QString &out, con
 
 int main(int argc, char **argv)
 {
-    QApplication app(argc, argv);
+    Application app(argc, argv);
     QApplication::setOrganizationName("Open-Movie-Cut");
     QApplication::setApplicationName("Open-Movie-Cut");
     QApplication::setApplicationVersion(OMC_VERSION);
@@ -57,7 +79,7 @@ int main(int argc, char **argv)
     const QString lang = QSettings().value("language").toString();
     const QLocale loc = lang.isEmpty() ? QLocale::system() : QLocale(lang);
     if (tr.load(loc, "omc", "_", ":/i18n")) app.installTranslator(&tr);
-    if (qtTr.load(loc, "qtbase", "_", QLibraryInfo::path(QLibraryInfo::TranslationsPath)) || qtTr.load(loc, "qt", "_", QCoreApplication::applicationDirPath() + "/translations"))
+    if (qtTr.load(loc, "qtbase", "_", QLibraryInfo::path(QLibraryInfo::TranslationsPath)) || qtTr.load(loc, "qtbase", "_", QCoreApplication::applicationDirPath() + "/../Resources/translations") || qtTr.load(loc, "qt", "_", QCoreApplication::applicationDirPath() + "/translations"))
         app.installTranslator(&qtTr);
     theme::apply(app);
     app.setWindowIcon(QIcon(":/open-movie-cut.svg"));
@@ -67,5 +89,8 @@ int main(int argc, char **argv)
     if (!files.isEmpty()) w.importFiles(files);
     else w.offerRecovery();
     w.resumeAfterUpdate(files.isEmpty());
-    return app.exec();
+    app.setWindow(&w);
+    const int code = app.exec();
+    app.setWindow(nullptr);
+    return code;
 }

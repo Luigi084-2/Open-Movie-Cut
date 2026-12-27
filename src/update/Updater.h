@@ -20,13 +20,15 @@ class Updater : public QObject {
     Q_OBJECT
 public:
     explicit Updater(QObject *parent = nullptr);
-    enum class Package { None, Windows, Deb, Rpm };
+    enum class Package { None, Windows, Deb, Rpm, Mac };
     static Package package();           // how this copy was installed
     bool canInstall() const;            // key present and installed from a package
     // The part of the notes about versions newer than this one.
     static QString newNotes(const QString &changelog, const QVersionNumber &current);
     // For the tests: another server, key and kind of package.
     void setSource(const QUrl &releases, const QByteArray &key, Package p) { m_releases = releases; m_key = key; m_package = p; }
+    // Replaces an application folder of macOS by the one of a disk image. All or nothing.
+    static QStringList macInstall(const QString &image, const QString &app);
     QString file() const { return m_file; }
     static bool verify(const QByteArray &data, const QByteArray &signature, const QByteArray &publicKeyHex);
     static bool parseManifest(const QByteArray &json, Package, Manifest &out);

@@ -1,3 +1,11 @@
+## 0.10.0 beta
+
+- Version Mac : une seule application universelle pour les puces Apple (macOS 14 et plus) et Intel (macOS 13 et plus), avec les mêmes fonctions et les mêmes projets que sous Windows et Linux
+- Sur Mac : rendu, objets 3D et images générées sur la carte graphique (Metal), encodage H.264 et H.265 et lecture des vidéos par la puce vidéo (VideoToolbox)
+- Studio sur Mac : capture d'un écran, d'une fenêtre, d'une caméra (l'iPhone aussi) et du son de l'ordinateur
+- Mises à jour automatiques sur Mac, comme ailleurs
+- Limites sur Mac : pas de diffusion en SRT ; l'application n'est pas signée par Apple, il faut l'autoriser au premier lancement
+
 ## 0.9.0 beta
 
 - Vitesse variable : la vitesse change à l'intérieur d'un clip, avec une courbe à tirer à la souris ou 7 modèles (moment lent, temps suspendu, de plus en plus vite…) ; les images clés restent sur leur image et le son suit

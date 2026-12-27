@@ -53,6 +53,14 @@ struct VideoEncoder {
             for (const char *k : {"qp_i", "qp_p", "qp_b"}) set(k, av1 ? aq : qs);
         } else if (id.endsWith("qsv")) { c->global_quality = av1 ? q * 5 : q; set("preset", "medium"); }
         else if (vaapi) { set("rc_mode", "CQP"); c->global_quality = av1 ? q * 5 : q; if (!av1) set("qp", qs); }
+        else if (id.endsWith("videotoolbox")) {
+#ifdef __aarch64__                            // 1..100, the best last; the Intel Macs only know bit rates
+            c->flags |= AV_CODEC_FLAG_QSCALE; c->global_quality = FF_QP2LAMBDA * std::clamp(110 - 2 * q, 20, 95);
+#else
+            c->bit_rate = int64_t(w * double(h) * fps.value() * (id.contains("hevc") ? .07 : .11) * std::pow(2., (23 - q) / 6.));
+#endif
+            if (id.contains("hevc")) set("profile", deep ? "main10" : "main");
+        }
         else if (id == "libx264") { set("preset", "medium"); set("crf", qs); }
         else if (id == "libx265") { set("preset", "medium"); set("crf", QString::number(q + 3)); set("x265-params", "log-level=error"); }
         else if (id == "libsvtav1") { set("preset", "7"); set("crf", QString::number(std::min(63, q * 3 / 2 + 2))); }
@@ -66,6 +74,7 @@ struct VideoEncoder {
             else if (id.endsWith("amf")) { set("rc", "cbr"); set("usage", "low_latency_high_quality"); set("forced_idr", "1"); if (!av1) c->max_b_frames = 0; }
             else if (id.endsWith("qsv")) { set("preset", "faster"); set("forced_idr", "1"); set("scenario", "livestreaming"); }
             else if (vaapi) set("rc_mode", "CBR");
+            else if (id.endsWith("videotoolbox")) { c->flags &= ~AV_CODEC_FLAG_QSCALE; c->max_b_frames = 0; set("realtime", "1"); }
             else if (id == "libx264") { av_opt_set(c, "crf", "-1", AV_OPT_SEARCH_CHILDREN); set("preset", h > 1080 ? "superfast" : "veryfast"); set("x264-params", "nal-hrd=cbr:scenecut=0:force-cfr=1"); set("forced-idr", "1"); }
             else if (id == "libx265") { av_opt_set(c, "crf", "-1", AV_OPT_SEARCH_CHILDREN); set("preset", "ultrafast"); set("x265-params", "log-level=error:scenecut=0"); set("forced-idr", "1"); }
             else if (id == "libsvtav1") { set("crf", "0"); set("preset", "10"); set("svtav1-params", "rc=2:pred-struct=1"); c->rc_max_rate = 0; c->rc_buffer_size = 0; }

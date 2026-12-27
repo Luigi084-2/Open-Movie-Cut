@@ -181,9 +181,64 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: { name: windows, path: dist/* }
 
+  # Both processors in the same files, built and tried on an Apple one.
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jurplel/install-qt-action@v4
+        with: { version: '6.8.3', arch: clang_64, cache: true }
+      - name: Dependencies
+        run: |
+          # Qt 6.8 is made for the tools of macOS 15.
+          xcode=$(ls -d /Applications/Xcode_16*.app | sort -V | tail -1)
+          sudo xcode-select -s "$xcode"; xcodebuild -version
+          python3 tools/get-ffmpeg.py ff
+          python3 tools/get-occt.py occt
+          python3 tools/get-ncnn.py ncnn
+          python3 tools/get-moltenvk.py mvk
+          python3 -m venv venv && venv/bin/pip install -q ninja
+      - name: Build
+        run: |
+          cmake -B build -G Ninja -DCMAKE_MAKE_PROGRAM=$PWD/venv/bin/ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_OSX_ARCHITECTURES=x86_64;arm64" \
+            -DFFMPEG_ROOT=$PWD/ff -DOpenCASCADE_DIR=$PWD/occt/lib/cmake/opencascade -DNCNN_ROOT=$PWD/ncnn -DMOLTENVK_ROOT=$PWD/mvk -DOMC_REPO=${{ github.repository }}
+          cmake --build build
+          lipo -archs build/open-movie-cut.app/Contents/MacOS/open-movie-cut
+      - name: Test
+        run: packaging/macos/test.sh build
+      - name: Package
+        run: |
+          packaging/macos/package.sh build ff dist occt mvk
+          tar czf mac-tests.tar.gz build/omc-tests build/omc-ui-tests ff/lib occt/lib mvk
+      - name: Try the disk image
+        run: packaging/macos/try.sh dist/*.dmg build/omc-tests
+      - uses: actions/upload-artifact@v4
+        with: { name: mac, path: dist/* }
+      - uses: actions/upload-artifact@v4
+        with: { name: mac-tests, path: mac-tests.tar.gz, retention-days: 3 }
+
+  # The very same files, on a real Intel Mac.
+  macos-intel:
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    needs: macos
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jurplel/install-qt-action@v4
+        with: { version: '6.8.3', arch: clang_64, cache: true }
+      - uses: actions/download-artifact@v4
+        with: { path: dist, name: mac }
+      - uses: actions/download-artifact@v4
+        with: { name: mac-tests }
+      - name: Test
+        run: tar xzf mac-tests.tar.gz && packaging/macos/test.sh build
+      - name: Try the disk image
+        run: packaging/macos/try.sh dist/*.dmg build/omc-tests
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, windows]
+    needs: [linux, windows, macos, macos-intel]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -199,6 +254,7 @@ jobs:
           set -euo pipefail
           ver=$(sed -n 's/^project(open-movie-cut VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
           [ "v$ver" = "$GITHUB_REF_NAME" ] || { echo "The tag must be v$ver, like CMakeLists.txt"; exit 1; }
+          rm -f dist/mac-tests.tar.gz
           python3 tools/make-manifest.py dist "$ver"
           if [ -n "$UPDATE_SIGNING_KEY" ]; then
             (umask 077; printf '%s\n' "$UPDATE_SIGNING_KEY" | tr -d '\r' > "$RUNNER_TEMP/key.pem")
@@ -214,4 +270,5 @@ jobs:
           cp dist/*-setup.exe dist/Open-Movie-Cut-Windows.exe
           cp dist/*_amd64.deb dist/Open-Movie-Cut-Ubuntu-Debian.deb
           cp dist/*.x86_64.rpm dist/Open-Movie-Cut-Fedora.rpm
+          cp dist/*-macos-universal.dmg dist/Open-Movie-Cut-Mac.dmg
           gh release create "$GITHUB_REF_NAME" dist/* --title "Open-Movie-Cut $ver beta" --notes-file CHANGELOG.md

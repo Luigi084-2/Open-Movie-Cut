@@ -21,8 +21,10 @@ namespace {
 
 struct Spec { const char *id, *label; bool gpu; };
 const Spec kEncoders[] = {
+    {"h264_videotoolbox", "H.264 (Apple VideoToolbox)", true},
     {"h264_nvenc", "H.264 (NVIDIA NVENC)", true}, {"h264_amf", "H.264 (AMD AMF)", true}, {"h264_qsv", "H.264 (Intel Quick Sync)", true},
     {"h264_vaapi", "H.264 (VAAPI)", true}, {"libx264", "H.264 (x264, CPU)", false},
+    {"hevc_videotoolbox", "H.265 (Apple VideoToolbox)", true},
     {"hevc_nvenc", "H.265 (NVIDIA NVENC)", true}, {"hevc_amf", "H.265 (AMD AMF)", true}, {"hevc_qsv", "H.265 (Intel Quick Sync)", true},
     {"hevc_vaapi", "H.265 (VAAPI)", true}, {"libx265", "H.265 (x265, CPU)", false},
     {"av1_nvenc", "AV1 (NVIDIA NVENC)", true}, {"av1_amf", "AV1 (AMD AMF)", true}, {"av1_qsv", "AV1 (Intel Quick Sync)", true},

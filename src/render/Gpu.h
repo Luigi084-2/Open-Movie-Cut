@@ -4,6 +4,7 @@
 // the CPU) on machines without a Vulkan driver.
 #pragma once
 #define VK_NO_PROTOTYPES
+#include "MoltenVk.h"
 #include <QLibrary>
 #include <QtGlobal>
 #include <algorithm>
@@ -20,7 +21,7 @@ struct Shader { const uint32_t *code; size_t size; };
 extern const Shader kComposeShader, kTransitionShader;
 
 #define VK_INSTANCE_FUNCS(X) X(vkDestroyInstance) X(vkEnumeratePhysicalDevices) X(vkGetPhysicalDeviceProperties) \
-    X(vkGetPhysicalDeviceQueueFamilyProperties) X(vkGetPhysicalDeviceMemoryProperties) X(vkCreateDevice) X(vkGetDeviceProcAddr)
+    X(vkGetPhysicalDeviceQueueFamilyProperties) X(vkGetPhysicalDeviceMemoryProperties) X(vkEnumerateDeviceExtensionProperties) X(vkCreateDevice) X(vkGetDeviceProcAddr)
 #define VK_DEVICE_FUNCS(X) X(vkDestroyDevice) X(vkGetDeviceQueue) X(vkCreateBuffer) X(vkDestroyBuffer) X(vkGetBufferMemoryRequirements) \
     X(vkAllocateMemory) X(vkFreeMemory) X(vkBindBufferMemory) X(vkMapMemory) X(vkInvalidateMappedMemoryRanges) \
     X(vkCreateShaderModule) X(vkDestroyShaderModule) X(vkCreateDescriptorSetLayout) X(vkDestroyDescriptorSetLayout) \
@@ -68,6 +69,8 @@ struct Gpu {
     {
 #ifdef Q_OS_WIN
         lib.setFileName("vulkan-1");
+#elif defined(Q_OS_MACOS)
+        lib.setFileName(moltenVk());
 #else
         lib.setFileNameAndVersion("vulkan", 1);
 #endif
@@ -114,6 +117,12 @@ struct Gpu {
         qci.queueFamilyIndex = family; qci.queueCount = 1; qci.pQueuePriorities = &prio;
         VkDeviceCreateInfo dci{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
         dci.queueCreateInfoCount = 1; dci.pQueueCreateInfos = &qci;
+        // Drivers that lack a few things, such as MoltenVK, want to hear that it is known.
+        static const char *const subset = "VK_KHR_portability_subset";
+        vkEnumerateDeviceExtensionProperties(phys, nullptr, &n, nullptr);
+        std::vector<VkExtensionProperties> ext(n);
+        vkEnumerateDeviceExtensionProperties(phys, nullptr, &n, ext.data());
+        for (auto &x : ext) if (!std::strcmp(x.extensionName, subset)) { dci.enabledExtensionCount = 1; dci.ppEnabledExtensionNames = &subset; }
         if (vkCreateDevice(phys, &dci, nullptr, &dev) != VK_SUCCESS) return false;
 #define X(f) if (!(f = PFN_##f(vkGetDeviceProcAddr(dev, #f)))) return false;
         VK_DEVICE_FUNCS(X)

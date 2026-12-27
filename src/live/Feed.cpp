@@ -24,6 +24,9 @@ extern "C" {
 #include <qscreen_platform.h>
 #include <windows.h>
 #include <dwmapi.h>
+#elif defined(Q_OS_MACOS)
+#include "MacCapture.h"
+#include <CoreGraphics/CoreGraphics.h>
 #endif
 
 namespace omc {
@@ -167,6 +170,44 @@ private:
     ff::Sws m_sws; int m_key[3] = {};
 };
 
+#ifdef Q_OS_MACOS
+class MacFeed : public ThreadFeed {
+public:
+    MacFeed(const MacCapture::Wanted &w)
+    {
+        begin([this, w] {
+            while (!m_stop) {
+                {
+                    std::atomic<bool> any{false};
+                    MacCapture c(w, [&](const uint8_t *p, int width, int height, int stride) {
+                        const QImage view(p, width, height, stride, w.kind == MacCapture::Kind::Window ? QImage::Format_ARGB32_Premultiplied : QImage::Format_RGB32);
+                        show(view.convertToFormat(QImage::Format_RGBA8888_Premultiplied));
+                        any = true;
+                    });
+                    while (!m_stop && c.running()) nap(50);
+                    if (m_stop) return;
+                    const QString e = c.error();
+                    complain(!e.isEmpty() ? e : any ? say(QT_TRANSLATE_NOOP("Feed", "The capture stopped, trying again…")) : say(QT_TRANSLATE_NOOP("Feed", "Nothing to capture.")));
+                }
+                if (!nap(1500)) return;
+            }
+        });
+    }
+    ~MacFeed() override { stop(); }
+};
+
+uint32_t displayOf(const QScreen *s) // both count from the top left of the main screen, in points
+{
+    CGDirectDisplayID ids[32]; uint32_t n = 0;
+    if (CGGetActiveDisplayList(32, ids, &n) != kCGErrorSuccess) return CGMainDisplayID();
+    for (uint32_t i = 0; i < n; ++i) {
+        const CGRect r = CGDisplayBounds(ids[i]);
+        if (QRect(int(r.origin.x), int(r.origin.y), int(r.size.width), int(r.size.height)) == s->geometry()) return ids[i];
+    }
+    return CGMainDisplayID();
+}
+#endif
+
 // A film or a montage, played in a loop. The sound follows the same clock.
 class MovieFeed : public ThreadFeed {
 public:
@@ -257,6 +298,8 @@ QList<CaptureChoice> windowChoices()
     QList<CaptureChoice> l;
 #ifdef Q_OS_WIN
     for (HWND h : topWindows()) { QString title; const QString t = windowTarget(h, &title); l << CaptureChoice{t, title + "  ·  " + t.section('|', 0, 0)}; }
+#elif defined(Q_OS_MACOS)
+    for (auto &w : MacCapture::windows()) l << CaptureChoice{w.target, w.label};
 #endif
     return l;
 }
@@ -274,6 +317,8 @@ QList<CaptureChoice> cameraChoices()
             if (video) l << CaptureChoice{QString::fromUtf8(d->devices[i]->device_name), QString::fromUtf8(d->devices[i]->device_description)};
         }
     avdevice_free_list_devices(&d);
+#elif defined(Q_OS_MACOS)
+    for (auto &c : MacCapture::cameras()) l << CaptureChoice{c.target, c.label};
 #else
     for (auto &n : QDir("/sys/class/video4linux").entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
         QFile f("/sys/class/video4linux/" + n + "/name"), k("/sys/class/video4linux/" + n + "/index");
@@ -303,7 +348,9 @@ std::shared_ptr<Feed> Feed::open(const LiveSource &s, const LiveSetup &l, Snapsh
     static const bool once = [] { avdevice_register_all(); return true; }();
     Q_UNUSED(once);
     const QSize out(l.width, l.height);
+#ifndef Q_OS_MACOS
     using Way = CaptureFeed::Way;
+#endif
     const QByteArray fps = QByteArray::number(l.fps);
     switch (s.kind) {
     case SourceKind::Colour: { QImage im(l.width / 8, l.height / 8, QImage::Format_RGBA8888_Premultiplied); im.fill(s.colour); return std::make_shared<StillFeed>(im); }
@@ -342,6 +389,10 @@ std::shared_ptr<Feed> Feed::open(const LiveSource &s, const LiveSetup &l, Snapsh
     case SourceKind::Screen: {
         QScreen *sc = screenNamed(s.target);
         if (!sc) return std::make_shared<StillFeed>(QImage(), say(QT_TRANSLATE_NOOP("Feed", "Nothing to capture.")));
+#ifdef Q_OS_MACOS
+        const bool small = s.scale <= 1; // shrunk by the system when the picture is smaller than the screen
+        return std::make_shared<MacFeed>(MacCapture::Wanted{MacCapture::Kind::Screen, displayOf(sc), {}, small ? l.width : 0, small ? l.height : 0, double(l.fps), s.cursor});
+#else
         const QSize real = (QSizeF(sc->size()) * sc->devicePixelRatio()).toSize();
         QList<Way> ways;
 #ifdef Q_OS_WIN
@@ -370,6 +421,7 @@ std::shared_ptr<Feed> Feed::open(const LiveSource &s, const LiveSetup &l, Snapsh
             {{"framerate", fps}, {"draw_mouse", s.cursor ? "1" : "0"}, {"video_size", QByteArray::number(real.width()) + 'x' + QByteArray::number(real.height())}}, {}};
 #endif
         return std::make_shared<CaptureFeed>(ways, false);
+#endif
     }
     case SourceKind::Window: {
 #ifdef Q_OS_WIN
@@ -378,12 +430,17 @@ std::shared_ptr<Feed> Feed::open(const LiveSource &s, const LiveSetup &l, Snapsh
         return std::make_shared<CaptureFeed>(QList<Way>{
             Way{{}, {}, {}, QString("gfxcapture=hwnd=%1:max_framerate=%2:capture_cursor=%3:premultiplied=1:resize_mode=scale_aspect,hwdownload,format=bgra").arg(quint64(quintptr(h))).arg(l.fps).arg(int(s.cursor))},
             Way{"gdigrab", "title=" + s.target.section('|', 2), {{"framerate", fps}, {"draw_mouse", s.cursor ? "1" : "0"}}, {}}}, true);
+#elif defined(Q_OS_MACOS)
+        return std::make_shared<MacFeed>(MacCapture::Wanted{MacCapture::Kind::Window, 0, s.target, 0, 0, double(l.fps), s.cursor});
 #else
-        return std::make_shared<StillFeed>(QImage(), say(QT_TRANSLATE_NOOP("Feed", "Capturing one window only works on Windows for now: capture the screen and crop it.")));
+        return std::make_shared<StillFeed>(QImage(), say(QT_TRANSLATE_NOOP("Feed", "Capturing one window does not work on Linux yet: capture the screen and crop it.")));
 #endif
     }
     case SourceKind::Camera: {
         const QByteArray size = s.mode.section('@', 0, 0).toLatin1(), rate = s.mode.section('@', 1, 1).toLatin1();
+#ifdef Q_OS_MACOS
+        return std::make_shared<MacFeed>(MacCapture::Wanted{MacCapture::Kind::Camera, 0, s.target, size.split('x').value(0).toInt(), size.split('x').value(1).toInt(), rate.toDouble(), false});
+#else
 #ifdef Q_OS_WIN
         const QString f = "dshow", url = "video=" + s.target;
         QList<QPair<QByteArray, QByteArray>> base{{"rtbufsize", "200M"}};
@@ -409,6 +466,7 @@ std::shared_ptr<Feed> Feed::open(const LiveSource &s, const LiveSetup &l, Snapsh
         else for (const char *z : {"1920x1080", "1280x720"}) for (const char *r : {"60", "30"}) add(z, r, "mjpeg"); // most cameras only reach these sizes in MJPEG
         add({}, {}, {});
         return std::make_shared<CaptureFeed>(ways, false);
+#endif
     }
     }
     return std::make_shared<StillFeed>(QImage(), QString());

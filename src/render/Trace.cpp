@@ -51,6 +51,9 @@ int traceRayHere(const float *geo, const float *par, const float o[3], const flo
     return GI(PI(kInst + 1) + h.tri * 20 + 18);
 }
 
+#if defined(OMC_HAS_AVX2) && !defined(__x86_64__) && !defined(_M_X64)
+#undef OMC_HAS_AVX2 // the other half of a universal build
+#endif
 #ifndef OMC_AVX2
 } // namespace omc::fx
 #if defined(OMC_HAS_AVX2)
@@ -62,11 +65,10 @@ void traceRowsHere(const float *, const float *, int, int, int, uint8_t *, long 
 }
 #endif
 namespace omc::fx {
+#if defined(OMC_HAS_AVX2)
 static bool avx2()
 {
-#if !defined(OMC_HAS_AVX2)
-    return false;
-#elif defined(_MSC_VER)
+#if defined(_MSC_VER)
     int r[4];
     __cpuid(r, 0);
     if (r[0] < 7) return false;
@@ -79,6 +81,7 @@ static bool avx2()
     return __builtin_cpu_supports("avx2") && __builtin_cpu_supports("fma");
 #endif
 }
+#endif
 
 void traceRows(const float *geo, const float *par, int w, int y0, int y1, uint8_t *out, long long stride)
 {

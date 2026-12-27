@@ -285,6 +285,9 @@ StudioWindow::StudioWindow(std::function<Snapshot()> timeline, bool devices, QWi
     auto key = [this](const QKeySequence &k, auto f) { auto *s = new QShortcut(k, this); connect(s, &QShortcut::activated, this, f); };
     key(QKeySequence::Undo, [this] { undo(false); }); key(QKeySequence::Redo, [this] { undo(true); });
     key(QKeySequence::Delete, remove);
+#ifdef Q_OS_MACOS
+    key(QKeySequence(Qt::Key_Backspace), remove);
+#endif
     key(QKeySequence::Copy, [this] { if (auto *s = current()) m_copied = *s; });
     key(QKeySequence::Paste, [this] { if (m_copied) { LiveSource s = *m_copied; s.id = newId(); this->addSource(s); } });
     for (int i = 0; i < 12; ++i) key(QKeySequence(Qt::Key_F1 + i), [this, i] { if (i < m_scenes->count()) m_scenes->setCurrentRow(i); });
@@ -499,7 +502,7 @@ void StudioWindow::fillAddMenu()
         if (l.isEmpty()) m->addAction(tr("None found"))->setEnabled(false);
     };
     choices(SourceKind::Screen, tr("Screen"), screenChoices());
-#ifdef Q_OS_WIN
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS)
     choices(SourceKind::Window, tr("Window"), windowChoices());
 #endif
     choices(SourceKind::Camera, tr("Camera"), cameraChoices());
@@ -561,7 +564,7 @@ void StudioWindow::buildProperties()
     while (auto *i = m_propsBox->takeAt(0)) { if (i->widget()) { i->widget()->hide(); i->widget()->deleteLater(); } delete i; }
     const LiveSource *s = current();
     if (!s) {
-        auto *l = new QLabel(tr("Choose a source to change it.\n\nIn the picture: pull it to move it, its corners to resize it, its sides to crop it. The wheel zooms, Ctrl frees it from the guides.\n\nF1, F2, F3… change scene."));
+        auto *l = new QLabel(theme::keys(tr("Choose a source to change it.\n\nIn the picture: pull it to move it, its corners to resize it, its sides to crop it. The wheel zooms, Ctrl frees it from the guides.\n\nF1, F2, F3… change scene.")));
         l->setWordWrap(true); l->setStyleSheet(QString("color:%1;padding-top:8px;").arg(theme::dim.name()));
         m_propsBox->addWidget(l); m_propsBox->addStretch();
         return;

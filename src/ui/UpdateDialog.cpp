@@ -70,8 +70,13 @@ void UpdateDialog::setState(State s)
     m_go->setText(m_direct ? tr("Install") : tr("Open the download page"));
     m_later->setVisible(s != State::Install);
     m_later->setText(s == State::Download ? tr("Cancel") : m_skip->isChecked() ? tr("Close") : tr("Later"));
+#ifdef Q_OS_MACOS
+    const QString alone = tr("Put Open-Movie-Cut in the Applications folder and start it from there: it will then update itself.");
+#else
+    const QString alone = tr("This copy was not installed with the installer: it cannot update itself.");
+#endif
     if (s == State::Offer) m_text->setText(m_direct ? tr("Open-Movie-Cut closes, updates itself and starts again on your project. You can save it first.")
-                                                    : tr("This copy was not installed with the installer: it cannot update itself."));
+                                                    : alone);
     else if (s == State::Download) { m_bar->setValue(0); m_text->setText(tr("Downloading…")); }
     else if (s == State::Ready) m_text->setText(tr("The update is ready."));
     else m_text->setText(tr("Installing…"));

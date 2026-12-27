@@ -17,6 +17,13 @@ extern "C" {
 
 namespace omc {
 
+// /Applications/Open-Movie-Cut.app, or nothing when the program does not run from such a folder.
+static QString macApp()
+{
+    const QString dir = QCoreApplication::applicationDirPath();
+    return dir.endsWith(".app/Contents/MacOS") ? dir.chopped(int(qstrlen("/Contents/MacOS"))) : QString();
+}
+
 Updater::Updater(QObject *parent)
     : QObject(parent), m_releases("https://api.github.com/repos/" OMC_REPO "/releases?per_page=10"), m_key(OMC_UPDATE_KEY), m_package(package()) {}
 
@@ -24,6 +31,11 @@ Updater::Package Updater::package()
 {
 #ifdef Q_OS_WIN
     return QFileInfo::exists(QCoreApplication::applicationDirPath() + "/unins000.exe") ? Package::Windows : Package::None;
+#elif defined(Q_OS_MACOS)
+    // Not from the disk image, nor from the hidden read-only copy that macOS
+    // starts until the application is moved to its folder.
+    const QString app = macApp();
+    return !app.isEmpty() && !app.contains("/AppTranslocation/") && QFileInfo(app).isWritable() && QFileInfo(QFileInfo(app).path()).isWritable() ? Package::Mac : Package::None;
 #else
     static const Package p = [] {
         const QString exe = QCoreApplication::applicationFilePath();
@@ -65,7 +77,7 @@ bool Updater::parseManifest(const QByteArray &json, Package pkg, Manifest &out)
 {
     const auto o = QJsonDocument::fromJson(json).object();
     out.version = QVersionNumber::fromString(o["version"].toString());
-    const char *k = pkg == Package::Windows ? "windows" : pkg == Package::Deb ? "deb" : "rpm";
+    const char *k = pkg == Package::Windows ? "windows" : pkg == Package::Deb ? "deb" : pkg == Package::Mac ? "mac" : "rpm";
     const auto f = o["files"].toObject()[k].toObject();
     out.file = f["name"].toString();
     out.sha256 = QByteArray::fromHex(f["sha256"].toString().toLatin1());
@@ -164,6 +176,25 @@ void Updater::cancel()
     if (m_reply) m_reply->abort();
 }
 
+QStringList Updater::macInstall(const QString &image, const QString &app)
+{
+    // The running program keeps its files while its folder is renamed.
+    static const char script[] = R"(
+set -e
+image=$1; app=$2
+disk=$(mktemp -d)
+trap 'hdiutil detach -quiet -force "$disk" 2>/dev/null || true; rmdir "$disk" 2>/dev/null || true; rm -rf "$app.new"' EXIT
+hdiutil attach -quiet -nobrowse -readonly -noautoopen -mountpoint "$disk" "$image"
+rm -rf "$app.new" "$app.old"
+ditto "$disk/Open-Movie-Cut.app" "$app.new"
+codesign --verify --deep --strict "$app.new"
+mv "$app" "$app.old"
+mv "$app.new" "$app" || { mv "$app.old" "$app"; exit 1; }
+rm -rf "$app.old" || true
+)";
+    return {"/bin/sh", "-c", script, "sh", image, app};
+}
+
 void Updater::install()
 {
 #ifdef Q_OS_WIN
@@ -172,7 +203,9 @@ void Updater::install()
     else emit failed(tr("The update could not be installed.\n%1").arg(QDir::toNativeSeparators(m_file)));
 #else
     QStringList cmd;
-    if (m_package == Package::Deb) cmd = {"apt-get", "install", "-y", m_file};
+    const bool mac = m_package == Package::Mac;
+    if (mac) cmd = macInstall(m_file, macApp());
+    else if (m_package == Package::Deb) cmd = {"apt-get", "install", "-y", m_file};
     else if (QFileInfo::exists("/usr/bin/dnf")) cmd = {"dnf", "install", "-y", "--nogpgcheck", m_file}; // authenticity already checked above
     else if (QFileInfo::exists("/usr/bin/zypper")) cmd = {"zypper", "--non-interactive", "install", "--allow-unsigned-rpm", m_file};
     else cmd = {"rpm", "-U", m_file};
@@ -182,14 +215,17 @@ void Updater::install()
         emit failed(tr("The update could not be installed.\n%1").arg(pr->errorString()));
         pr->deleteLater();
     });
-    connect(pr, &QProcess::finished, this, [this, pr](int code, QProcess::ExitStatus st) {
+    connect(pr, &QProcess::finished, this, [this, pr, mac](int code, QProcess::ExitStatus st) {
         pr->deleteLater();
         if (code == 0 && st == QProcess::NormalExit) {
-            QProcess::startDetached("/opt/open-movie-cut/bin/open-movie-cut", {});
+            // The new one starts once this one has closed.
+            if (mac) QProcess::startDetached("/bin/sh", {"-c", "while kill -0 $1 2>/dev/null; do sleep 0.2; done; open \"$2\"", "sh", QString::number(QCoreApplication::applicationPid()), macApp()});
+            else { QProcess::startDetached("/opt/open-movie-cut/bin/open-movie-cut", {}); }
             emit installed();
         } else emit failed(tr("The update could not be installed.\n%1").arg(QString::fromLocal8Bit(pr->readAllStandardError()).right(600)));
     });
-    pr->start("pkexec", cmd); // the system asks for the password
+    if (mac) pr->start(cmd.takeFirst(), cmd);
+    else pr->start("pkexec", cmd); // the system asks for the password
 #endif
 }
 
